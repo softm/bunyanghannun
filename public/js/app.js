@@ -1,5 +1,5 @@
 import { areaOf, createAtlas } from "./atlas.js";
-let selectedArea = "", updateMap, lastFilter;
+let atlas;
 import {
   REGIONS,
   NOTICE_TYPES,
@@ -35,7 +35,7 @@ const state = {
   view: "feed",
   region: urlParams.get("region") || "전체",
   type: urlParams.get("type") || "전체",
-  phase: allowedPhases.has(urlParams.get("phase")) ? urlParams.get("phase") : "active",
+  phase: allowedPhases.has(urlParams.get("phase")) ? urlParams.get("phase") : "all",
   query: urlParams.get("q") || "",
   sort: ["deadline", "recent", "title"].includes(urlParams.get("sort")) ? urlParams.get("sort") : "deadline",
   saved: new Set(readJson(STORAGE.saved, [])),
@@ -272,23 +272,8 @@ function renderFeed() {
     phase: state.phase,
     query: state.query
   }), state.sort);
-  const signature = JSON.stringify([state.query,state.type,state.phase,state.region]);
-  if (lastFilter !== signature) selectedArea = "";
-  lastFilter = signature;
-  updateMap ??= createAtlas(area => {
-    selectedArea = area;
-    if (!area) {
-      state.region = "전체";
-      lastFilter = "";
-      renderFilters();
-    }
-    state.visibleCount = 24;
-    renderFeed();
-    if (area) document.querySelector(".listing").scrollIntoView({block:"start"});
-  }, openDetail);
-  updateMap(matches, selectedArea, state.region);
-  document.getElementById("areaTitle").textContent = selectedArea || (state.region === "전체" ? "전국" : state.region);
-  const filtered = selectedArea ? matches.filter(item=>areaOf(item)===selectedArea) : matches;
+  atlas ??= createAtlas(openDetail, renderFeed, state.saved);
+  const filtered = atlas.update(matches, JSON.stringify([state.query,state.type,state.phase,state.region]));
   const visible = filtered.slice(0, state.visibleCount);
   els.noticeGrid.innerHTML = visible.map(renderNoticeCard).join("");
   els.noticeEmpty.hidden = filtered.length > 0;
@@ -326,11 +311,18 @@ function renderNoticeCard(notice) {
         </span>
         <span class="tag-row">${tags.map((tag) => `<span>#${escapeHtml(tag)}</span>`).join("")}</span>
       </button>
-      <footer class="card-footer"><span>${notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : notice.provider || "공식 분양"} · ${formatAreaRange(notice)}</span><button class="save-button ${saved ? "saved" : ""}" type="button" data-save-notice="${escapeAttribute(notice.id)}" aria-label="${saved ? "관심 단지에서 삭제" : "관심 단지로 저장"}" aria-pressed="${saved}">${saved ? "♥" : "♡"}</button></footer>
+      <footer class="card-footer"><span>${notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : notice.provider || "공식 분양"} · ${formatAreaRange(notice)}</span>${(notice.sites?.length || areaOf(notice)) ? `<button class="locate" data-locate="${escapeAttribute(notice.id)}">${notice.sites?.length?"지도 보기":"권역 보기"}</button>` : notice.sites?.length ? "" : '<small>좌표 미확인</small>'}<button class="save-button ${saved ? "saved" : ""}" type="button" data-save-notice="${escapeAttribute(notice.id)}" aria-label="${saved ? "관심 단지에서 삭제" : "관심 단지로 저장"}" aria-pressed="${saved}">${saved ? "♥" : "♡"}</button></footer>
     </article>`;
 }
 
 function handleNoticeGridClick(event) {
+  const locate = event.target.closest("[data-locate]");
+  if (locate) {
+    if (state.view !== "feed") resetFilters();
+    setView("feed");
+    atlas.locate(locate.dataset.locate);
+    return;
+  }
   const save = event.target.closest("[data-save-notice]");
   if (save) {
     toggleSaved(save.dataset.saveNotice);
@@ -364,7 +356,7 @@ function openDetail(id) {
       <div class="detail-badges"><span class="badge phase ${phase.tone}">${escapeHtml(phase.label)}</span><span class="badge">${escapeHtml(notice.type || "공고")}</span>${notice.stale ? '<span class="badge">이전 수집본</span>' : ""}</div>
       <h3 class="detail-title">${escapeHtml(notice.title)}</h3>
       <p class="detail-address">${escapeHtml(notice.address || [notice.region, notice.district].filter(Boolean).join(" ") || "주소 원문 확인")}</p>
-      ${(notice.sites || []).map(site=>`<a class="address-map" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${site.lat}&mlon=${site.lng}#map=17/${site.lat}/${site.lng}">공급 위치 · ${escapeHtml(site.address)} ↗</a>`).join("<br>")}
+      ${(notice.sites || []).map(site=>`<a class="address-map" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(site.address)}">공급 위치 · ${escapeHtml(site.address)} ↗</a>`).join("<br>")}
       ${notice.address && !notice.sites?.length ? `<a class="address-map" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(notice.address)}">네이버 지도에서 주소 검색 ↗</a>` : ""}
       <div class="detail-primary-date"><span><small>접수 기간</small><strong>${escapeHtml(formatDateRange(notice.applyStart, notice.applyEnd))}</strong></span><b>${escapeHtml(getDday(date))}</b></div>
     </section>
@@ -568,6 +560,7 @@ function setView(view, options = {}) {
     button.classList.toggle("active", active);
     if (active) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current");
   });
+  if (view === "feed") atlas?.resize();
   if (view === "calendar") renderCalendar();
   if (view === "saved") renderSaved();
   if (options.history !== false) {
@@ -596,17 +589,17 @@ function syncBrowseUrl() {
   const setOrDelete = (key, value, defaultValue) => value && value !== defaultValue ? url.searchParams.set(key, value) : url.searchParams.delete(key);
   setOrDelete("region", state.region, "전체");
   setOrDelete("type", state.type, "전체");
-  setOrDelete("phase", state.phase, "active");
+  setOrDelete("phase", state.phase, "all");
   setOrDelete("sort", state.sort, "deadline");
   setOrDelete("q", state.query, "");
   history.replaceState(history.state, "", url);
 }
 
 function resetFilters() {
-  selectedArea = "";
+  atlas?.reset();
   state.region = "전체";
   state.type = "전체";
-  state.phase = "active";
+  state.phase = "all";
   state.query = "";
   els.searchInput.value = "";
   state.visibleCount = 24;
