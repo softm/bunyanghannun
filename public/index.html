@@ -18,9 +18,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./assets/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="./js/leaflet/leaflet.css">
   <link rel="stylesheet" href="./styles.css">
-  <script defer src="./js/leaflet/leaflet.js"></script>
   <title>분양한눈 — 신규 분양 단지 탐색</title>
   <style>
     #bootSplash{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#effaf8;color:#123449;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;transition:opacity .28s ease,visibility .28s ease}#bootSplash.done{opacity:0;visibility:hidden}.boot-inner{text-align:center;padding:32px}.boot-logo{width:76px;height:76px;border-radius:24px;box-shadow:0 16px 40px rgba(143,54,88,.22)}.boot-title{margin:18px 0 6px;font-size:25px;font-weight:800}.boot-copy{margin:0;color:#835a6a;font-size:15px}.boot-dots{display:flex;justify-content:center;gap:7px;margin-top:24px}.boot-dots i{width:7px;height:7px;border-radius:50%;background:#c94d7c;animation:boot 1.1s infinite ease-in-out}.boot-dots i:nth-child(2){animation-delay:.14s}.boot-dots i:nth-child(3){animation-delay:.28s}@keyframes boot{0%,80%,100%{opacity:.28;transform:translateY(0)}40%{opacity:1;transform:translateY(-5px)}}
@@ -100,10 +98,12 @@
         <section class="view active" id="feedView" data-view-panel="feed" role="tabpanel" aria-labelledby="feedTab">
           <section class="atlas" aria-label="지역별 분양 지도">
             <div id="estateMap"></div>
-            <button id="mapHome" type="button">전국 보기</button>
-            <span id="mapNote" role="status">행정구역 중심 기준</span>
+            <div id="mapTools"></div>
+            <div id="mapSheet" hidden></div>
+            <span id="mapNote" role="status">단지 위치 확인 중</span>
           </section>
           <div class="listing">
+          <button id="returnMap" type="button" hidden>지도와 목록 함께 보기</button>
           <div class="feed-heading">
             <div><p class="eyebrow">공식 분양 공고</p><h2><span id="areaTitle">전국</span> 분양</h2></div>
             <label class="sort-control">정렬
