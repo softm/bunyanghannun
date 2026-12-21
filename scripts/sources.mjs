@@ -220,8 +220,9 @@ export function parseShBoard(html, board) {
       sourceName: "SH인터넷청약시스템",
       title,
       region: "서울",
-      district: "",
-      address: "서울특별시",
+      // 서울시 공고 2023-2586 https://news.seoul.go.kr/culture/archives/520887
+      district: link[1] === "312005" ? "강동구" : "",
+      address: link[1] === "312005" ? "서울특별시 강동구 강일동 174" : "",
       type: board.category,
       subtype: /청년/.test(title) ? "청년주택" : /장기전세/.test(title) ? "장기전세" : board.category,
       totalUnits: null,
@@ -357,7 +358,21 @@ export async function fetchSh(options = {}) {
       all.push(...parseShBoard(await response.text(), board));
     }
   }
-  return all.filter((notice) => notice.publishedAt >= cutoff);
+  const recent = dedupeNotices(all.filter(notice=>notice.publishedAt>=cutoff));
+  for (const notice of recent) {
+    if (notice.address) continue;
+    try {
+      const response = await fetch(notice.officialUrl,{signal:AbortSignal.timeout(5000)});
+      if (!response.ok) continue;
+      const text = decodeHtml(await response.text());
+      const match = text.match(/(?:공급위치|사업위치|단지위치|주택소재지|대지위치|공급소재지)\s*[:：·-]?\s*(서울(?:특별시)?\s+([가-힣]+구)\s+[^<>\n]{1,45}?(?:동|가|로|길)\s*산?\s*\d+(?:-\d+)?)(?=\s|번지|일원|[,.()]|$)/);
+      if (match) {
+        notice.address=match[1];
+        notice.district=match[2];
+      }
+    } catch { /* Keep notices without a verifiable site in the regional layer. */ }
+  }
+  return recent;
 }
 
 export function dedupeNotices(notices) {
