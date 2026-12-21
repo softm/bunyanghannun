@@ -1,3 +1,4 @@
+import { attachSites } from "./sites.mjs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,6 +64,7 @@ const notices = dedupeNotices(results.flatMap((result) => {
   return (priorBySource.get(result.source.id) || []).map((notice) => ({ ...notice, stale: true }));
 }).filter(isBunyangNotice));
 
+await attachSites(notices, previous.notices || []);
 const readyCount = results.filter((result) => result.status === "ready").length;
 const awaitingCount = results.filter((result) => result.status === "awaiting_credentials").length;
 const status = readyCount === results.length

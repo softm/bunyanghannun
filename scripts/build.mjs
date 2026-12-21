@@ -28,7 +28,7 @@ for (const name of (await readdir(distRoot)).filter((entry) => entry.endsWith(".
   const path = resolve(distRoot, name);
   let html = await readFile(path, "utf8");
   html = html
-    .replace(/(href|src)="\.\/(styles\.css|js\/[^"]+\.js)"/g, (_, attribute, asset) => `${attribute}="./_app/${revision}/${asset}"`)
+    .replace(/(href|src)="\.\/(styles\.css|js\/[^"]+\.(?:js|css))"/g, (_, attribute, asset) => `${attribute}="./_app/${revision}/${asset}"`)
     .replace("<html lang=\"ko\">", `<html lang="ko" data-build="${revision}">`);
   await writeFile(path, html);
 }
