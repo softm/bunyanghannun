@@ -1,3 +1,5 @@
+import { areaOf, createAtlas } from "./atlas.js";
+let selectedArea = "", updateMap, lastFilter;
 import {
   REGIONS,
   NOTICE_TYPES,
@@ -264,12 +266,29 @@ function renderFilters() {
 }
 
 function renderFeed() {
-  const filtered = sortNotices(filterNotices(state.notices, {
+  const matches = sortNotices(filterNotices(state.notices, {
     region: state.region,
     type: state.type,
     phase: state.phase,
     query: state.query
   }), state.sort);
+  const signature = JSON.stringify([state.query,state.type,state.phase,state.region]);
+  if (lastFilter !== signature) selectedArea = "";
+  lastFilter = signature;
+  updateMap ??= createAtlas(area => {
+    selectedArea = area;
+    if (!area) {
+      state.region = "전체";
+      lastFilter = "";
+      renderFilters();
+    }
+    state.visibleCount = 24;
+    renderFeed();
+    if (area) document.querySelector(".listing").scrollIntoView({block:"start"});
+  }, openDetail);
+  updateMap(matches, selectedArea, state.region);
+  document.getElementById("areaTitle").textContent = selectedArea || (state.region === "전체" ? "전국" : state.region);
+  const filtered = selectedArea ? matches.filter(item=>areaOf(item)===selectedArea) : matches;
   const visible = filtered.slice(0, state.visibleCount);
   els.noticeGrid.innerHTML = visible.map(renderNoticeCard).join("");
   els.noticeEmpty.hidden = filtered.length > 0;
@@ -345,6 +364,8 @@ function openDetail(id) {
       <div class="detail-badges"><span class="badge phase ${phase.tone}">${escapeHtml(phase.label)}</span><span class="badge">${escapeHtml(notice.type || "공고")}</span>${notice.stale ? '<span class="badge">이전 수집본</span>' : ""}</div>
       <h3 class="detail-title">${escapeHtml(notice.title)}</h3>
       <p class="detail-address">${escapeHtml(notice.address || [notice.region, notice.district].filter(Boolean).join(" ") || "주소 원문 확인")}</p>
+      ${(notice.sites || []).map(site=>`<a class="address-map" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${site.lat}&mlon=${site.lng}#map=17/${site.lat}/${site.lng}">공급 위치 · ${escapeHtml(site.address)} ↗</a>`).join("<br>")}
+      ${notice.address && !notice.sites?.length ? `<a class="address-map" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(notice.address)}">네이버 지도에서 주소 검색 ↗</a>` : ""}
       <div class="detail-primary-date"><span><small>접수 기간</small><strong>${escapeHtml(formatDateRange(notice.applyStart, notice.applyEnd))}</strong></span><b>${escapeHtml(getDday(date))}</b></div>
     </section>
     <section class="detail-section"><h3>중요 일정</h3><div class="timeline">
@@ -582,6 +603,7 @@ function syncBrowseUrl() {
 }
 
 function resetFilters() {
+  selectedArea = "";
   state.region = "전체";
   state.type = "전체";
   state.phase = "active";
