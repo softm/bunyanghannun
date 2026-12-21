@@ -372,3 +372,62 @@ fieldset legend { padding:0 0 10px; color:var(--navy); font-size:14px; font-weig
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { scroll-behavior:auto!important; transition-duration:.01ms!important; animation-duration:.01ms!important; animation-iteration-count:1!important; }
 }
+
+/* 분양 지도 */
+:root {
+  --rose-900:#10344b; --rose-800:#075e60; --rose-700:#007569; --rose-600:#008477;
+  --rose-500:#09988b; --rose-200:#9bdcd3; --rose-100:#d5f6ed; --rose-50:#edf9f6;
+  --plum:#12364b; --navy:#102f45; --ink:#122b40; --muted:#536979; --canvas:#eff4f6;
+}
+.app-header {background:#102f45; padding-inline:clamp(12px,2vw,32px); gap:6px}
+.app-header .brand strong,.app-header .header-actions .service-switch {color:white}
+.app-header .brand small {color:#9adad3}
+.app-header .header-alert-button {background:#79ebcf;color:#10344b}
+.app-header .icon-button,.app-header .install-entry {background:white;color:#10344b}
+#mainContent .data-banner {max-width:none;margin:0;border-radius:0;min-height:44px;padding:0 14px}
+.data-banner button,.search-box button,.sort-control select,.address-map {min-height:44px}
+.address-map {display:inline-flex;align-items:center;color:#075e60;font-weight:750}
+.workspace {display:block;max-width:none;padding:0}
+.workspace .side-panel,.hero-copy {display:none}
+.hero-shell {display:block;max-width:800px;margin:24px auto;padding:12px}
+.view-tabs {max-width:820px;margin:auto;border:none;background:transparent;box-shadow:none}
+.view-tabs button[aria-selected=true] {color:white;background:#10344b}
+.view:not(#feedView) {max-width:1080px;margin:auto;padding:18px}
+#feedView.active {display:grid;grid-template-columns:clamp(350px,32vw,460px) minmax(0,1fr);padding:0;align-items:start}
+.atlas {position:sticky;top:70px;grid-column:2;grid-row:1;isolation:isolate;height:calc(100dvh - 174px - var(--adfit-bottom-ad-space,0px));min-height:340px}
+#estateMap {height:100%;background:#dce8ed;font-family:inherit}
+#mapNote,#mapHome {position:absolute;left:12px;z-index:1001;background:#fff;color:#143850;padding:8px 13px;border-radius:12px;box-shadow:0 2px 9px #102f4526;font-weight:750}
+#mapNote {bottom:24px;font-size:12px;pointer-events:none}
+#mapHome {top:12px;min-height:46px;border:none;cursor:pointer}
+#estateMap .leaflet-control-zoom a {width:46px;height:46px;line-height:46px;color:#10344b}
+#estateMap .leaflet-control-zoom {border:none;border-radius:16px;overflow:hidden;box-shadow:0 2px 9px #102f4526}
+.areaPin {display:grid;place-items:center}
+.areaPin span {display:flex;align-items:center;gap:4px;padding:6px 7px;border-radius:13px;background:#10344b;color:#fff;white-space:nowrap;font-size:12px;font-weight:800;border:2px solid white;box-shadow:0 3px 10px #0b243d44}
+.areaPin b {background:#82f4d3;color:#10344b;padding:2px 5px;border-radius:7px}
+.areaPin:hover span,.areaPin.chosen span {background:#00766a}
+.listing {grid-column:1;grid-row:1;min-width:0;padding:16px;background:white;scroll-margin-top:68px}
+.listing .notice-grid {grid-template-columns:1fr}
+.listing .notice-card {border-radius:14px;box-shadow:none}
+.listing .notice-open h3 {min-height:0;font-size:18px}
+.listing .feed-heading h2 {font-size:22px;overflow-wrap:anywhere}
+.listing .filter-row {margin:4px 0;padding:0;flex-wrap:nowrap;overflow:auto}
+.listing .filter-row button {padding:0 12px;border-radius:10px}
+.listing .search-box {margin:12px 0 4px;border-color:#88b8b8}
+.moreFilters summary {cursor:pointer;padding:12px 0;min-height:44px;color:#075e60;font-size:14px;font-weight:750}
+.moreFilters .filter-row {flex-wrap:wrap}
+@media(max-width:760px) {
+  #feedView.active {display:block}
+  .atlas {position:relative;top:auto;height:clamp(260px,42dvh,420px);min-height:0}
+  .listing {padding:14px 12px}
+  .listing .feed-heading h2 {font-size:20px}
+  .listing .eyebrow {display:none}
+  .app-header .brand {flex-shrink:0}
+  .app-header .header-actions {gap:4px}
+  .app-header .service-switch {display:none}
+  .atlas #mapNote {font-size:11px}
+}
+.areaPin.exact span {background:#78edcd;color:#10344b;border-color:#075e60}
+.areaPin.exact b {background:#10344b;color:#fff}
+.pinChoice {display:block;text-align:left;background:white;min-height:46px;border:0;border-bottom:1px solid #ddd;color:#10344b;cursor:pointer}
+#mapNote {max-width:calc(100% - 24px)}
+
