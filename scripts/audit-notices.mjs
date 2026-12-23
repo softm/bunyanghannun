@@ -52,11 +52,13 @@ export function audit(old, fresh) {
       const validOriginal=original&&validRef&&(!other||other.models?.some(o=>typeKey(o.housingType)===typeKey(m.housingType)&&o.supplyArea===m.supplyArea&&Math.abs(o.exclusiveArea-m.exclusiveArea)<0.00015));
       const op=e.originalPosition;
       const validPdf=e.method==="original-pdf"&&validRef&&validAttachment(o,e.originalAttachmentUrl)&&/^[a-f0-9]{64}$/.test(e.originalSha256)&&op&&(Number.isInteger(op.page)&&op.page>0||Number.isInteger(op.section)&&op.section>=0)&&op.line&&op.exclusiveArea===e.exclusiveArea&&op.commonArea===e.commonArea&&op.supplyArea===e.supplyArea;
+      const pc=e.planChange;
+      const planOk=pc?e.method==="original-pdf"&&typeKey(pc.applicationHousingType)===typeKey(m.applicationHousingType)&&typeKey(pc.actualHousingType)===typeKey(m.housingType)&&Math.abs(parseFloat(m.applicationHousingType)-m.applicationExclusiveArea)<0.00015&&Math.abs(parseFloat(m.housingType)-m.exclusiveArea)<0.00015&&(Number.isInteger(pc.page)&&pc.page>0||Number.isInteger(pc.section)&&pc.section>=0)&&pc.line?.includes(pc.applicationHousingType)&&pc.line?.includes(pc.actualHousingType):!m.applicationHousingType&&!m.applicationExclusiveArea;
       const lhOffice=e.method==="lh-office-table", office=e.method==="office-table"||lhOffice, urban=e.method==="urban-table", lh=e.method==="lh-table";
       const validSource=lh||lhOffice?n.source==="lh"&&Boolean(/오피스텔/.test(n.title))===lhOffice&&/^https:\/\/apply\.lh\.or\.kr\/lhapply\/lhFile\.do\?fileid=\d+$/.test(e.attachmentUrl):validAttachment(n,e.attachmentUrl);
       const common=office?m.buildingCommonArea:m.commonArea, supply=office?m.buildingSubtotalArea:m.supplyArea;
       const methodOk=office?(lhOffice?n.source==="lh"&&/오피스텔/.test(n.title):n.type==="오피스텔"&&n.subtype==="오피스텔")&&m.supplyArea==null&&m.commonArea==null&&m.contractArea===e.contractArea&&m.contractArea>supply:urban?n.subtype==="도시형생활주택"&&m.contractArea===e.contractArea&&m.contractArea>supply:lh||e.method==="official-table"||validOriginal||validPdf;
-      if(!validSource||e.noticeId!==n.id||e.noticeUrl!==n.officialUrl||!/^[a-f0-9]{64}$/.test(e.sha256)||!loc||!e.line||!Number.isFinite(e.exclusiveArea)||Math.abs(e.exclusiveArea-m.exclusiveArea)>=0.00015||e.commonArea!==common||e.supplyArea!==supply||!(common>0)||Math.abs(m.exclusiveArea+common-supply)>0.00015||!methodOk)issues.push({id:n.id,field:"areaEvidence",reason:"invalid model area evidence"});
+      if(!validSource||e.noticeId!==n.id||e.noticeUrl!==n.officialUrl||!/^[a-f0-9]{64}$/.test(e.sha256)||!loc||!e.line||!Number.isFinite(e.exclusiveArea)||Math.abs(e.exclusiveArea-m.exclusiveArea)>=0.00015||e.commonArea!==common||e.supplyArea!==supply||!(common>0)||Math.abs(m.exclusiveArea+common-supply)>0.00015||!methodOk||!planOk)issues.push({id:n.id,field:"areaEvidence",reason:"invalid model area evidence"});
 
     }
     if(n.documentSupplyEvidence){

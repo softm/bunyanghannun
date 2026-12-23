@@ -26,6 +26,24 @@ export function tableRows(doc,kind="apt"){
    if(kind==="apt"){
     for(let j=0;j<t.length;j++){
      if(!/^\d{1,3}\.\d{4}[A-Z0-9]*$/.test(t[j]))continue;
+     // Merged table cell: an explicit type code is on the middle line of subtype rows.
+     // Only adjacent labelled subtypes with the exact private area and a valid contract sum qualify.
+     if(/^\d{1,3}\.\d{4}[A-Z]$/.test(t[j])&&/^\d+$/.test(t[j+1]||"")){
+      const nominal=Math.floor(parseFloat(t[j]))+t[j].slice(-1);
+      const candidates=[];let ambiguous=false;
+      for(const step of [-1,1]){
+       for(let z=i+step;z>=0&&z<lines.length&&Math.abs(z-i)<=5;z+=step){
+        const a=cleaned(lines[z]);
+        if(a.some(v=>/^\d{1,3}\.\d{4}[A-Z]$/.test(v)))break;
+        if(!new RegExp("^"+nominal+"[0-9]*$").test(a[0]))break;
+        if(a.length<6||!a.slice(1,6).every(isDecimal)){ambiguous=true;break;}
+        const [ex,co,su,other,contract]=a.slice(1,6).map(Number);
+        if(!exact(parseFloat(t[j]),ex)||!sumValid(ex,co,su)||!exact(su+other,contract)){ambiguous=true;break;}
+        candidates.push({...pos(p,line+" | "+lines[z]),housingType:t[j],exclusiveArea:ex,commonArea:co,supplyArea:su});
+       }
+      }
+      if(!ambiguous)rows.push(...candidates);
+     }
      // The type code must be followed by no more than three nominal/type/count tokens.
      for(let k=j+1;k<=Math.min(j+4,t.length-3);k++){
       if(t.slice(j+1,k).some(x=>!/^\d{1,3}[A-Z0-9-]*$/i.test(x)))break;

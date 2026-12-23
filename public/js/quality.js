@@ -54,3 +54,28 @@ export function sanitiseNotice(notice) {
   delete result.siteSource;
   return result;
 }
+
+// A structured API area is not the same as a table checked against a PDF.
+export function areaVerification(notice) {
+  const office=notice.subtype==="오피스텔"||notice.source==="lh"&&/오피스텔/.test(notice.title||"");
+  const models=notice.models||[];
+  const complete=office?models.length>0&&models.every(m=>positiveNumber(m.buildingSubtotalArea)):positiveNumber(notice.minSupplyAreaSquareMeter)&&positiveNumber(notice.maxSupplyAreaSquareMeter)&&(!models.length||models.every(m=>positiveNumber(m.supplyArea))||Boolean(notice.documentSupplyEvidence));
+  if(notice.supersededBy)return {label:"후속 정정공고 확인",tone:"unknown"};
+  if(!complete)return {label:office?"오피스텔 면적 미확인":"공급면적 미확인",tone:"unknown"};
+  if(models.some(m=>m.areaEvidence?.planChange))return {label:"사업계획 변경 확인",tone:"verified"};
+  if(notice.documentSupplyEvidence||models.length&&models.every(m=>m.areaEvidence&&m.areaEvidence.method!=="original-api"))return {label:office?"오피스텔 원문 검증":"면적 원문 검증",tone:"verified"};
+  return {label:office?"오피스텔 공식 면적":"공식 데이터 면적",tone:"official"};
+}
+export const areaReasonLabels={
+  "original-model-mismatch":"과거 공고와 현재 주택형 또는 면적 불일치",
+  "original-document-unavailable":"과거 공고 원문 확보 불가",
+  "original-table-unavailable":"과거 공고에 검증 가능한 면적표 없음",
+  "no-original-reference-or-table":"원문에서 공급면적표 또는 최초 공고 번호 미확인",
+  "ambiguous-original-reference":"최초 공고 번호가 복수로 확인됨",
+  "document-identity-unverified":"원문 주택관리번호 불일치 또는 미확인",
+  "office-table-model-mismatch":"오피스텔 면적표와 주택형 불일치",
+  "no-official-attachment":"공식 첨부파일 미확인",
+  "fetch-or-extract-error":"공식 원문 수집 또는 분석 실패",
+  "budget-or-outage":"수집 한도 또는 기관 연결 장애",
+  "invalid-identity":"공식 공고 식별자 검증 실패"
+};

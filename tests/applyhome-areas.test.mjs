@@ -42,3 +42,17 @@ test("isolated collection records failed and successful candidates",async()=>{
  const result=await enrichApplyhomeAreas([notice,bad,original],{delay:0,attachmentLookup:()=>url,fetcher:async()=>new Response("pdf"),extractor:async()=>doc});
  assert.equal(result.length,2);assert.equal(result.find(x=>x.id===notice.id).status,"verified");assert.equal(result.find(x=>x.id==="bad").status,"invalid-identity");
 });
+
+test("official plan change table preserves application code and uses exact actual area",()=>{
+ const notice=n();notice.models=[{housingType:"084.9200A",exclusiveArea:84.92,priceTenThousand:82300}];
+ const parsed=parseAreaDocument({pages:[{page:2,text:"주택관리번호는 "+id+"입니다.\n최초 주택관리번호는 "+originalId+"입니다."},{page:3,text:"주택형(인터넷 청약신청 기준) 084.9200A\n주택형(실제 전용면적 기준) 084.7762A\n사업계획변경승인에 의해 실제 면적 변경"}]},notice);
+ const pdf={original,rows:[{housingType:"084.7762A",exclusiveArea:84.7762,commonArea:24.9677,supplyArea:109.7439,page:7,line:"공급표"}],attachmentUrl:"test",sha256:"b".repeat(64),format:"pdf"};
+ assert.equal(applyAreas(notice,parsed,source,null,pdf),true);
+ assert.equal(notice.models[0].applicationHousingType,"084.9200A");
+ assert.equal(notice.models[0].exclusiveArea,84.7762);
+ assert.equal(notice.models[0].priceTenThousand,82300);
+ assert.deepEqual(notice.exclusiveAreas,[84.7762]);
+ assert.equal(notice.models[0].areaEvidence.planChange.page,3);
+ const wrong=n();wrong.models=[{housingType:"084.9200A",exclusiveArea:84.92}];
+ assert.equal(applyAreas(wrong,parsed,source,null,{...pdf,rows:[{...pdf.rows[0],exclusiveArea:84.7772}]}),false);
+});

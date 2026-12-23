@@ -1,4 +1,4 @@
-import { isRentalNotice, normaliseMoveIn, sanitiseNotice, positiveNumber } from "./quality.js";
+import { isRentalNotice, normaliseMoveIn, sanitiseNotice, positiveNumber, areaVerification, areaReasonLabels } from "./quality.js";
 import { areaOf, createAtlas } from "./atlas.js";
 let atlas;
 import {
@@ -318,7 +318,7 @@ function renderNoticeCard(notice) {
         </span>
         <span class="tag-row">${tags.map((tag) => `<span>#${escapeHtml(tag)}</span>`).join("")}</span>
       </button>
-      <footer class="card-footer"><span>${notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : escapeHtml(notice.provider || "공식 분양")} · 전용 ${formatAreaRange(notice)}</span>${(notice.sites?.length || areaOf(notice)) ? `<button class="locate" data-locate="${escapeAttribute(notice.id)}">${notice.sites?.length?"지도 보기":"권역 보기"}</button>` : notice.sites?.length ? "" : '<small>좌표 미확인</small>'}<button class="save-button ${saved ? "saved" : ""}" type="button" data-save-notice="${escapeAttribute(notice.id)}" aria-label="${saved ? "관심 단지에서 삭제" : "관심 단지로 저장"}" aria-pressed="${saved}">${saved ? "♥" : "♡"}</button></footer>
+      <footer class="card-footer"><span>${notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : escapeHtml(notice.provider || "공식 분양")} · 전용 ${formatAreaRange(notice)} <small class="area-status ${areaVerification(notice).tone}">${escapeHtml(areaVerification(notice).label)}</small></span>${(notice.sites?.length || areaOf(notice)) ? `<button class="locate" data-locate="${escapeAttribute(notice.id)}">${notice.sites?.length?"지도 보기":"권역 보기"}</button>` : notice.sites?.length ? "" : '<small>좌표 미확인</small>'}<button class="save-button ${saved ? "saved" : ""}" type="button" data-save-notice="${escapeAttribute(notice.id)}" aria-label="${saved ? "관심 단지에서 삭제" : "관심 단지로 저장"}" aria-pressed="${saved}">${saved ? "♥" : "♡"}</button></footer>
     </article>`;
 }
 
@@ -379,6 +379,7 @@ function openDetail(id) {
       ${renderTimelineRow("계약", notice.contractStart, notice.contractEnd)}
     </div></section>
     <section class="detail-section"><h3>공급 정보</h3><div class="detail-facts">
+      ${renderFact("면적 검증 상태", areaVerification(notice).label)}
       ${renderFact("주택 유형", [notice.type, notice.subtype].filter(Boolean).join(" · ") || "원문 확인")}
       ${renderFact("공급 세대", notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : "원문 확인")}
       ${renderFact("전용면적", formatAreaRange(notice))}
@@ -393,13 +394,16 @@ function openDetail(id) {
     </div></section>
     ${notice.models?.length ? `<section class="detail-section"><h3>${notice.priceBasis === "lh-average" ? "주택형별 평균분양가격" : "주택형별 공급금액"}</h3><div class="detail-facts">${notice.models.map(model => renderFact(model.housingType || "주택형 원문 확인", [
       model.exclusiveArea ? "전용 "+model.exclusiveArea+"㎡" : "전용 원문 확인",
+      model.applicationHousingType ? "청약 신청형 "+model.applicationHousingType+" (변경 전)" : "",
       model.commonArea ? "주거공용 "+model.commonArea+"㎡"+(model.areaEvidence?.method==="original-api"?" (공급−전용)":"") : "",
       model.buildingCommonArea ? "공용 "+model.buildingCommonArea+"㎡" : "",
       model.buildingSubtotalArea ? "전용+공용 소계 "+model.buildingSubtotalArea+"㎡" : model.supplyArea ? "공급 "+model.supplyArea+"㎡" : "공급 원문 확인",
       model.contractArea ? "계약 "+model.contractArea+"㎡" : "",
       formatPrice(notice.priceBasis === "lh-average" ? model.averagePriceTenThousand : model.priceTenThousand)
     ].filter(Boolean).join(" · "))).join("")}</div></section>` : ""}
-    ${(notice.models||[]).filter(m=>m.areaEvidence).map(m=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">${escapeHtml(m.housingType)} 면적 근거 · ${escapeHtml(evidencePosition(m.areaEvidence))}</a>${["original-api","original-pdf"].includes(m.areaEvidence.method)?` · <a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.originalAttachmentUrl||m.areaEvidence.originalUrl))}" target="_blank" rel="noopener">최초 공고 참조</a>`:""}</p>`).join("")}
+    ${(notice.models||[]).filter(m=>m.areaEvidence).map(m=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">${escapeHtml(m.housingType)} 면적 근거 · ${escapeHtml(evidencePosition(m.areaEvidence))}</a>${["original-api","original-pdf"].includes(m.areaEvidence.method)?` · <a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.originalAttachmentUrl||m.areaEvidence.originalUrl))}" target="_blank" rel="noopener">최초 공고 참조${m.areaEvidence.originalPosition?" · "+escapeHtml(evidencePosition(m.areaEvidence.originalPosition)):""}</a>`:""}</p>`).join("")}
+    ${(notice.models||[]).filter(m=>m.areaEvidence?.planChange).map(m=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">사업계획 변경표 · ${escapeHtml(evidencePosition(m.areaEvidence.planChange))}</a> · ${escapeHtml(m.applicationHousingType)} → ${escapeHtml(m.housingType)}</p>`).join("")}
+    ${areaVerification(notice).tone==="unknown"?`<p class="detail-caution">${escapeHtml(areaReasonLabels[notice.areaVerification?.reason||notice.areaVerification?.status]||"검증 가능한 면적 원문을 확인해 주세요.")} · <a href="${escapeAttribute(safeOfficialUrl(notice.areaVerification?.attachmentUrl||notice.officialUrl))}" target="_blank" rel="noopener">공식 원문 확인</a></p>`:""}
     ${[["공고문 가격 근거",notice.documentPriceEvidence],["토지임대료 근거",notice.landRentEvidence],["입주월 근거",notice.moveInEvidence],["공급면적 근거",notice.documentSupplyEvidence]].filter(([,e])=>e).map(([label,e])=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(e.attachmentUrl))}" target="_blank" rel="noopener">${escapeHtml(label)} · ${escapeHtml(evidencePosition(e.min || e))}${e.max && evidencePosition(e.max)!==evidencePosition(e.min)?" ~ "+escapeHtml(evidencePosition(e.max)):""}</a></p>`).join("")}
     ${notice.officialAttachment && notice.officialAttachment.status!=="verified" ? `<p class="detail-caution">첨부 원문 자동 수집 미확인 · <a href="${escapeAttribute(safeOfficialUrl(notice.officialAttachment.viewerUrl))}" target="_blank" rel="noopener">기관 PDF 미리보기</a> · <a href="${escapeAttribute(safeOfficialUrl(notice.officialUrl))}" target="_blank" rel="noopener">직접 다운로드</a></p>` : ""}
     ${notice.priceUnitIssue ? `<p class="detail-caution">이전 공고 가격 단위 오류 확인 · <a href="${escapeAttribute(safeOfficialUrl(notice.priceUnitIssue.referenceUrl))}" target="_blank" rel="noopener">정정공고 확인</a></p>` : ""}

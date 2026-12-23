@@ -195,7 +195,10 @@ main { min-height:70vh; }
 .tag-row { min-height:25px; display:flex; gap:5px; margin-top:13px; overflow:hidden; }
 .tag-row span { min-width:max-content; padding:3px 7px; border-radius:7px; background:#f4f5f7; color:#667085; font-size:12px; font-weight:550; }
 .card-footer { min-height:49px; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:0 12px 0 18px; border-top:1px solid #f1e9ec; }
-.card-footer span { overflow:hidden; color:var(--muted); font-size:13px; text-overflow:ellipsis; white-space:nowrap; }
+.card-footer span { min-width:0; overflow:hidden; color:var(--muted); font-size:13px; text-overflow:ellipsis; white-space:nowrap; }
+.card-footer .area-status { display:block; font-size:11px; line-height:1.5; white-space:normal; }
+.area-status.verified { color:#176044; }
+.area-status.unknown { color:#8a4b16; }
 .load-more-button { width:100%; min-height:50px; margin-top:14px; border:1px solid var(--line); border-radius:14px; background:var(--surface); color:var(--navy); cursor:pointer; font-weight:650; }
 .save-button { width:46px; height:46px; display:grid; place-items:center; flex:0 0 auto; border:0; border-radius:12px; background:transparent; color:var(--rose-700); cursor:pointer; font-size:24px; }
 .save-button.saved { background:var(--rose-50); color:var(--rose-800); }

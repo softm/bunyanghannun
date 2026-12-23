@@ -41,3 +41,11 @@ test("LH office advert verifies contract sum separately, excludes other common a
  const x={source:"lh",title:"오피스텔 분양광고",models:[{housingType:"059.6300A",exclusiveArea:59.63}]};
  assert.equal(applyLhAreas(x,d,{}),true);assert.equal(x.models[0].buildingSubtotalArea,84.9674);assert.equal(x.models[0].contractArea,128.717);assert.equal(x.models[0].supplyArea,undefined);
 });
+
+test("merged model cell requires exact private and valid residential and contract sums",()=>{
+ const doc={pages:[{page:7,text:"주택형 주거전용 주거공용 소계 기타공용 계약면적\n84B 84.9195 25.4805 110.4000 84.2004 194.6004 158\n03 084.9195B 178 1 177\n84B1 84.9195 25.4805 110.4000 84.2004 194.6004 2"}]};
+ const m={housingType:"084.9195B",exclusiveArea:84.9195};
+ assert.equal(uniqueRow(tableRows(doc),m).supplyArea,110.4);
+ const conflict={pages:[{page:7,text:doc.pages[0].text.replace("84B1 84.9195 25.4805 110.4000 84.2004 194.6004","84B1 84.9195 26.4805 111.4000 84.2004 195.6004")}]};
+ assert.equal(uniqueRow(tableRows(conflict),m),null);
+});
