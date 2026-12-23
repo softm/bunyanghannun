@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {tableRows,lhTableRows,uniqueRow} from "../scripts/area-table-rows.mjs";
+import {applyOfficeAreas,parseAreaDocument,applyAreas,originalNotice} from "../scripts/applyhome-areas.mjs";
+import {applyLhAreas} from "../scripts/attachments.mjs";
+import {fetchLhBoard} from "../scripts/sources.mjs";
+const doc=text=>({format:"pdf",pages:[{page:3,text}]});
+const n={id:"applyhome:임의공급:2026940006:2026940006:단지",source:"applyhome",type:"임의공급",officialUrl:"https://www.applyhome.co.kr/ai/aia/selectAPTRemndrLttotPblancDetailView.do?houseManageNo=2026940006&pblancNo=2026940006",models:[{housingType:"058.0117",exclusiveArea:58.0117,priceTenThousand:30000}]};
+const clone=x=>structuredClone(x);
+const source={noticeId:n.id,noticeUrl:n.officialUrl,attachmentUrl:"https://static.applyhome.co.kr/ai/aia/getAtchmnfl.do?houseManageNo=2026940006&pblancNo=2026940006&atchmnflSeqNo=1&atchmnflSn=1",sha256:"a".repeat(64),format:"pdf"};
+test("split headers, hyphenated management numbers, correct residential subtotal",()=>{
+ const d=doc("주택관리번호는 2026-940006\n최초 주택관리번호는 2025-000447\n주택형 모델 약식표기 주거 주거 기타공용 계약면적\n(전용면적기준) 소계 지하주차장\n전용면적 공용면적\n01 058.0117 58 58.0117 22.2178 80.2295 41.1382 121.3677");
+ const p=parseAreaDocument(d,n);assert.equal(p.original.number,"2025000447");
+ const x=clone(n);assert.equal(applyAreas(x,p,source,null),true);assert.equal(x.models[0].supplyArea,80.2295);
+ assert.equal(parseAreaDocument(d,{...n,id:n.id.replaceAll("2026940006","2026940007")}).identityVerified,false);
+});
+test("explicit original PDF only, exact model and both references",()=>{
+ const x=clone(n),p={rows:[],original:{number:"2025000447",page:2,line:"최초 주택관리번호는 2025-000447"}};
+ const o=originalNotice(p.original.number),pdf={original:o,rows:[{housingType:"058.0117",exclusiveArea:58.0117,commonArea:22.2178,supplyArea:80.2295,page:4,line:"58.0117 22.2178 80.2295"}],attachmentUrl:"https://static.applyhome.co.kr/ai/aia/getAtchmnfl.do?houseManageNo=2025000447&pblancNo=2025000447&atchmnflSeqNo=1&atchmnflSn=1",sha256:"b".repeat(64),format:"pdf"};
+ assert.equal(applyAreas(x,p,source,null,pdf),true);assert.equal(x.models[0].areaEvidence.method,"original-pdf");assert.equal(x.models[0].priceTenThousand,30000);
+ assert.equal(applyAreas(clone(n),{...p,original:{...p.original,number:"2025000448"}},source,null,pdf),false);
+});
+test("officetel subtotal and contract remain separate from apartment supply",()=>{
+ const x={id:"applyhome:오피스텔:2026950080:2026950080:단지",source:"applyhome",type:"오피스텔",subtype:"오피스텔",officialUrl:"https://www.applyhome.co.kr/ai/aia/selectPRMOLttotPblancDetailView.do?houseManageNo=2026950080&pblancNo=2026950080&houseSecd=02",models:[{housingType:"34A",exclusiveArea:34.993}]};
+ const d=doc("군 타입 공급호실 계약면적 대지지분\n전용면적 공용면적 소계 주차장면적 포함\n34A 156 34.9930 15.2004 50.1934 30.2670 80.4604 10.4468");
+ const s={attachmentUrl:source.attachmentUrl.replaceAll("2026940006","2026950080")};
+ assert.equal(applyOfficeAreas(x,d,s),true);assert.equal(x.models[0].buildingSubtotalArea,50.1934);assert.equal(x.models[0].contractArea,80.4604);assert.equal(x.models[0].supplyArea,undefined);
+ const urban={...x,subtype:"도시형생활주택",models:[{housingType:"34A",exclusiveArea:34.993}]};assert.equal(applyOfficeAreas(urban,d,s),true);assert.equal(urban.minSupplyAreaSquareMeter,50.1934);
+});
+test("LH nominal type versus actual private area, parking excluded",()=>{
+ const d=doc("주택형 타입 평형 주거 주거 기타 지 하 계약면적\n전용 공용 공용 주차장\n59.0000A 59A 59.97 21.5036 8.8773 42.0742 132.4251 41.2970");
+ const x={source:"lh",title:"공공분양",models:[{housingType:"59.0000A",exclusiveArea:59.97}]};
+ assert.equal(applyLhAreas(x,d,{}),true);assert.equal(x.models[0].supplyArea,81.4736);
+ const y={source:"lh",title:"공공분양",models:[{housingType:"59.0000A",exclusiveArea:59.97},{housingType:"59.0000B",exclusiveArea:59.92}]};assert.equal(applyLhAreas(y,d,{}),false);
+});
+test("LH board retries connection failure, never silently reports empty data",async()=>{
+ let calls=0;await assert.rejects(fetchLhBoard({fetcher:async()=>{calls++;throw Error("network");},retryDelayMs:0}),/3 attempts/);assert.equal(calls,3);
+});
+test("LH office advert verifies contract sum separately, excludes other common and parking",()=>{
+ const d=doc("주택형 타입 공급호실 계약면적\n전용면적 공용면적 기타공용면적 주차장면적 계\nC-27 059.6300A 59A 90 59.63 25.3374 11.6408 32.1088 128.7170 58.5416");
+ const x={source:"lh",title:"오피스텔 분양광고",models:[{housingType:"059.6300A",exclusiveArea:59.63}]};
+ assert.equal(applyLhAreas(x,d,{}),true);assert.equal(x.models[0].buildingSubtotalArea,84.9674);assert.equal(x.models[0].contractArea,128.717);assert.equal(x.models[0].supplyArea,undefined);
+});

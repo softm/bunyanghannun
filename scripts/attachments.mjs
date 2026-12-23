@@ -9,12 +9,13 @@ import { setTimeout as pause } from "node:timers/promises";
 import { officialLhUrl } from "./lh-detail.mjs";
 import { isRentalNotice } from "../public/js/quality.js";
 import { officialIdentity } from "./notice-identity.mjs";
+import { lhTableRows, lhOfficeTableRows, uniqueRow } from "./area-table-rows.mjs";
 import { parseAttachment } from "./attachment-parse.mjs";
 const exec=promisify(execFile), MAX=32*1024*1024;
 const officialSH=n=>{
   try{const u=new URL(n.officialUrl);return n.source==="sh"&&u.origin==="https://www.i-sh.co.kr"&&u.pathname==="/app/lay2/program/S1T294C296/www/brd/m_244/view.do"&&u.searchParams.getAll("seq").length===1&&u.searchParams.get("seq")===n.id.split(":")[1]?u.href:null;}catch{return null;}
 };
-const noticeFile=name=>/공고|모집/.test(name)&&/\.(pdf|hwp|hwpx)$/i.test(name)&&!/팸플|팜플|서약|위임|동의|참고|최초공고|동호표|잔여세대목록|양식/.test(name);
+const noticeFile=name=>/공고|모집|분양광고/.test(name)&&/\.(pdf|hwp|hwpx)$/i.test(name)&&!/팸플|팜플|서약|위임|동의|참고|최초공고|동호표|잔여세대목록|양식/.test(name);
 const correction=name=>/정정|수정/.test(name);
 export function selectAttachments(n,html){
   let list=[];
@@ -32,7 +33,7 @@ export function selectAttachments(n,html){
   // Prefer explicitly corrected document, never combine it with a prior version.
   if(list.some(x=>correction(x.name))) list=list.filter(x=>correction(x.name));
   // Multiple unrelated document stems are ambiguous; PDF/HWP(X) siblings are alternatives only.
-  const stems=new Set(list.map(x=>x.name.replace(/\.(pdf|hwp|hwpx)$/i,"").replace(/\(1\)$/,"")));
+  const stems=new Set(list.map(x=>x.name.replace(/^\d+\.\s*/,"").replace(/\.(pdf|hwp|hwpx)$/i,"").replace(/\(1\)$/,"")));
   if(stems.size!==1)return [];
   return list.sort((a,b)=>Number(/\.pdf$/i.test(b.name))-Number(/\.pdf$/i.test(a.name))).slice(0,3);
 }
@@ -54,6 +55,20 @@ export async function extract(buffer) {
     return JSON.parse(stdout);
   }finally{await rm(dir,{recursive:true,force:true});}
 }
+export function applyLhAreas(n,doc,source){
+  if(n.source!=="lh"||!n.models?.length||n.minSupplyAreaSquareMeter||n.models.some(m=>m.supplyArea))return false;
+  if(/오피스텔/.test(n.title)){
+    const selected=n.models.map(m=>uniqueRow(lhOfficeTableRows(doc),m));
+    if(selected.some(r=>!r))return false;
+    n.models=n.models.map((m,i)=>({...m,buildingCommonArea:selected[i].commonArea,buildingSubtotalArea:selected[i].supplyArea,contractArea:selected[i].contractArea,areaEvidence:{...source,...selected[i],method:"lh-office-table"}}));
+    return true;
+  }
+  const rows=lhTableRows(doc),selected=n.models.map(m=>uniqueRow(rows,m,{lh:true}));
+  if(selected.some((r,i)=>!r||Math.abs(r.exclusiveArea-n.models[i].exclusiveArea)>=0.00015))return false;
+  n.models=n.models.map((m,i)=>({...m,commonArea:selected[i].commonArea,supplyArea:selected[i].supplyArea,areaEvidence:{...source,...selected[i],method:"lh-table"}}));
+  n.minSupplyAreaSquareMeter=Math.min(...n.models.map(m=>m.supplyArea));
+  n.maxSupplyAreaSquareMeter=Math.max(...n.models.map(m=>m.supplyArea));return true;
+}
 export function applyAttachment(n,analysis,evidence){
   // These totals are listed ranges, not a unit-weighted LH average or ApplyHome model maximum.
   if(analysis.price){
@@ -66,7 +81,7 @@ export function applyAttachment(n,analysis,evidence){
     n.landRentEvidence={...evidence,...analysis.landRent};
   }
   if(!n.moveIn&&analysis.moveIn){n.moveIn=analysis.moveIn.value;n.moveInEvidence={...evidence,...analysis.moveIn};}
-  if(!n.minSupplyAreaSquareMeter&&!n.maxSupplyAreaSquareMeter&&analysis.supplyEvidence?.length&&!n.models?.some(m=>m.supplyArea)){
+  if(!/오피스텔/.test(n.title)&&!n.minSupplyAreaSquareMeter&&!n.maxSupplyAreaSquareMeter&&analysis.supplyEvidence?.length&&!n.models?.some(m=>m.supplyArea)){
     const rows=analysis.supplyEvidence;
     const min=rows.reduce((a,b)=>a.value<=b.value?a:b),max=rows.reduce((a,b)=>a.value>=b.value?a:b);
     n.minSupplyAreaSquareMeter=min.value;n.maxSupplyAreaSquareMeter=max.value;
@@ -116,7 +131,8 @@ export async function enrichAttachments(notices,{htmlByUrl=new Map(),fetcher=fet
             const source={noticeId:n.id,noticeUrl:n.officialUrl,attachmentUrl:f.url,filename:f.name,sha256,format:doc.format,corrected:correction(n.title)||correction(f.name)};
             attempts.push({name:f.name,status:"parsed",format:doc.format});
             status="parsed-no-verified-values";
-            if(parsed.price||parsed.landRent||parsed.moveIn||parsed.supplyAreas.length){applyAttachment(n,parsed,source);status="verified";break;}
+            const modelAreas=applyLhAreas(n,doc,source);
+            if(modelAreas||parsed.price||parsed.landRent||parsed.moveIn||parsed.supplyAreas.length){applyAttachment(n,parsed,source);status="verified";break;}
           }catch(e){status="attachment-unavailable";attempts.push({name:f.name,status:/^http-\d+|^size-limit$/.test(e.message)?e.message:"download-or-extraction-failed"});}
         }
       }catch{status="notice-unavailable";}

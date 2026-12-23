@@ -391,7 +391,7 @@ export function parseLhBoard(html, typeCode) {
   }
   return {rows,total:Number(count[1].replaceAll(",","")),page:+count[2],pages:+count[3]};
 }
-export async function fetchLhBoard({startDate,endDate,fetcher=fetch}={}){
+export async function fetchLhBoard({startDate,endDate,fetcher=fetch,retryDelayMs=1200}={}){
   const start=startDate||new Date(Date.now()-120*86400000).toISOString().slice(0,10);
   const end=endDate||new Date().toISOString().slice(0,10);
   const rows=[];
@@ -400,9 +400,16 @@ export async function fetchLhBoard({startDate,endDate,fetcher=fetch}={}){
     for(let page=1;page<=pages;page++){
       const url=new URL("https://apply.lh.or.kr/lhapply/apply/wt/wrtanc/selectWrtancList.do");
       url.search=new URLSearchParams({mi:"1027",srchUppAisTpCd:code,startDt:start,endDt:end,listCo:"100",panSs:"",srchY:"Y",schTy:"0",currPage:String(page)}).toString();
-      const res=await fetcher(url,{signal:AbortSignal.timeout(20000),redirect:"error"});
-      if(!res.ok)throw Error("LH board HTTP "+res.status);
-      const parsed=parseLhBoard(await res.text(),code);
+      let parsed;
+      for(let attempt=0;attempt<3;attempt++){
+        let res;
+        try{res=await fetcher(url,{signal:AbortSignal.timeout(20000),redirect:"error",headers:{"User-Agent":"Mozilla/5.0",Accept:"text/html"}});}
+        catch{if(attempt===2)throw Error("LH official board connection failed after 3 attempts");}
+        if(res?.ok){parsed=parseLhBoard(await res.text(),code);break;}
+        if(res){await res.body?.cancel();if(attempt===2||res.status!==429&&res.status<500)throw Error("LH board HTTP "+res.status);}
+        await new Promise(resolve=>setTimeout(resolve,retryDelayMs*(attempt+1)));
+      }
+      if(!parsed)throw Error("LH official board unavailable");
       if(parsed.page!==page||parsed.pages>20||parsed.pages<1||total!==null&&total!==parsed.total)throw Error("LH board pagination mismatch");
       total=parsed.total;pages=parsed.pages;count+=parsed.rows.length;
       for(const row of parsed.rows){if(seen.has(row.id))throw Error("Duplicate LH board row");seen.add(row.id);if(row.publishedAt>=start&&row.publishedAt<=end&&isBunyangNotice(row))rows.push({...row,collectionMethod:"official-board"});}

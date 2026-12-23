@@ -3,16 +3,19 @@ import { setTimeout as pause } from "node:timers/promises";
 import { writeFile } from "node:fs/promises";
 import { bytes, extract } from "./attachments.mjs";
 import { officialIdentity } from "./notice-identity.mjs";
+import { tableRows, uniqueRow, modelKey } from "./area-table-rows.mjs";
 import { fetchJson, summariseModels } from "./sources.mjs";
 const detailPath="/ai/aia/selectAPTRemndrLttotPblancDetailView.do";
 const attachmentPath="/ai/aia/getAtchmnfl.do";
+const officePath="/ai/aia/selectPRMOLttotPblancDetailView.do";
 const aptPath="/ai/aia/selectAPTLttotPblancDetail.do";
 export const typeKey=v=>{const m=String(v||"").trim().match(/^(\d{1,3}\.\d{4})([A-Z][0-9]*)?$/i);return m?Number(m[1]).toFixed(4)+(m[2]||"").toUpperCase():null;};
 const close=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<0.00015;
 const sum=(a,b)=>+(a+b).toFixed(4);
 const valid=(ex,co,su)=>ex>0&&co>0&&su>ex&&close(sum(ex,co),su);
-export function target(n){return !n.stale&&n.source==="applyhome"&&["무순위","임의공급"].includes(n.type)&&(!n.minSupplyAreaSquareMeter||n.models?.some(m=>!m.supplyArea));}
-function identity(n,path=detailPath){
+export function target(n){return !n.stale&&n.source==="applyhome"&&(["무순위","임의공급"].includes(n.type)&&(!n.minSupplyAreaSquareMeter||n.models?.some(m=>!m.supplyArea))||n.type==="오피스텔"&&(!n.models?.length||n.models.some(m=>n.subtype==="도시형생활주택"?!m.supplyArea:!m.buildingSubtotalArea)));}
+const pathFor=n=>n.type==="오피스텔"?officePath:["민간분양","공공분양"].includes(n.type)?aptPath:detailPath;
+function identity(n,path=pathFor(n)){
   const id=officialIdentity(n);if(!id)return null;
   try{const u=new URL(n.officialUrl);return u.pathname===path&&!u.username&&!u.password?id:null;}catch{return null;}
 }
@@ -27,31 +30,47 @@ export function attachmentUrl(n,html){
   const unique=[...new Set(links)];return unique.length===1?unique[0]:null;
 }
 export function parseAreaDocument(doc,n){
-  const id=identity(n);if(!id||!doc.pages?.some(p=>new RegExp("주택\\s*관리\\s*번호\\s*(?:는|은|[:：])?\\s*"+id.number+"(?!\\d)").test(p.text)))return {rows:[],original:null};
-  const rows=[],refs=[];
+  const id=identity(n);if(!id)return {rows:[],original:null,identityVerified:false};
+  const idPattern=id.number.slice(0,4)+"[- ]?"+id.number.slice(4);
+  const identityVerified=doc.pages?.some(p=>new RegExp("주택\\s*관리\\s*번호\\s*(?:는|은|[:：])?\\s*\\[?"+idPattern+"(?!\\d)").test(p.text)||
+    new RegExp("(?<!\\d)"+idPattern+"(?!\\d)").test(p.text)&&/관리\s*번호|관리[\s\S]{0,100}번호/.test(p.text));
+  // An exact official attachment link is necessary but not sufficient for an apartment: require its number.
+  if(!identityVerified)return {rows:[],original:null,identityVerified:false};
+  const rows=tableRows(doc),refs=[];
   for(const p of doc.pages){
     const pos=p.page?{page:p.page}:{section:p.section};
-    for(const m of p.text.matchAll(/최초\s*(?:입주자모집공고\s*)?주택\s*관리\s*번호\s*(?:는|은|[:：])?\s*(20\d{8})(?!\d)/g)){
-      if(m[1]!==id.number)refs.push({...pos,number:m[1],line:m[0]});
-    }
-    const lines=p.text.split("\n");
-    for(let i=0;i<lines.length;i++){
-      // Require a housing-supply table with an explicit exclusive/common/subtotal header.
-      const header=lines.slice(Math.max(0,i-2),i+1).join(" ").replace(/\s/g,"");
-      if(!/주택형/.test(header)||!/주거전용/.test(header)||!/주거공용/.test(header)||!/소계|공급면적/.test(header))continue;
-      for(let j=i+1;j<Math.min(i+17,lines.length);j++){
-        const line=lines[j];
-        if(j>i+3&&/합계|기타공용면적|공급금액|분양가격/.test(line))break;
-        // The type code is followed by an optional nominal type, then exclusive/common/subtotal.
-        const m=line.match(/(?:^|\s)(\d{1,3}\.\d{4}[A-Z0-9]*)(?:\s+\d{1,3}[A-Z][0-9]*|\s+\d{1,3})?\s+(\d{1,3}\.\d{3,4})\s+(\d{1,3}\.\d{3,4})\s+(\d{1,3}\.\d{3,4})(?=\s|$)/i);
-        if(!m)continue;
-        const [exclusiveArea,commonArea,supplyArea]=m.slice(2).map(Number);
-        if(close(parseFloat(m[1]),exclusiveArea)&&valid(exclusiveArea,commonArea,supplyArea))rows.push({...pos,line:line.trim(),housingType:m[1],exclusiveArea,commonArea,supplyArea});
-      }
+    for(const m of p.text.matchAll(/최초[^\n]{0,100}?주택\s*관리\s*번호\s*(?:는|은|[:：])?\s*\[?(20\d{2})[- ]?(\d{6})(?!\d)/g)){
+      const num=m[1]+m[2];if(num!==id.number)refs.push({...pos,number:num,line:m[0]});
     }
   }
   const unique=[...new Set(refs.map(r=>r.number))];
-  return {rows,original:unique.length===1?refs[0]:null};
+  return {rows,original:unique.length===1?refs[0]:null,identityVerified:true,ambiguousOriginal:unique.length>1};
+}
+export function originalNotice(number){
+  if(!/^20\d{8}$/.test(number))return null;
+  return {id:"applyhome:민간분양:"+number+":"+number+":최초공고",source:"applyhome",type:"민간분양",officialUrl:"https://www.applyhome.co.kr"+aptPath+"?houseManageNo="+number+"&pblancNo="+number};
+}
+export async function originalPdf(number,fetcher=fetch,extractor=extract){
+  const original=originalNotice(number);if(!original)return null;
+  const html=String(await bytes(original.officialUrl,fetcher,2*1024*1024)),url=attachmentUrl(original,html);
+  if(!url)return null;
+  const buffer=await bytes(url,fetcher),doc=await extractor(buffer);
+  // Older original documents may not print the management number. Their current reference and exact official
+  // detail/attachment identifiers bind the PDF; require an explicit supply table and exact model+exclusive area.
+  const rows=tableRows(doc);
+  return {original,rows,attachmentUrl:url,sha256:createHash("sha256").update(buffer).digest("hex"),format:doc.format};
+}
+export function applyOfficeAreas(n,doc,source){
+  if(!n.models?.length||!validAttachment(n,source.attachmentUrl))return false;
+  const rows=tableRows(doc,"office"),urban=n.subtype==="도시형생활주택";
+  const selected=n.models.map(m=>uniqueRow(rows,m));
+  if(selected.some(r=>!r))return false;
+  n.models=n.models.map((m,i)=>{
+    const r=selected[i],e={...source,...r,method:urban?"urban-table":"office-table"};
+    return urban?{...m,commonArea:r.commonArea,supplyArea:r.supplyArea,contractArea:r.contractArea,areaEvidence:e}:{...m,buildingCommonArea:r.commonArea,buildingSubtotalArea:r.supplyArea,contractArea:r.contractArea,areaEvidence:e};
+  });
+  if(urban){n.minSupplyAreaSquareMeter=Math.min(...n.models.map(m=>m.supplyArea));n.maxSupplyAreaSquareMeter=Math.max(...n.models.map(m=>m.supplyArea));}
+  return true;
 }
 async function originalApi(number,key){
   if(!key)return null;
@@ -67,7 +86,7 @@ async function originalApi(number,key){
   const d=detail[0];
   return {id:"applyhome:민간분양:"+number+":"+number+":"+d.HOUSE_NM,source:"applyhome",type:"민간분양",officialUrl:"https://www.applyhome.co.kr"+aptPath+"?houseManageNo="+number+"&pblancNo="+number,address:d.HSSPLY_ADRES,models:summariseModels(models).models};
 }
-export function applyAreas(n,parsed,source,original){
+export function applyAreas(n,parsed,source,original,pdf=null){
   if(!n.models?.length)return false;
   const oid=original&&identity(original,aptPath);
   const verifiedOriginal=oid&&parsed.original?.number===oid.number&&oid.number===oid.noticeNumber&&n.address&&String(original.address||"").replace(/\s/g,"")===n.address.replace(/\s/g,"");
@@ -77,7 +96,12 @@ export function applyAreas(n,parsed,source,original){
     const rows=parsed.rows.filter(r=>typeKey(r.housingType)===key&&close(r.exclusiveArea,m.exclusiveArea));
     const unique=[...new Map(rows.map(r=>[r.supplyArea+"|"+r.commonArea,r])).values()];
     if(unique.length===1){const r=unique[0];return {...m,supplyArea:r.supplyArea,commonArea:r.commonArea,areaEvidence:{...source,...r,method:"official-table"}};}
-    if(unique.length>1||!verifiedOriginal)return m;
+    if(unique.length>1)return m;
+    if(pdf&&parsed.original?.number===identity(pdf.original,aptPath)?.number){
+      const r=uniqueRow(pdf.rows,m);
+      if(r)return {...m,supplyArea:r.supplyArea,commonArea:r.commonArea,areaEvidence:{...source,...parsed.original,method:"original-pdf",originalNoticeId:pdf.original.id,originalUrl:pdf.original.officialUrl,originalAttachmentUrl:pdf.attachmentUrl,originalSha256:pdf.sha256,originalFormat:pdf.format,originalPosition:{...r},originalHousingType:r.housingType,exclusiveArea:r.exclusiveArea,commonArea:r.commonArea,supplyArea:r.supplyArea}};
+    }
+    if(!verifiedOriginal)return m;
     const matches=original.models?.filter(r=>typeKey(r.housingType)===key&&close(r.exclusiveArea,m.exclusiveArea)&&r.supplyArea>r.exclusiveArea)||[];
     if(matches.length!==1)return m;
     const r=matches[0],commonArea=+(r.supplyArea-r.exclusiveArea).toFixed(4);
@@ -89,11 +113,11 @@ export function applyAreas(n,parsed,source,original){
   n.models=models;n.minSupplyAreaSquareMeter=Math.min(...models.map(m=>m.supplyArea));n.maxSupplyAreaSquareMeter=Math.max(...models.map(m=>m.supplyArea));return true;
 }
 export async function enrichApplyhomeAreas(notices,{serviceKey="",fetcher=fetch,extractor=extract,delay=350,concurrency=5,budgetMs=480000,attachmentLookup=null}={}){
-  const candidates=notices.filter(target),audit=[],cache=new Map(),start=Date.now();let cursor=0,failures=0;
+  const candidates=notices.filter(target),audit=[],cache=new Map(),pdfCache=new Map(),start=Date.now();let cursor=0,failures=0;
   const originals=new Map(notices.filter(n=>!n.stale&&identity(n,aptPath)).map(n=>[identity(n,aptPath).number,n]));
   await Promise.all(Array.from({length:Math.min(concurrency,candidates.length)},async()=>{
     while(cursor<candidates.length){
-      const n=candidates[cursor++];let status="unverified",url=null;
+      const n=candidates[cursor++];let status="unverified",url=null,reason=null,reference=null;
       try{
         if(Date.now()-start>budgetMs||failures>=20){status="budget-or-outage";continue;}
         if(!identity(n)){status="invalid-identity";continue;}
@@ -103,15 +127,28 @@ export async function enrichApplyhomeAreas(notices,{serviceKey="",fetcher=fetch,
         const buffer=await bytes(url,fetcher),doc=await extractor(buffer),parsed=parseAreaDocument(doc,n);
         failures=0;
         const source={noticeId:n.id,noticeUrl:n.officialUrl,attachmentUrl:url,sha256:createHash("sha256").update(buffer).digest("hex"),format:doc.format};
+        if(n.type==="오피스텔"){
+          status=applyOfficeAreas(n,doc,source)?"verified":"no-complete-verified-models";
+          reason=status==="verified"?null:"office-table-model-mismatch";continue;
+        }
+        if(!parsed.identityVerified){status="no-complete-verified-models";reason="document-identity-unverified";continue;}
+        if(applyAreas(n,parsed,source,null)){status="verified";continue;}
         let original=null;
         if(parsed.original){
-          const num=parsed.original.number;
+          const num=parsed.original.number;reference=num;
           original=originals.get(num);
           if(!original&&serviceKey){if(!cache.has(num))cache.set(num,originalApi(num,serviceKey).catch(()=>null));original=await cache.get(num);}
         }
-        status=applyAreas(n,parsed,source,original)?"verified":"no-complete-verified-models";
+        if(applyAreas(n,parsed,source,original)){status="verified";continue;}
+        if(reference){
+          if(!pdfCache.has(reference))pdfCache.set(reference,originalPdf(reference,fetcher,extractor).catch(()=>null));
+          const pdf=await pdfCache.get(reference);
+          if(pdf&&applyAreas(n,parsed,source,original,pdf)){status="verified";continue;}
+          reason=pdf?"original-model-mismatch":"original-document-unavailable";
+        }else reason=parsed.ambiguousOriginal?"ambiguous-original-reference":"no-original-reference-or-table";
+        status="no-complete-verified-models";
       }catch{failures++;status="fetch-or-extract-error";}
-      finally{audit.push({id:n.id,status,attachmentUrl:url,models:n.models?.length||0,verifiedModels:n.models?.filter(m=>m.areaEvidence).length||0});}
+      finally{audit.push({id:n.id,status,reason,reference,attachmentUrl:url,models:n.models?.length||0,verifiedModels:n.models?.filter(m=>m.areaEvidence).length||0});}
     }
   }));
   audit.sort((a,b)=>a.id.localeCompare(b.id));

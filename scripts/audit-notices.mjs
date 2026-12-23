@@ -1,9 +1,10 @@
 // Compare the production baseline and isolated fresh snapshot; never mutate either.
-import { validAttachment, typeKey } from "./applyhome-areas.mjs";
+import { validAttachment, typeKey, originalNotice } from "./applyhome-areas.mjs";
 import { pathToFileURL } from "node:url";
 import { readFile, writeFile } from "node:fs/promises";
 import { isRentalNotice, normaliseMoveIn, positiveNumber, sanitiseNotice, validSite, officialSite } from "../public/js/quality.js";
 
+const isOffice=n=>n.type==="오피스텔"&&n.subtype==="오피스텔"||n.source==="lh"&&/오피스텔/.test(n.title);
 export function audit(old, fresh) {
   const eligible = old.notices.filter(n=>!isRentalNotice(n));
   const oldById = new Map(eligible.map(n=>[n.id,sanitiseNotice(n)]));
@@ -17,6 +18,7 @@ export function audit(old, fresh) {
     landRent: n=>positiveNumber(n.minMonthlyLandRentWon),
     exclusive: n=>positiveNumber(n.minAreaSquareMeter),
     supply: n=>positiveNumber(n.minSupplyAreaSquareMeter),
+    officeSubtotal: n=>isOffice(n)&&n.models?.length>0&&n.models.every(m=>positiveNumber(m.buildingSubtotalArea))?true:null,
     residentialCommon: n=>n.models?.length>0&&n.models.every(m=>positiveNumber(m.commonArea))?true:null,
     moveIn: n=>normaliseMoveIn(n.moveIn)||null,
     coordinates: n=>n.sites?.some(s=>officialSite(s,n)) ? true : null
@@ -46,8 +48,16 @@ export function audit(old, fresh) {
       const e=m.areaEvidence;if(!e)continue;
       const loc=Number.isInteger(e.page)&&e.page>0||Number.isInteger(e.section)&&e.section>=0;
       const original=e.method==="original-api", other=byId.get(e.originalNoticeId);
-      const validOriginal=original&&/^20\d{8}$/.test(e.number)&&e.originalNoticeId?.split(":")[2]===e.number&&e.originalNoticeId?.split(":")[3]===e.number&&typeKey(e.originalHousingType)===typeKey(m.housingType)&&e.originalUrl==="https://www.applyhome.co.kr/ai/aia/selectAPTLttotPblancDetail.do?houseManageNo="+e.number+"&pblancNo="+e.number&&(!other||other.models?.some(o=>typeKey(o.housingType)===typeKey(m.housingType)&&o.supplyArea===m.supplyArea&&Math.abs(o.exclusiveArea-m.exclusiveArea)<0.00015));
-      if(!validAttachment(n,e.attachmentUrl)||e.noticeId!==n.id||e.noticeUrl!==n.officialUrl||!/^[a-f0-9]{64}$/.test(e.sha256)||!loc||!e.line||Math.abs(e.exclusiveArea-m.exclusiveArea)>=0.00015||e.commonArea!==m.commonArea||e.supplyArea!==m.supplyArea||!(m.commonArea>0)||Math.abs(m.exclusiveArea+m.commonArea-m.supplyArea)>0.00015||!(e.method==="official-table"||validOriginal))issues.push({id:n.id,field:"areaEvidence",reason:"invalid model area evidence"});
+      const o=originalNotice(e.number), validRef=o&&e.originalNoticeId?.split(":")[2]===e.number&&e.originalNoticeId?.split(":")[3]===e.number&&typeKey(e.originalHousingType)===typeKey(m.housingType)&&e.originalUrl===o.officialUrl;
+      const validOriginal=original&&validRef&&(!other||other.models?.some(o=>typeKey(o.housingType)===typeKey(m.housingType)&&o.supplyArea===m.supplyArea&&Math.abs(o.exclusiveArea-m.exclusiveArea)<0.00015));
+      const op=e.originalPosition;
+      const validPdf=e.method==="original-pdf"&&validRef&&validAttachment(o,e.originalAttachmentUrl)&&/^[a-f0-9]{64}$/.test(e.originalSha256)&&op&&(Number.isInteger(op.page)&&op.page>0||Number.isInteger(op.section)&&op.section>=0)&&op.line&&op.exclusiveArea===e.exclusiveArea&&op.commonArea===e.commonArea&&op.supplyArea===e.supplyArea;
+      const lhOffice=e.method==="lh-office-table", office=e.method==="office-table"||lhOffice, urban=e.method==="urban-table", lh=e.method==="lh-table";
+      const validSource=lh||lhOffice?n.source==="lh"&&Boolean(/오피스텔/.test(n.title))===lhOffice&&/^https:\/\/apply\.lh\.or\.kr\/lhapply\/lhFile\.do\?fileid=\d+$/.test(e.attachmentUrl):validAttachment(n,e.attachmentUrl);
+      const common=office?m.buildingCommonArea:m.commonArea, supply=office?m.buildingSubtotalArea:m.supplyArea;
+      const methodOk=office?(lhOffice?n.source==="lh"&&/오피스텔/.test(n.title):n.type==="오피스텔"&&n.subtype==="오피스텔")&&m.supplyArea==null&&m.commonArea==null&&m.contractArea===e.contractArea&&m.contractArea>supply:urban?n.subtype==="도시형생활주택"&&m.contractArea===e.contractArea&&m.contractArea>supply:lh||e.method==="official-table"||validOriginal||validPdf;
+      if(!validSource||e.noticeId!==n.id||e.noticeUrl!==n.officialUrl||!/^[a-f0-9]{64}$/.test(e.sha256)||!loc||!e.line||!Number.isFinite(e.exclusiveArea)||Math.abs(e.exclusiveArea-m.exclusiveArea)>=0.00015||e.commonArea!==common||e.supplyArea!==supply||!(common>0)||Math.abs(m.exclusiveArea+common-supply)>0.00015||!methodOk)issues.push({id:n.id,field:"areaEvidence",reason:"invalid model area evidence"});
+
     }
     if(n.documentSupplyEvidence){
       const e=n.documentSupplyEvidence;
@@ -95,6 +105,10 @@ export function audit(old, fresh) {
   return {baselineAt:old.generatedAt,freshAt:fresh.generatedAt,sourceStatus:fresh.sources.map(({id,status,message})=>({id,status,message})),
     counts:{old:old.notices.length,oldRental:old.notices.length-eligible.length,fresh:fresh.notices.length,freshRental:fresh.notices.filter(isRentalNotice).length,stale:fresh.notices.filter(n=>n.stale).length,matched:matched.length,new:next.length-matched.length,oldUnmatched:eligible.length-matched.length},
     coverage:Object.fromEntries(Object.entries(fields).map(([key,f])=>[key,{old:coverage([...oldById.values()],f),fresh:coverage(next,f)}])),
+    areaCategoryCoverage:{
+      residentialSupply:{old:coverage([...oldById.values()].filter(n=>!isOffice(n)),fields.supply),fresh:coverage(next.filter(n=>!isOffice(n)),fields.supply)},
+      officeSubtotal:{old:coverage([...oldById.values()].filter(isOffice),fields.officeSubtotal),fresh:coverage(next.filter(isOffice),fields.officeSubtotal)}
+    },
     baselineRawAreaLabeledExclusive:eligible.filter(n=>n.source==="applyhome"&&!n.areaBasis&&positiveNumber(n.minAreaSquareMeter)).length,
     baselineRawCoordinates:eligible.filter(n=>n.sites?.some(validSite)).length,
     paired,coordinateComparison,breakdown,issues};
