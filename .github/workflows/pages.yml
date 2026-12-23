@@ -116,6 +116,7 @@ jobs:
       - name: Collect official notices only into isolated copy
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+          SH_ATTACHMENT_EVIDENCE_DIR: ${{ runner.temp }}/bunyang-audit/evidence
         working-directory: ${{ runner.temp }}/bunyang-audit/repo
         run: |
           test -n "$DATA_GO_KR_SERVICE_KEY" || { echo "Official API secret unavailable"; exit 1; }

@@ -24,3 +24,9 @@ test("document supply area: only residential common added; no contract area",()=
  const doc={format:"pdf",pages:[{page:2,text:"주거    주거   기타   지 하\n전용    공용   공용   주차장\n059.8900A 59A 59.89 20.3283 4.6752 32.1379 117.0314\n※ 끝\n059.9100B 59B 59.91 20.3351 4.6767 32.1486 117.0704"}]};
  const p=parseAttachment(doc,n);assert.deepEqual(p.supplyAreas,[80.2183]);applyAttachment(n,p,{});assert.equal(n.minSupplyAreaSquareMeter,80.2183);assert.equal(n.documentSupplyEvidence.min.page,2);
 });
+test("SH official standalone monthly rent and complete per-unit building price tables",()=>{
+ const n={source:"sh",title:"고덕강일지구 3단지 토지임대부 분양주택"};
+ const doc={format:"pdf",pages:[{page:1,text:"공급대상 : 토지임대부 분양주택 2세대"},{page:2,text:"동 호 주택형 평면유형 주택가격(천원) 계 계약금 잔금 발코니 확장비용\n301 102 049.0000A 49A 283,361 28,336 255,025 987,800\n301 2102 059.0000B 59B 390,500 39,050 351,450 5,825,600"},{page:3,text:"5. 토지임대료\n전용면적(m2) 토지임대료(원/월) 비 고\n49 426,000 전용 49m2 전체 주택형에 동일 적용\n59 511,500 전용 59m2 전체 주택형에 동일 적용\n전환 전 토지임대료(원/월) 전환 후 토지임대료\n49 171,830 전용 49m2 전체 주택형에 동일 적용"}]};
+ const p=parseAttachment(doc,n);assert.equal(p.landRent.min.won,426000);assert.equal(p.landRent.max.won,511500);assert.equal(p.landRent.min.page,3);assert.equal(p.price.min.won,283361000);assert.equal(p.price.max.won,390500000);
+ assert.equal(parseAttachment({...doc,pages:doc.pages.slice(1)},n).price,null);
+});

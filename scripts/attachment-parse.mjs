@@ -7,10 +7,10 @@ const locator=(p,i)=>p.page?{page:p.page,line:i+1}:{section:p.section,line:i+1};
 const validPrice = won => Number.isSafeInteger(won)&&won>=10000000&&won<=10000000000;
 const near = (a,b)=>Math.abs(a-b)<0.015;
 export function parseAttachment(doc,notice) {
-  const listed=[], land=[], months=[], floorAreas=[], supply=[]; let continuation=null;
+  const listed=[], land=[], months=[], floorAreas=[], supply=[], shUnits=new Map(), shExpected=new Set(); let continuation=null;
   for(const p of doc.pages) {
     const lines=p.text.split(/\r?\n/);
-    let areaTable=-100, table=null, modelArea=null, lastData=-100, shColumns=null;
+    let areaTable=-100, table=null, modelArea=null, lastData=-100, shColumns=null, shRentColumn=false, shUnitTable=false;
     for(let i=0;i<lines.length;i++){
       const line=lines[i], c=compact(line), context=compact(lines.slice(Math.max(0,i-6),i+9).join(" "));
       const loc=locator(p,i);
@@ -22,6 +22,27 @@ export function parseAttachment(doc,notice) {
       }
       // SH explicitly labelled one-line amount, only unambiguous won or 만원 boundaries.
       if(notice.source==="sh" && /토지임대부/.test(notice.title)){
+        const total=c.match(/공급대상[:：]?토지임대부분양주택(\d{1,3}(?:,\d{3})*|\d+)세대/);
+        if(total)shExpected.add(money(total[1]));
+        // Actual corrected SH notice: monthly rent table is separate from building price.
+        // Exclude deposit-conversion examples by requiring the original exact column label.
+        if(/전용면적\([^)]*\).*토지임대료\(원\/월\).*비고/.test(c))shRentColumn=true;
+        else if(shRentColumn){
+          const row=line.trim().match(/^(\d{2,3})\s+(\d{1,3}(?:,\d{3})+)\s+전용\s*\d{2,3}.*전체\s*주택형.*동일\s*적용/);
+          if(row){const won=money(row[2]);if(won>0&&won<=10000000)land.push({won,exclusiveArea:Number(row[1]),...loc});}
+          else if(c&&!/^[-─]+$/.test(c))shRentColumn=false;
+        }
+        if(/주택가격\(천원\)/.test(c)&&/주택형/.test(context)&&/평면유형/.test(context)&&/계약금/.test(context)&&/잔금/.test(context))shUnitTable=true;
+        if(/^[※■❚]|^\d+\.(?:발코니|토지임대료|분양금)/.test(c))shUnitTable=false;
+        if(shUnitTable){
+          const row=line.trim().match(/^(\d{3})\s+(\d{2,4})\s+(0\d{2}\.\d{4}[A-Z])\s+\d{2,3}[A-Z][A-Z0-9]*\s+([\d,]+)\s+([\d,]+)\s+([\d,]+)\s+([\d,]+)$/);
+          if(row){const won=money(row[4])*1000;
+            if(validPrice(won)&&Math.abs(money(row[4])-money(row[5])-money(row[6]))<=1){
+              const key=row[1]+":"+row[2], item={won,exclusiveArea:Number(row[3].slice(0,3)),...loc};
+              if(!shUnits.has(key))shUnits.set(key,item);else if(shUnits.get(key)?.won!==won)shUnits.set(key,null);
+            }
+          }
+        }
         const cols=line.trim().split(/\s{2,}/).map(compact);
         const building=cols.findIndex(v=>/^건물분양(?:가격|가)\((?:원|만원)\)$/.test(v));
         const rent=cols.findIndex(v=>/^(?:월토지임대료|토지임대료\(월\))\((?:원|만원)\)$/.test(v));
@@ -82,6 +103,7 @@ export function parseAttachment(doc,notice) {
     }
     continuation=table&&lastData>=0?table:null;
   }
+  if(shExpected.size===1&&shUnits.size===[...shExpected][0]&&[...shUnits.values()].every(Boolean))listed.push(...shUnits.values());
   const range=rows=>rows.length?{min:rows.reduce((a,b)=>a.won<=b.won?a:b),max:rows.reduce((a,b)=>a.won>=b.won?a:b),count:rows.length}:null;
   const uniqueMonths=[...new Map(months.map(m=>[m.value,m])).values()];
   // Do not guess a move-in month for already-completed resale properties.

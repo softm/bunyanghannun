@@ -108,6 +108,10 @@ export async function enrichAttachments(notices,{htmlByUrl=new Map(),fetcher=fet
             await pause(delay);
             const buffer=await bytes(f.url,fetcher), sha256=createHash("sha256").update(buffer).digest("hex");
             const doc=await extractor(buffer);
+            // Only the isolated PR workflow sets this directory; never publish documents to Pages.
+            if(n.source==="sh"&&process.env.SH_ATTACHMENT_EVIDENCE_DIR&&/^sh:\d+$/.test(n.id)&&doc.format==="pdf"){
+              await writeFile(join(process.env.SH_ATTACHMENT_EVIDENCE_DIR,n.id.replace(":","-")+"-"+sha256.slice(0,12)+".pdf"),buffer);
+            }
             const parsed=parseAttachment(doc,n);
             const source={noticeId:n.id,noticeUrl:n.officialUrl,attachmentUrl:f.url,filename:f.name,sha256,format:doc.format,corrected:correction(n.title)||correction(f.name)};
             attempts.push({name:f.name,status:"parsed",format:doc.format});
