@@ -12,7 +12,7 @@ jobs:
   radius-preview:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/bunyang-data-quality-and-explorer'
     runs-on: ubuntu-latest
-    timeout-minutes: 22
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,7 +37,7 @@ jobs:
       - name: Require previous monthly cache
         id: previous-cache
         run: |
-          python -c 'import json; d=json.load(open(".cache/trade-history/months.json")); n=sum(r.get("status")=="ready" for x in d.get("districts",{}).values() for r in x.get("months",{}).values()); print("RESTORED_READY_MONTHS", n); assert n>=377, "Refusing cache reset"'
+          python -c 'import json; d=json.load(open(".cache/trade-history/months.json")); n=sum(r.get("status")=="ready" for x in d.get("districts",{}).values() for r in x.get("months",{}).values()); print("RESTORED_READY_MONTHS", n); assert n>=455, "Refusing cache reset"'
 
       - name: Download official active district code file
         run: |
@@ -48,17 +48,89 @@ jobs:
             python -m playwright install --with-deps chromium
           fi
           python scripts/trade-district-codes.py .cache/trade-history/district-codes.json --evidence "$RUNNER_TEMP/history-evidence/codes"
-      - name: Collect rolling history under bounded quota
+      - uses: actions/cache/restore@v4
+        with:
+          path: .cache/trade-quota
+          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            trade-quota-v1-
+      - name: Reserve daily HTTP quota before network calls
+        id: quota
+        run: |
+          python scripts/trade-automation.py reserve --cache .cache/trade-history/months.json --ledger .cache/trade-quota/ledger.json --evidence "$RUNNER_TEMP/history-evidence"
+      - uses: actions/cache/save@v4
+        with:
+          path: .cache/trade-quota
+          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Prepare isolated notice snapshot
+        run: |
+          SNAP=$(find "$RUNNER_TEMP/history-snapshot" -path '*/public/data/notices.json' 2>/dev/null | head -1 || true)
+          if [ -n "$SNAP" ]; then cp "$SNAP" public/data/notices.json; else echo "Using checked-in notice snapshot; isolated artifact unavailable"; fi
+      - name: Collect reserved batch 1
+        id: batch1
+        if: fromJSON(steps.quota.outputs.batches) >= 1
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
           RTMS_SERVICE_KEY: ${{ secrets.RTMS_SERVICE_KEY }}
           MOIS_SERVICE_KEY: ${{ secrets.MOIS_SERVICE_KEY }}
+          QUOTA_DAY: ${{ steps.quota.outputs.day }}
         run: |
-          mkdir -p "$RUNNER_TEMP/history-evidence" .cache/trade-history
-          SNAP=$(find "$RUNNER_TEMP/history-snapshot" -path '*/public/data/notices.json' 2>/dev/null | head -1 || true)
-          if [ -n "$SNAP" ]; then cp "$SNAP" public/data/notices.json; else echo "Using checked-in notice snapshot; isolated artifact unavailable"; fi
-          python -u scripts/trade-history.py collect public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/audit.json" --district-codes .cache/trade-history/district-codes.json --limit 80 --seconds 480 --minimum-cache 377 --refresh-sweep stage10
+          python -u scripts/trade-history.py collect public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/audit.json" --district-codes .cache/trade-history/district-codes.json --limit 80 --seconds 480 --minimum-cache 455 --refresh-sweep "$QUOTA_DAY-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-1" --quota-day "$QUOTA_DAY"
+          python scripts/trade-automation.py finish --cache .cache/trade-history/months.json --ledger .cache/trade-quota/ledger.json --evidence "$RUNNER_TEMP/history-evidence" --batch 1
+      - uses: actions/cache/save@v4
+        if: always() && (steps.batch1.outcome == 'success' || steps.batch1.outcome == 'failure') && steps.previous-cache.outcome == 'success'
+        with:
+          path: .cache/trade-history
+          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch1
+      - uses: actions/cache/save@v4
+        if: steps.batch1.outcome == 'success'
+        with:
+          path: .cache/trade-quota
+          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch1
+      - name: Collect reserved batch 2
+        id: batch2
+        if: fromJSON(steps.quota.outputs.batches) >= 2 && steps.batch1.outputs.continue == 'true'
+        env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+          RTMS_SERVICE_KEY: ${{ secrets.RTMS_SERVICE_KEY }}
+          MOIS_SERVICE_KEY: ${{ secrets.MOIS_SERVICE_KEY }}
+          QUOTA_DAY: ${{ steps.quota.outputs.day }}
+        run: |
+          python -u scripts/trade-history.py collect public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/audit.json" --district-codes .cache/trade-history/district-codes.json --limit 80 --seconds 480 --minimum-cache 455 --refresh-sweep "$QUOTA_DAY-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-2" --quota-day "$QUOTA_DAY"
+          python scripts/trade-automation.py finish --cache .cache/trade-history/months.json --ledger .cache/trade-quota/ledger.json --evidence "$RUNNER_TEMP/history-evidence" --batch 2
+      - uses: actions/cache/save@v4
+        if: always() && (steps.batch2.outcome == 'success' || steps.batch2.outcome == 'failure') && steps.previous-cache.outcome == 'success'
+        with:
+          path: .cache/trade-history
+          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch2
+      - uses: actions/cache/save@v4
+        if: steps.batch2.outcome == 'success'
+        with:
+          path: .cache/trade-quota
+          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch2
+      - name: Collect reserved batch 3
+        id: batch3
+        if: fromJSON(steps.quota.outputs.batches) >= 3 && steps.batch2.outputs.continue == 'true'
+        env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+          RTMS_SERVICE_KEY: ${{ secrets.RTMS_SERVICE_KEY }}
+          MOIS_SERVICE_KEY: ${{ secrets.MOIS_SERVICE_KEY }}
+          QUOTA_DAY: ${{ steps.quota.outputs.day }}
+        run: |
+          python -u scripts/trade-history.py collect public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/audit.json" --district-codes .cache/trade-history/district-codes.json --limit 80 --seconds 480 --minimum-cache 455 --refresh-sweep "$QUOTA_DAY-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-3" --quota-day "$QUOTA_DAY"
+          python scripts/trade-automation.py finish --cache .cache/trade-history/months.json --ledger .cache/trade-quota/ledger.json --evidence "$RUNNER_TEMP/history-evidence" --batch 3
+      - uses: actions/cache/save@v4
+        if: always() && (steps.batch3.outcome == 'success' || steps.batch3.outcome == 'failure') && steps.previous-cache.outcome == 'success'
+        with:
+          path: .cache/trade-history
+          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch3
+      - uses: actions/cache/save@v4
+        if: steps.batch3.outcome == 'success'
+        with:
+          path: .cache/trade-quota
+          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch3
       - name: Resolve exact reported parcel addresses under geocoder quota
+        if: steps.batch1.outcome == 'success'
         run: |
           python -m pip install playwright
           export CHROMIUM_BIN="$(command -v google-chrome || command -v chromium || true)"
@@ -71,7 +143,7 @@ jobs:
         if: always() && steps.previous-cache.outcome == 'success'
         with:
           path: .cache/trade-history
-          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}-final
       - name: Compute radius samples and verify PC mobile
         run: |
           python scripts/trade-history.py build public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json public/data/trade-radius.json
@@ -80,6 +152,7 @@ jobs:
           cp public/data/trade-status.json "$RUNNER_TEMP/history-evidence/status.json"
           cp .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/locations.json"
           python tests/trade_history_test.py
+          python tests/trade_automation_test.py
           npm run verify
           export CHROMIUM_BIN="$(command -v google-chrome || command -v chromium || true)"
           if [ -z "$CHROMIUM_BIN" ]; then unset CHROMIUM_BIN; fi

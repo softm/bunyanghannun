@@ -456,7 +456,7 @@ def status_report(data,cache,registry,today,codes):
     sources=[{"url":url,"checked":s.get("checked"),"sha256":s.get("sha256"),"codeCount":len(s.get("codes",{}))} for url,s in codes.get("sources",{}).items()]
     return {"schemaVersion":1,"generatedAt":today.isoformat(),"months":months,"summary":summary,"coordinateQuality":coordinate_quality(data,cache,registry,today),"districts":districts,"codeSources":sources,"codeErrors":codes.get("errors",{}),"scopeProbes":list(cache.get("scopeProbes",{}).values()),"historyCrosswalkSummary":{p:{"mapped":len(h["dongMap"]),"unresolved":len(h["unresolved"]),"effectiveFrom":h["effectiveFrom"],"effectiveDate":h.get("effectiveDate")} for p,h in cache.get("historyCrosswalk",{}).items()}}
 def main():
-    p=argparse.ArgumentParser();p.add_argument("mode",choices=["collect","build","status"]);p.add_argument("notices");p.add_argument("cache");p.add_argument("registry");p.add_argument("out");p.add_argument("--district-codes");p.add_argument("--limit",type=int,default=48);p.add_argument("--seconds",type=int,default=240);p.add_argument("--probe-budget",type=int,default=36);p.add_argument("--minimum-cache",type=int,default=0);p.add_argument("--refresh-sweep");a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("mode",choices=["collect","build","status"]);p.add_argument("notices");p.add_argument("cache");p.add_argument("registry");p.add_argument("out");p.add_argument("--district-codes");p.add_argument("--limit",type=int,default=48);p.add_argument("--seconds",type=int,default=240);p.add_argument("--probe-budget",type=int,default=36);p.add_argument("--minimum-cache",type=int,default=0);p.add_argument("--refresh-sweep");p.add_argument("--quota-day");a=p.parse_args()
     if not 1<=a.limit<=120 or not 1<=a.seconds<=600 or not 0<=a.probe_budget<=36 or a.minimum_cache<0:raise SystemExit("invalid budget")
     today=dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date();data=read(a.notices,{});cache=read(a.cache,{})
     if a.mode=="collect":
@@ -465,6 +465,7 @@ def main():
             raise SystemExit("Existing monthly cache missing or incomplete; refusing to reset it")
         def bounded(*args,**kwargs):
             nonlocal calls
+            if a.quota_day and dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date().isoformat()!=a.quota_day:raise ValueError("request-budget-exhausted")
             if calls>=120:raise ValueError("request-budget-exhausted")
             if probing and calls>=a.probe_budget:raise ValueError("probe-budget-exhausted")
             calls+=1;return original(*args,**kwargs)
