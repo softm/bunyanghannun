@@ -595,7 +595,7 @@ function tradeSection(n){
 }
 function renderTrade(n,group){
  const host=els.detailContent.querySelector("#tradeResults"),r=tradeComparison(n,group);
- if(!r){for(const id of ["radiusYear","radiusBand"])els.detailContent.querySelector("#"+id).disabled=true;host.innerHTML='<p class="detail-caution">공식 실거래가 수집 범위 또는 동일 면적급의 거래가 아직 확인되지 않았습니다.</p>';return;}
+ if(!r){host.innerHTML='<p class="detail-caution">공식 실거래가 수집 범위 또는 동일 면적급의 거래가 아직 확인되지 않았습니다.</p>';return;}
  const sign=v=>v===0?"0":(v>0?"+":"−")+formatPrice(Math.abs(v));
  host.innerHTML=`<p class="detail-caution">${escapeHtml(r.snapshot.locality)} · ${escapeHtml(r.snapshot.months.slice().sort().join(" / "))} · 조회 ${escapeHtml(r.snapshot.generatedAt)} · 유효 ${r.trade.count}건 · <a href="${escapeAttribute(r.snapshot.sourceUrl)}" target="_blank" rel="noopener">국토교통부 원문</a></p>
  <div class="detail-facts">${renderFact("실거래 중위가",r.median?formatPrice(r.median):"3건 미만 · 산출 보류")}${renderFact("실거래 범위",formatPrice(r.trade.minPrice)+" ~ "+formatPrice(r.trade.maxPrice))}</div>
@@ -683,7 +683,7 @@ function renderRadius(n){
  const host=els.detailContent.querySelector("#radiusResults"),group=els.detailContent.querySelector("#radiusGroup"),radius=els.detailContent.querySelector("#tradeRadius");
  if(!host||!group||!radius)return;
  const r=radiusComparison(n,group.value,radius.value);
- if(!r){host.innerHTML='<p class="detail-caution">정확한 공급 주소·실거래 위치 또는 공식 수집 자료가 아직 확인되지 않았습니다. 동일 법정동 비교는 위에서 확인할 수 있습니다.</p>';return;}
+ if(!r){for(const id of ["radiusYear","radiusBand"]){const control=els.detailContent.querySelector("#"+id);if(control)control.disabled=true;}host.innerHTML='<p class="detail-caution">정확한 공급 주소·실거래 위치 또는 공식 수집 자료가 아직 확인되지 않았습니다. 동일 법정동 비교는 위에서 확인할 수 있습니다.</p>';return;}
  const t=r.trade,max=Math.max(1,...t.trend.map(x=>x.medianPrice||0)),yc=els.detailContent.querySelector("#radiusYear"),bc=els.detailContent.querySelector("#radiusBand");
  const years=[...new Set(t.priceCells?.map(c=>c.year)||[])].sort((a,b)=>b-a),year=years.includes(+yc.value)?yc.value:"",band=+bc.value<=+radius.value?bc.value:"";
  fillAnalysisOptions(yc,bc,years,radius.value,year,band,!!t.priceCells);
