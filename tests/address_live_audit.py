@@ -26,7 +26,7 @@ try:
   browser=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_BIN"),args=["--no-sandbox"])
   context=browser.new_context(service_workers="block");context.route("**/*",route);page=context.new_page()
   page.on("response",lambda r:http_errors.append(r.status) if "maps.apigw.ntruss.com" in r.url and r.status in [401,403,429] else None)
-  page.goto(base+"qa-address.html");page.wait_for_function("window.auditLookup && naver.maps.Service?.geocode",timeout=30000)
+  page.goto(base+"qa-address.html");page.wait_for_function("typeof window.auditLookup === 'function' && typeof window.naver?.maps?.Service?.geocode === 'function'",timeout=30000)
   for i,q in enumerate(plan["queries"][:cap]):
    if http_errors: stopped="http-"+str(http_errors[-1]); break
    status=page.evaluate('''async q=>{const result=await window.auditLookup(naver.maps,q); if(result.site){window.auditMarker?.setMap(null);window.auditMarker=new naver.maps.Marker({map:window.auditMap,position:new naver.maps.LatLng(result.site.lat,result.site.lng)});window.auditMap.setCenter(window.auditMarker.getPosition());}return result.status;}''',q)
