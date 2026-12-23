@@ -51,10 +51,18 @@ def batch_result(a,previous_keys,keys):
     ok=a.get("preflight",{}).get("status")=="ready" and reason in ("queue-complete","batch-limit","request-budget-exhausted","time-budget") and not any(x.get("error") in ("http-401","http-403","http-429","api-20","api-21","api-22","api-30","api-31","api-32") for x in a.get("attempted",[]))
     progress=after["collected"]-a["before"]["collected"]
     return {"remaining":remaining,"ready":len(keys),"httpCalls":a["httpCalls"],"newMonths":progress,"stopReason":reason,"continue":bool(ok and remaining>0 and progress>0),"providerStop":not ok}
+def summarize(state,keys,status):
+    if {tuple(k) for k in state["readyKeys"]}-keys:raise ValueError("verified monthly key lost")
+    if state["minimumReady"]>len(keys):raise ValueError("monthly cache below reservation floor")
+    summary=status["summary"];remaining=summary["uniqueApplicableMonths"]-summary["uniqueCollectedMonths"]
+    if not 0<=remaining<=summary["uniqueApplicableMonths"]:raise ValueError("invalid status coverage")
+    return {"day":state["day"],"reserved":state["reserved"],"batches":state["batches"],
+            "remaining":remaining,"ready":len(keys),"collected":summary["uniqueCollectedMonths"],
+            "applicable":summary["uniqueApplicableMonths"],"stopReason":"daily-quota-reserved" if not state["batches"] else "collection-finished"}
 def output(k,v):
     with open(os.environ["GITHUB_OUTPUT"],"a") as f:f.write(f"{k}={str(v).lower() if isinstance(v,bool) else v}\n")
 def main():
-    p=argparse.ArgumentParser();p.add_argument("mode",choices=["reserve","finish"])
+    p=argparse.ArgumentParser();p.add_argument("mode",choices=["reserve","finish","summarize"])
     p.add_argument("--cache",required=True);p.add_argument("--ledger",required=True);p.add_argument("--evidence",required=True)
     p.add_argument("--batch",type=int,default=0);p.add_argument("--run",default=os.getenv("GITHUB_RUN_ID","local"));p.add_argument("--attempt",type=int,default=int(os.getenv("GITHUB_RUN_ATTEMPT","1")))
     a=p.parse_args();cache=Path(a.cache);ledger=Path(a.ledger);evidence=Path(a.evidence)
@@ -64,6 +72,10 @@ def main():
         write(ledger,state);write(snapshot,sorted(keys));write(evidence/"quota-reservation.json",state)
         output("batches",state["batches"]);output("day",state["day"])
         print("QUOTA_RESERVATION",json.dumps({k:v for k,v in state.items() if k!="readyKeys"},ensure_ascii=False),flush=True)
+    elif a.mode=="summarize":
+        state=read(ledger);result=summarize(state,keys,read(evidence/"status.json"))
+        write(evidence/"collection-result.json",result)
+        print("COLLECTION_RESULT",json.dumps(result,ensure_ascii=False),flush=True)
     else:
         state=read(ledger);prior={tuple(k) for k in read(snapshot)}
         if a.batch<1 or a.batch>state["batches"]:raise ValueError("unreserved batch")

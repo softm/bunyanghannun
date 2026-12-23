@@ -149,6 +149,22 @@ class Test(unittest.TestCase):
     self.assertEqual(sum(a["kind"]=="refresh" for a in audit["attempted"]),2)
     self.assertEqual(d["months"]["202611"]["refreshCount"],1);self.assertEqual(cache["lastRefresh"],today.isoformat())
     self.assertTrue(checkpoint)
+ def test_due_refresh_retry_even_when_snapshot_fresh(self):
+    # Stage 11 evidence: a fresh snapshot can have an earlier failed cancellation refresh.
+    district="인천광역시 연수구";month="202611";missing="202602"
+    cache={"districts":{district:{"months":{month:record([row()])},"attemptStatus":{
+        month:{"status":"error","reason":"network-or-format","retryAfter":100},
+        missing:{"status":"error","reason":"network-or-format","retryAfter":100}}}},
+        "attempts":{district+"|"+missing:999}}
+    months=h.api.months_before(today,12)
+    with patch.object(h.time,"time",return_value=99):
+      self.assertNotIn((district,month),h.plan(cache,{district:[n]},months,today,8,"sweep"))
+      self.assertNotIn((district,missing),h.plan(cache,{district:[n]},months,today,8,"sweep"))
+    with patch.object(h.time,"time",return_value=100):
+      planned=h.plan(cache,{district:[n]},months,today,8,"sweep")
+      self.assertEqual(planned[0],(district,month))
+      self.assertEqual(planned[1],(district,missing))
+      self.assertEqual(cache["districts"][district]["months"][month]["rows"],[row()])
  def test_wrong_code_response_and_auth_preserve_snapshot(self):
     import xml.etree.ElementTree as ET
     cache={"districts":{prefix:{"code":"11650","months":{"202611":record([row()],checked="2026-12-01")}}}}

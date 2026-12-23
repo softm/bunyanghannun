@@ -119,12 +119,16 @@ def coverage(cache,prefixes,months,today):
     return {"collected":sum(ready_record(r) for r in records),"applicable":sum(applicable(cache,p,m) for p in prefixes for m in months),"readyRecords":sum(ready_record(r) for d in cache.get("districts",{}).values() for r in d.get("months",{}).values())}
 def plan(cache,prefixes,months,today,limit,refresh_sweep=None):
     attempts=cache.get("attempts",{})
+    now=time.time()
+    def due_retry(p,m):
+        a=cache.get("districts",{}).get(p,{}).get("attemptStatus",{}).get(m,{})
+        return a.get("status")=="error" and retry_allowed(cache,p,m,now)
     def record(p,m):return cache.get("districts",{}).get(p,{}).get("months",{}).get(m)
     def round_robin(pool,n):
-        per={p:sorted(ms,key=lambda m:(attempts.get(p+"|"+m,0),months.index(m))) for p,ms in pool.items()}
+        per={p:sorted(ms,key=lambda m:(not due_retry(p,m),attempts.get(p+"|"+m,0),months.index(m))) for p,ms in pool.items()}
         result=[]
         while any(per.values()) and len(result)<n:
-            order=sorted((p for p in per if per[p]),key=lambda p:(attempts.get(p+"|"+per[p][0],0),p not in api.PILOT,-len(prefixes[p]),p))
+            order=sorted((p for p in per if per[p]),key=lambda p:(not due_retry(p,per[p][0]),attempts.get(p+"|"+per[p][0],0),p not in api.PILOT,-len(prefixes[p]),p))
             for p in order:
                 if len(result)>=n:break
                 result.append((p,per[p].pop(0)))
@@ -132,10 +136,10 @@ def plan(cache,prefixes,months,today,limit,refresh_sweep=None):
     missing=defaultdict(list);refresh=defaultdict(list)
     for p in prefixes:
         for m in months:
-            if not applicable(cache,p,m) or not retry_allowed(cache,p,m):continue
+            if not applicable(cache,p,m) or not retry_allowed(cache,p,m,now):continue
             r=record(p,m)
             if not ready_record(r):missing[p].append(m)
-            elif not fresh(r,today,m):refresh[p].append(m)
+            elif due_retry(p,m) or not fresh(r,today,m):refresh[p].append(m)
     # Re-audit the previously unmapped historical month against the explicit lineage.
     lineage=[(p,m) for p in prefixes for m in months if historical_probe(cache,p,m) and ready_record(record(p,m)) and retry_allowed(cache,p,m)
              and record(p,m).get("historyAudit",{}).get("unmappedRaw",0)>0
@@ -167,9 +171,13 @@ def plan(cache,prefixes,months,today,limit,refresh_sweep=None):
             if p in districts:continue
             chosen.append((p,m));districts.add(p)
         refresh_queue=list(dict.fromkeys(chosen+refresh_queue))
-    refresh_queue=list(dict.fromkeys(lineage+refresh_queue))[:max(1,limit//4)]
+    # A failed refresh remains due even when its preserved snapshot is still fresh.
+    # Give eligible retries precedence over rotating samples; keep the refresh budget bounded.
+    retry_refresh=round_robin({p:[m for m in ms if due_retry(p,m)] for p,ms in refresh.items()},limit)
+    refresh_queue=list(dict.fromkeys(retry_refresh+lineage+refresh_queue))[:max(1,limit//4)]
     historical_first=[(p,m) for p,ms in sorted(missing.items()) for m in ms if historical_probe(cache,p,m)]
-    backfill=list(dict.fromkeys(historical_first+round_robin(missing,limit-len(refresh_queue))))[:limit-len(refresh_queue)]
+    retry_missing=round_robin({p:[m for m in ms if due_retry(p,m)] for p,ms in missing.items()},limit)
+    backfill=list(dict.fromkeys(retry_missing+historical_first+round_robin(missing,limit-len(refresh_queue))))[:limit-len(refresh_queue)]
     extra=round_robin(refresh,limit)
     return list(dict.fromkeys(refresh_queue+backfill+extra))[:limit]
 def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=None,conflicts=None,metadata=None,checkpoint=None,refresh_sweep=None):

@@ -62,6 +62,18 @@ jobs:
         with:
           path: .cache/trade-quota
           key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify quota reservation is persisted before any RTMS request
+        id: quota-persisted
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/trade-quota
+          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          lookup-only: true
+          fail-on-cache-miss: true
+      - name: Require exact reservation cache
+        env:
+          CACHE_HIT: ${{ steps.quota-persisted.outputs.cache-hit }}
+        run: test "$CACHE_HIT" = true
       - name: Prepare isolated notice snapshot
         run: |
           SNAP=$(find "$RUNNER_TEMP/history-snapshot" -path '*/public/data/notices.json' 2>/dev/null | head -1 || true)
@@ -87,6 +99,30 @@ jobs:
         with:
           path: .cache/trade-quota
           key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch1
+      - name: Verify batch 1 monthly checkpoint
+        id: month-check-1
+        if: steps.batch1.outcome == 'success'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/trade-history
+          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch1
+          lookup-only: true
+          fail-on-cache-miss: true
+      - name: Verify batch 1 quota checkpoint
+        id: quota-check-1
+        if: steps.batch1.outcome == 'success'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/trade-quota
+          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch1
+          lookup-only: true
+          fail-on-cache-miss: true
+      - name: Require exact batch 1 checkpoints
+        if: steps.batch1.outcome == 'success'
+        env:
+          MONTH_HIT: ${{ steps.month-check-1.outputs.cache-hit }}
+          QUOTA_HIT: ${{ steps.quota-check-1.outputs.cache-hit }}
+        run: test "$MONTH_HIT" = true && test "$QUOTA_HIT" = true
       - name: Collect reserved batch 2
         id: batch2
         if: fromJSON(steps.quota.outputs.batches) >= 2 && steps.batch1.outputs.continue == 'true'
@@ -108,6 +144,30 @@ jobs:
         with:
           path: .cache/trade-quota
           key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch2
+      - name: Verify batch 2 monthly checkpoint
+        id: month-check-2
+        if: steps.batch2.outcome == 'success'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/trade-history
+          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch2
+          lookup-only: true
+          fail-on-cache-miss: true
+      - name: Verify batch 2 quota checkpoint
+        id: quota-check-2
+        if: steps.batch2.outcome == 'success'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/trade-quota
+          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch2
+          lookup-only: true
+          fail-on-cache-miss: true
+      - name: Require exact batch 2 checkpoints
+        if: steps.batch2.outcome == 'success'
+        env:
+          MONTH_HIT: ${{ steps.month-check-2.outputs.cache-hit }}
+          QUOTA_HIT: ${{ steps.quota-check-2.outputs.cache-hit }}
+        run: test "$MONTH_HIT" = true && test "$QUOTA_HIT" = true
       - name: Collect reserved batch 3
         id: batch3
         if: fromJSON(steps.quota.outputs.batches) >= 3 && steps.batch2.outputs.continue == 'true'
@@ -129,6 +189,30 @@ jobs:
         with:
           path: .cache/trade-quota
           key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch3
+      - name: Verify batch 3 monthly checkpoint
+        id: month-check-3
+        if: steps.batch3.outcome == 'success'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/trade-history
+          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch3
+          lookup-only: true
+          fail-on-cache-miss: true
+      - name: Verify batch 3 quota checkpoint
+        id: quota-check-3
+        if: steps.batch3.outcome == 'success'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/trade-quota
+          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch3
+          lookup-only: true
+          fail-on-cache-miss: true
+      - name: Require exact batch 3 checkpoints
+        if: steps.batch3.outcome == 'success'
+        env:
+          MONTH_HIT: ${{ steps.month-check-3.outputs.cache-hit }}
+          QUOTA_HIT: ${{ steps.quota-check-3.outputs.cache-hit }}
+        run: test "$MONTH_HIT" = true && test "$QUOTA_HIT" = true
       - name: Resolve exact reported parcel addresses under geocoder quota
         if: steps.batch1.outcome == 'success'
         run: |
@@ -150,6 +234,7 @@ jobs:
           cp public/data/trade-radius.json "$RUNNER_TEMP/history-evidence/radius.json"
           python scripts/trade-history.py status public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json public/data/trade-status.json --district-codes .cache/trade-history/district-codes.json
           cp public/data/trade-status.json "$RUNNER_TEMP/history-evidence/status.json"
+          python scripts/trade-automation.py summarize --cache .cache/trade-history/months.json --ledger .cache/trade-quota/ledger.json --evidence "$RUNNER_TEMP/history-evidence"
           cp .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/locations.json"
           python tests/trade_history_test.py
           python tests/trade_automation_test.py

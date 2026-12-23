@@ -21,6 +21,14 @@ class Tests(unittest.TestCase):
         a=m.reserve(None,self.keys,"2026-12-24","1",1)
         changed=(self.keys-{next(iter(self.keys))})|{("99999","202612")}
         with self.assertRaises(ValueError):m.reserve(a,changed,"2026-12-25","1",2)
+    def test_zero_budget_reports_coverage_and_preserves_keys(self):
+        a=m.reserve(None,self.keys,"2026-12-24","1",1)
+        b=m.reserve(a,self.keys,"2026-12-24","1",2)
+        status={"summary":{"uniqueApplicableMonths":1271,"uniqueCollectedMonths":450}}
+        result=m.summarize(b,self.keys,status)
+        self.assertEqual((result["batches"],result["reserved"],result["remaining"],result["stopReason"]),(0,720,821,"daily-quota-reserved"))
+        lost=set(self.keys);lost.pop()
+        with self.assertRaises(ValueError):m.summarize(b,lost,status)
     def test_batch(self):
         keys=self.keys|{("11110","202601")}
         audit={"httpCalls":120,"cacheIntegrity":{"missingReadyKeys":0,"preservedReadyKeys":455},"before":{"collected":450},"after":{"collected":451,"applicable":1267,"readyRecords":456},"preflight":{"status":"ready"},"stopReason":"batch-limit","attempted":[]}
