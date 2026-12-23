@@ -1,0 +1,76 @@
+name: Isolated rolling MOLIT trade history and radius preview
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rolling-trades-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  radius-preview:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/bunyang-data-quality-and-explorer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: bunyang-isolated-audit-preview
+          run-id: 51350918187
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/history-snapshot
+      - uses: actions/cache/restore@v4
+        with:
+          path: .cache/trade-history
+          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            trade-history-v1-
+      - name: Collect rolling history under bounded quota
+        env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+          RTMS_SERVICE_KEY: ${{ secrets.RTMS_SERVICE_KEY }}
+          MOIS_SERVICE_KEY: ${{ secrets.MOIS_SERVICE_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/history-evidence" .cache/trade-history
+          SNAP=$(find "$RUNNER_TEMP/history-snapshot" -path '*/public/data/notices.json' | head -1)
+          test -n "$SNAP"
+          cp "$SNAP" public/data/notices.json
+          python scripts/trade-history.py collect public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/audit.json"
+      - name: Resolve exact reported parcel addresses under geocoder quota
+        run: |
+          python -m pip install playwright
+          export CHROMIUM_BIN="$(command -v google-chrome || command -v chromium || true)"
+          if [ -z "$CHROMIUM_BIN" ]; then
+            unset CHROMIUM_BIN
+            python -m playwright install --with-deps chromium
+          fi
+          python scripts/trade-geocode.py "$RUNNER_TEMP/history-evidence/audit.json.addresses.json" .cache/trade-history/locations.json
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .cache/trade-history
+          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Compute radius samples and verify PC mobile
+        run: |
+          python scripts/trade-history.py build public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json public/data/trade-radius.json
+          cp public/data/trade-radius.json "$RUNNER_TEMP/history-evidence/radius.json"
+          cp .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/locations.json"
+          python tests/trade_history_test.py
+          npm run verify
+          export CHROMIUM_BIN="$(command -v google-chrome || command -v chromium || true)"
+          if [ -z "$CHROMIUM_BIN" ]; then unset CHROMIUM_BIN; fi
+          python tests/trade_radius_preview.py dist "$RUNNER_TEMP/history-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bunyang-trade-history-evidence
+          path: ${{ runner.temp }}/history-evidence
+          retention-days: 7

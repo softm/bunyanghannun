@@ -1,0 +1,33 @@
+import datetime as dt, importlib.util, unittest
+from pathlib import Path
+from unittest.mock import patch
+spec=importlib.util.spec_from_file_location("history",Path(__file__).resolve().parents[1]/"scripts/trade-history.py")
+h=importlib.util.module_from_spec(spec);spec.loader.exec_module(h)
+today=dt.date(2026,12,23);prefix="서울특별시 서초구";a=prefix+" 반포동 10";b=prefix+" 반포동 11"
+n={"id":"a","title":"신규","address":a,"models":[{"exclusiveArea":84.9}]}
+def row(price=50000):return {"apartment":"기존","dong":"반포동","parcel":"11","area":84.9,"price":price,"floor":3,"contractDate":"2026-11-15","buildYear":2020,"tradeType":"중개거래"}
+def record(rows,checked="2026-12-23"):return {"status":"ready","checked":checked,"rows":rows,"counts":{}}
+def point(address,lat=37.5):return {"status":"matched","address":address,"matchedAddress":address,"source":"naver-geocoder","lat":lat,"lng":127}
+class Test(unittest.TestCase):
+ def test_radius_and_gaps(self):
+    cache={"districts":{prefix:{"months":{"202611":record([row(40000),row(),row(60000)]),"202610":record([row()],checked="2026-10-01")}}}}
+    result=h.build({"notices":[n]},cache,{a:point(a),b:point(b,37.52)},today)
+    r=result["notices"]["a"]["groups"]["84"]
+    self.assertEqual(r["1"]["count"],0);self.assertEqual(r["3"]["medianPrice"],50000);self.assertEqual(r["5"]["count"],3)
+    self.assertEqual(len(r["3"]["trend"]),12);self.assertIsNone(r["3"]["trend"][-2]["medianPrice"])
+    self.assertEqual(h.build({"notices":[n]},cache,{a:point(a)},today)["notices"]["a"]["groups"]["84"]["5"]["count"],0)
+ def test_refresh_replaces_cancelled_and_failure_preserves(self):
+    cache={"districts":{prefix:{"months":{"202611":record([row()],checked="2026-12-01")}}}}
+    with patch.object(h,"plan",return_value=[(prefix,"202611")]),patch.object(h.api,"fetch_month",return_value=[]),patch.object(h.time,"sleep"):
+      h.collect({"notices":[n]},cache,today,"key","",1)
+    self.assertEqual(cache["districts"][prefix]["months"]["202611"]["rows"],[])
+    with patch.object(h,"plan",return_value=[(prefix,"202611")]),patch.object(h.api,"fetch_month",side_effect=ValueError("network-or-format")),patch.object(h.time,"sleep"):
+      h.collect({"notices":[n]},cache,today,"key","",1)
+    self.assertEqual(cache["districts"][prefix]["months"]["202611"]["checked"],"2026-12-23")
+ def test_rotation(self):
+    p={prefix:[1],"경기도 광명시":[1]}
+    cache={"attempts":{prefix+"|202611":1}}
+    q=h.plan(cache,p,["202611","202610"],today,2)
+    self.assertEqual(len(set(x[0] for x in q)),2);self.assertNotIn((prefix,"202611"),q)
+    self.assertEqual(h.origin({**n,"address":a+" 외 2필지"}),"")
+if __name__=="__main__":unittest.main()
