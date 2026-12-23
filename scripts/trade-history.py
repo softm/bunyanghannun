@@ -7,6 +7,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 spec=importlib.util.spec_from_file_location("collector",Path(__file__).with_name("collect-trades.py"))
 api=importlib.util.module_from_spec(spec);spec.loader.exec_module(api)
+spec=importlib.util.spec_from_file_location("trade_location",Path(__file__).with_name("trade-location.py"))
+loc=importlib.util.module_from_spec(spec);spec.loader.exec_module(loc)
 def read(path,default):
     return json.loads(Path(path).read_text()) if Path(path).exists() else default
 def write(path,data):
@@ -337,16 +339,23 @@ def scope_probes(cache,codes,today,key,limit=24,seconds=150,checkpoint=None):
         finally:
             if checkpoint:checkpoint(cache)
     return {"attempted":attempted,"results":list(saved.values()),"stopReason":stop}
-def address(prefix,row):
-    dong=row.get("dong","");parcel=row.get("parcel","")
+def address(prefix,row,cache=None):
+    dong=loc.norm(row.get("dong",""));parcel=loc.lot(row.get("parcel",""))
+    if cache and cache.get("locationIndex") and parcel:
+        hit=loc.query(cache["locationIndex"],loc.norm(prefix+" "+dong+" "+parcel))
+        if hit:return hit["address"]
     if not re.fullmatch(r"[가-힣0-9]+(?:동\d*가?|읍|면|리|가)",dong) or not re.fullmatch(r"\d+(?:-\d+)?",parcel):return ""
     return prefix+" "+dong+" "+parcel
-def origin(n):
+def origin(n,cache=None):
     # No multi-parcel, development-block or inferred address coordinates.
-    loc=api.locality(n.get("address",""))
-    if not loc:return ""
-    a=n["address"].strip();match=re.fullmatch(re.escape(" ".join(loc))+r"\s+(\d+(?:-\d+)?)(?:번지)?",a)
-    return " ".join(loc)+" "+match[1] if match else ""
+    a=n.get("address","").strip()
+    if cache and cache.get("locationIndex"):
+        hit=loc.query(cache["locationIndex"],re.sub(r"번지$","",a))
+        if hit:return hit["address"]
+    locality=api.locality(a)
+    if not locality:return ""
+    match=re.fullmatch(re.escape(" ".join(locality))+r"\s+(\d+(?:-\d+)?)(?:번지)?",a)
+    return " ".join(locality)+" "+match[1] if match else ""
 def rows_ready(cache,today,prefixes=None):
     for p,d in cache.get("districts",{}).items():
         if (prefixes is not None and p not in prefixes) or p in cache.get("codeConflicts",{}):continue
@@ -354,11 +363,11 @@ def rows_ready(cache,today,prefixes=None):
             if m in api.months_before(today,12) and applicable(cache,p,m) and fresh(r,today,m):
                 for row in visible_rows(cache,p,m,r):yield p,m,row
 def candidates(data,cache,today,registry=None):
-    # Prioritize single-parcel origins then actual same-district trades of requested floor-area classes.
+    # Prefer transaction-weighted parcels; keep two slots per ten for comparison origins/area classes.
     groups=defaultdict(set);exact_groups=defaultdict(set);addresses={};weights=Counter();district_targets=scoped_targets(data,cache)
     for p,records in district_targets.items():
         for n,dong in records:
-            a=origin(n)
+            a=origin(n,cache)
             if a:addresses[a]=0 if p in cache.get("districts",{}) and any(fresh(r,today,m) for m,r in cache["districts"][p].get("months",{}).items()) else 3
             for model in n.get("models",[]):
                 v=model.get("exclusiveArea")
@@ -366,27 +375,34 @@ def candidates(data,cache,today,registry=None):
                     groups[p].add(int(v))
                     if a:exact_groups[p,dong].add(int(v))
     for p,m,r in rows_ready(cache,today,district_targets):
-        a=address(p,r)
+        a=address(p,r,cache)
         if a:
             weights[a]+=1
             priority=1 if int(r["area"]) in exact_groups[p,r["dong"]] else 2 if int(r["area"]) in groups[p] or r.get("historyStatus") else 4
             addresses[a]=min(addresses.get(a,4),priority)
     registry=registry or {}
     def pending(a):
-        # Keep verified cache entries; allow the geocoder's existing expiry policy.
+        # Keep verified cache entries; never spend request slots on unresolved code or cooldown.
+        if point(registry,a):return False
+        if cache.get("locationIndex") and not loc.query(cache["locationIndex"],a):return False
         try:age=(today-dt.date.fromisoformat(registry.get(a,{}).get("checked",""))).days
         except ValueError:age=999
-        return not (point(registry,a) and 0<=age<90)
+        return not 0<=age<2
     ordered=[sorted((a for a,v in addresses.items() if v==i and pending(a)),key=lambda a:(-weights[a],a)) for i in range(5)]
     from collections import deque
     ordered=[deque(a) for a in ordered]
     volume=deque(sorted((a for a in weights if pending(a)),key=lambda a:(-weights[a],a)))
     result=[];seen=set()
     while any(ordered) or volume:
-        for queue in (ordered[0],volume,volume,volume,ordered[1],volume,volume,ordered[2],ordered[3],ordered[4]):
+        for queue in (volume,volume,volume,volume,ordered[0],volume,volume,volume,volume,ordered[1]):
             while queue and queue[0] in seen:queue.popleft()
             if queue:
                 a=queue.popleft();seen.add(a);result.append(a)
+        if not volume:
+            for queue in ordered[2:]:
+                while queue:
+                    a=queue.popleft()
+                    if a not in seen:seen.add(a);result.append(a)
     return result
 def point(registry,a):
     r=registry.get(a,{})
@@ -397,7 +413,7 @@ def point(registry,a):
 def coordinate_quality(data,cache,registry,today):
     total=located=addressable=0;weights=Counter()
     for p,m,row in rows_ready(cache,today,scoped_targets(data,cache)):
-        total+=1;a=address(p,row)
+        total+=1;a=address(p,row,cache)
         if a:
             addressable+=1;weights[a]+=1
             if point(registry,a):located+=1
@@ -414,12 +430,12 @@ def build(data,cache,registry,today):
     months=api.months_before(today,12);prefixes=scoped_targets(data,cache)
     index=defaultdict(list);all_count=0;located=0
     for p,m,r in rows_ready(cache,today,prefixes):
-        all_count+=1;a=address(p,r);pt=point(registry,a)
+        all_count+=1;a=address(p,r,cache);pt=point(registry,a)
         if pt:located+=1;index[int(r["area"])].append((p,a,pt,r))
     result={"schemaVersion":1,"generatedAt":today.isoformat(),"sourceUrl":api.SOURCE,"months":months,"scope":"verified-parcel-radius-sample","coverage":{"targetDistricts":len(prefixes),"freshMonths":sum(fresh(d.get("months",{}).get(m),today,m) for p,d in cache.get("districts",{}).items() if p in prefixes and p not in cache.get("codeConflicts",{}) for m in months if applicable(cache,p,m)),"totalMonths":sum(applicable(cache,p,m) for p in prefixes for m in months),"validTrades":all_count,"locatedTrades":located},"notices":{}}
     for p,records in prefixes.items():
         for n,dong in records:
-            a=origin(n);pt=point(registry,a)
+            a=origin(n,cache);pt=point(registry,a)
             if not pt:continue
             groups={}
             for model in n.get("models",[]):
@@ -452,7 +468,7 @@ def status_report(data,cache,registry,today,codes):
             if p in conflicts:state="conflict"
             if not applicable(cache,p,m):state="not-applicable"
             rows=list(visible_rows(cache,p,m,r)) if state in ("fresh","stale") else []
-            count=len(rows);located=sum(bool(point(registry,address(p,row))) for row in rows)
+            count=len(rows);located=sum(bool(point(registry,address(p,row,cache))) for row in rows)
             counts=r.get("counts",{}) if r else {}
             details.append({"month":m,"legalPeriod":legal_applicable(cache,p,m),"apiHistoricalVerified":bool(historical_probe(cache,p,m)),"historyAudit":r.get("historyAudit") if r else None,"excludedFromComparison":len(r.get("rows",[]))-count if r and state in ("fresh","stale") else 0,"state":state,"checked":r.get("checked") if r else None,"validTrades":count,"locatedTrades":located,"cancelledExcluded":counts.get("cancelled",0) if state in ("fresh","stale") else None,"cancellationUnknown":counts.get("cancellation-unknown",0) if state in ("fresh","stale") else None,"lastAttempt":attempt.get("date"),"attemptStatus":attempt.get("status"),"error":attempt.get("reason"),"retryAfter":attempt.get("retryAfter"),"refreshCount":r.get("refreshCount",0) if r else 0})
         districts.append({"name":label,"legalPeriod":cache.get("periods",{}).get(p,{}),"scopeOnly":not bool(prefixes[label]),"canonicalName":p,"duplicate":duplicate,"code":None if code_status=="conflict" else code,"codeStatus":code_status,"collectedMonths":sum(m["state"] in ("fresh","stale") for m in details),"freshMonths":sum(m["state"]=="fresh" for m in details),"validTrades":sum(m["validTrades"] for m in details),"locatedTrades":sum(m["locatedTrades"] for m in details),"months":details})
@@ -464,7 +480,7 @@ def status_report(data,cache,registry,today,codes):
     sources=[{"url":url,"checked":s.get("checked"),"sha256":s.get("sha256"),"codeCount":len(s.get("codes",{}))} for url,s in codes.get("sources",{}).items()]
     return {"schemaVersion":1,"generatedAt":today.isoformat(),"months":months,"summary":summary,"coordinateQuality":coordinate_quality(data,cache,registry,today),"districts":districts,"codeSources":sources,"codeErrors":codes.get("errors",{}),"scopeProbes":list(cache.get("scopeProbes",{}).values()),"historyCrosswalkSummary":{p:{"mapped":len(h["dongMap"]),"unresolved":len(h["unresolved"]),"effectiveFrom":h["effectiveFrom"],"effectiveDate":h.get("effectiveDate")} for p,h in cache.get("historyCrosswalk",{}).items()}}
 def main():
-    p=argparse.ArgumentParser();p.add_argument("mode",choices=["collect","build","status"]);p.add_argument("notices");p.add_argument("cache");p.add_argument("registry");p.add_argument("out");p.add_argument("--district-codes");p.add_argument("--limit",type=int,default=48);p.add_argument("--seconds",type=int,default=240);p.add_argument("--probe-budget",type=int,default=36);p.add_argument("--minimum-cache",type=int,default=0);p.add_argument("--refresh-sweep");p.add_argument("--quota-day");a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("mode",choices=["collect","build","status","locations"]);p.add_argument("notices");p.add_argument("cache");p.add_argument("registry");p.add_argument("out");p.add_argument("--district-codes");p.add_argument("--limit",type=int,default=48);p.add_argument("--seconds",type=int,default=240);p.add_argument("--probe-budget",type=int,default=36);p.add_argument("--minimum-cache",type=int,default=0);p.add_argument("--refresh-sweep");p.add_argument("--quota-day");p.add_argument("--code-evidence");a=p.parse_args()
     if not 1<=a.limit<=120 or not 1<=a.seconds<=600 or not 0<=a.probe_budget<=36 or a.minimum_cache<0:raise SystemExit("invalid budget")
     today=dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date();data=read(a.notices,{});cache=read(a.cache,{})
     if a.mode=="collect":
@@ -498,6 +514,21 @@ def main():
         registry=read(a.registry,{})
         audit["coordinatesBeforeGeocode"]=coordinate_quality(data,cache,registry,today)
         write(a.cache,cache);write(a.out,audit);write(str(a.out)+".addresses.json",candidates(data,cache,today,registry));print("HISTORY_AUDIT",json.dumps(audit,ensure_ascii=False))
+    elif a.mode=="locations":
+        registry=read(a.registry,{});before=coordinate_quality(data,cache,registry,today)
+        codes=read(a.district_codes,{});e=Path(a.code_evidence)
+        spec=importlib.util.spec_from_file_location("district_codes",Path(__file__).with_name("trade-district-codes.py"))
+        code=importlib.util.module_from_spec(spec);spec.loader.exec_module(code)
+        idx=loc.index((e/"mois-official-original.bin").read_bytes(),(e/"molit-official-original.bin").read_bytes(),codes,code.decode)
+        if len(idx)<1000:raise ValueError("incomplete official legal-locality index")
+        cache["locationIndex"]=idx;reuse=loc.migrate(registry,idx)
+        after=coordinate_quality(data,cache,registry,today)
+        if after["locatedTrades"]<before["locatedTrades"]:raise ValueError("coordinate coverage regressed during normalization")
+        pending=candidates(data,cache,today,registry)
+        write(a.cache,cache);write(a.registry,registry);write(a.out,pending)
+        write(str(a.out)+".index.json",idx)
+        report={"before":before,"normalized":after,"officialLocalities":len(idx),"candidateCount":len(pending),**reuse}
+        write(str(a.out)+".quality.json",report);print("LOCATION_NORMALIZATION",json.dumps(report,ensure_ascii=False))
     elif a.mode=="build":
         registry=read(a.registry,{})
         result=build(data,cache,registry,today);write(a.out,result);print("RADIUS_COVERAGE",json.dumps(result["coverage"],ensure_ascii=False))

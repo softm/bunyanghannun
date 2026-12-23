@@ -213,8 +213,10 @@ jobs:
           MONTH_HIT: ${{ steps.month-check-3.outputs.cache-hit }}
           QUOTA_HIT: ${{ steps.quota-check-3.outputs.cache-hit }}
         run: test "$MONTH_HIT" = true && test "$QUOTA_HIT" = true
+      - name: Normalize official parcel candidates independently of RTMS budget
+        run: |
+          python scripts/trade-history.py locations public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/location-candidates.json" --district-codes .cache/trade-history/district-codes.json --code-evidence "$RUNNER_TEMP/history-evidence/codes"
       - name: Resolve exact reported parcel addresses under geocoder quota
-        if: steps.batch1.outcome == 'success'
         run: |
           python -m pip install playwright
           export CHROMIUM_BIN="$(command -v google-chrome || command -v chromium || true)"
@@ -222,7 +224,7 @@ jobs:
             unset CHROMIUM_BIN
             python -m playwright install --with-deps chromium
           fi
-          python scripts/trade-geocode.py "$RUNNER_TEMP/history-evidence/audit.json.addresses.json" .cache/trade-history/locations.json
+          python scripts/trade-geocode.py "$RUNNER_TEMP/history-evidence/location-candidates.json" .cache/trade-history/locations.json --index "$RUNNER_TEMP/history-evidence/location-candidates.json.index.json" --evidence "$RUNNER_TEMP/history-evidence/geocode-validation.json" --limit 60
       - uses: actions/cache/save@v4
         if: always() && steps.previous-cache.outcome == 'success'
         with:
@@ -238,6 +240,7 @@ jobs:
           cp .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/locations.json"
           python tests/trade_history_test.py
           python tests/trade_automation_test.py
+          python tests/trade_location_test.py
           npm run verify
           export CHROMIUM_BIN="$(command -v google-chrome || command -v chromium || true)"
           if [ -z "$CHROMIUM_BIN" ]; then unset CHROMIUM_BIN; fi
