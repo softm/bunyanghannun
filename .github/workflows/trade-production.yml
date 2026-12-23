@@ -35,6 +35,10 @@ jobs:
           key: trade-production-state-v1-bootstrap-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: trade-production-state-v1-
           lookup-only: true
+      - name: Refuse repeated bootstrap even if production cache was evicted
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/verify-production-checkpoint.py bootstrap-empty production
       - name: Reject repeat import and validate approved source run
         env:
           SOURCE_RUN: ${{ inputs.source_run }}
@@ -44,8 +48,7 @@ jobs:
         run: |
           test -z "$EXISTING_KEY"
           [[ "$SOURCE_RUN" =~ ^[0-9]+$ && "$SOURCE_SHA" =~ ^[a-f0-9]{64}$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq '. | [.conclusion,.event,.head_branch,.path,.head_repository.full_name] | @tsv' > "$RUNNER_TEMP/source.txt"
-          printf 'success\tpull_request\tfeature/bunyang-data-quality-and-explorer\t.github/workflows/trade-history-preview.yml\t%s\n' "$GITHUB_REPOSITORY" | diff - "$RUNNER_TEMP/source.txt"
+          python scripts/verify-handoff-source.py "$SOURCE_RUN"
       - uses: actions/download-artifact@v4
         with:
           name: bunyang-encrypted-handoff
@@ -85,21 +88,23 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Resolve exact latest production checkpoint
+        id: checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/verify-production-checkpoint.py resolve production --expected "$RUNNER_TEMP/expected-state.json"
       - uses: actions/cache/restore@v4
         id: restored
         with:
           path: |
             .cache/trade-history
             .cache/trade-quota
-          key: trade-production-state-v1-restore-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: trade-production-state-v1-
+          key: ${{ steps.checkpoint.outputs.key }}
           fail-on-cache-miss: true
       - name: Refuse rollback to an older checkpoint
         env:
-          GH_TOKEN: ${{ github.token }}
           RESTORED_KEY: ${{ steps.restored.outputs.cache-matched-key }}
-        run: |
-          python scripts/verify-production-checkpoint.py "$RESTORED_KEY"
+        run: python scripts/verify-production-checkpoint.py verify production --expected "$RUNNER_TEMP/expected-state.json" --combined "$RESTORED_KEY"
       - name: Validate transferred state and current production notices (read-only)
         run: |
           python scripts/release-state.py check .cache

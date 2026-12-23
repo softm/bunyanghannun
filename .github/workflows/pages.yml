@@ -28,6 +28,7 @@ jobs:
     permissions:
       contents: read
       pages: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -53,16 +54,27 @@ jobs:
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
         run: npm run collect
+      - name: Resolve exact latest production checkpoint (read-only)
+        id: checkpoint
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/verify-production-checkpoint.py resolve production --expected "$RUNNER_TEMP/expected-state.json"
       - name: Restore production RTMS checkpoint (read-only)
+        id: restored
         if: github.event_name != 'pull_request'
         uses: actions/cache/restore@v4
         with:
           path: |
             .cache/trade-history
             .cache/trade-quota
-          key: trade-production-state-v1-pages-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: trade-production-state-v1-
+          key: ${{ steps.checkpoint.outputs.key }}
           fail-on-cache-miss: true
+      - name: Reject stale production checkpoint before compilation
+        if: github.event_name != 'pull_request'
+        env:
+          RESTORED_KEY: ${{ steps.restored.outputs.cache-matched-key }}
+        run: python scripts/verify-production-checkpoint.py verify production --expected "$RUNNER_TEMP/expected-state.json" --combined "$RESTORED_KEY"
       - name: Build all comparisons from the exact official notice snapshot
         if: github.event_name != 'pull_request'
         run: python scripts/release-state.py compile .cache public/data
@@ -89,6 +101,69 @@ jobs:
       - name: Block incomplete production release bundle
         if: github.event_name != 'pull_request'
         run: node scripts/release-readiness.mjs dist
+      - name: Resolve actual previous production rollback baseline
+        id: previous-deployment
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED_BACKUP_RUN: ${{ vars.BUNYANG_ROLLBACK_BASELINE_RUN }}
+          APPROVED_BACKUP_SHA: ${{ vars.BUNYANG_ROLLBACK_BASELINE_SHA256 }}
+        run: python scripts/rollback-source.py
+      - uses: actions/download-artifact@v4
+        if: github.event_name != 'pull_request' && steps.previous-deployment.outputs.kind == 'pages'
+        with:
+          name: github-pages
+          run-id: ${{ steps.previous-deployment.outputs.source }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous-pages
+      - name: Verify and archive actual previous Pages artifact
+        if: github.event_name != 'pull_request' && steps.previous-deployment.outputs.kind == 'pages'
+        env:
+          PREVIOUS_RUN: ${{ steps.previous-deployment.outputs.run }}
+        run: python scripts/rollback-build.py preserve-pages "$RUNNER_TEMP/previous-pages" "$RUNNER_TEMP/previous-rollback" --run "$PREVIOUS_RUN"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && steps.previous-deployment.outputs.kind == 'pages'
+        with:
+          name: bunyang-production-baseline-rollback
+          path: ${{ runner.temp }}/previous-rollback/
+          retention-days: 90
+          if-no-files-found: error
+      - uses: actions/download-artifact@v4
+        if: github.event_name != 'pull_request' && steps.previous-deployment.outputs.kind == 'archive'
+        with:
+          name: bunyang-rollback-build
+          run-id: ${{ steps.previous-deployment.outputs.source }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous-rollback
+      - name: Verify previously deployed rollback archive
+        if: github.event_name != 'pull_request' && steps.previous-deployment.outputs.kind == 'archive'
+        run: |
+          SHA=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["archiveSha256"])' "$RUNNER_TEMP/previous-rollback/manifest.json")
+          python scripts/rollback-build.py restore "$RUNNER_TEMP/previous-rollback" "$RUNNER_TEMP/previous-restored" --sha "$SHA"
+      - uses: actions/download-artifact@v4
+        if: github.event_name != 'pull_request' && steps.previous-deployment.outputs.kind == 'backup'
+        with:
+          name: bunyang-production-baseline-rollback
+          run-id: ${{ steps.previous-deployment.outputs.source }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous-rollback
+      - name: Verify approved backup belongs to previous deployment
+        if: github.event_name != 'pull_request' && steps.previous-deployment.outputs.kind == 'backup'
+        env:
+          PREVIOUS_RUN: ${{ steps.previous-deployment.outputs.run }}
+          BACKUP_SHA: ${{ vars.BUNYANG_ROLLBACK_BASELINE_SHA256 }}
+        run: python scripts/rollback-build.py verify-preserved "$RUNNER_TEMP/previous-rollback" unused --run "$PREVIOUS_RUN" --sha "$BACKUP_SHA"
+      - name: Archive and verify rollback candidate before Pages upload
+        if: github.event_name != 'pull_request'
+        run: python scripts/rollback-build.py rehearse dist "$RUNNER_TEMP/release-rollback"
+      - name: Preserve exact deployable build for rollback (90 days)
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bunyang-rollback-build
+          path: ${{ runner.temp }}/release-rollback/
+          retention-days: 90
+          if-no-files-found: error
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v4

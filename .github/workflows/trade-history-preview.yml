@@ -21,23 +21,60 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
+      - name: Resolve exact latest PR checkpoint from workflow history
+        id: checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/verify-production-checkpoint.py resolve preview --expected "$RUNNER_TEMP/expected-state.json"
+      - uses: actions/cache/restore@v4
+        id: combined
+        if: steps.checkpoint.outputs.kind == 'combined'
+        with:
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: ${{ steps.checkpoint.outputs.key }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        id: legacy-history
+        if: steps.checkpoint.outputs.kind == 'legacy'
+        with:
+          path: .cache/trade-history
+          key: ${{ steps.checkpoint.outputs.history }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        id: legacy-quota
+        if: steps.checkpoint.outputs.kind == 'legacy'
+        with:
+          path: .cache/trade-quota
+          key: ${{ steps.checkpoint.outputs.quota }}
+          fail-on-cache-miss: true
+      - name: Reject missing or stale checkpoint pair before any request
+        id: previous-cache
+        env:
+          COMBINED: ${{ steps.combined.outputs.cache-matched-key }}
+          HISTORY: ${{ steps.legacy-history.outputs.cache-matched-key }}
+          QUOTA: ${{ steps.legacy-quota.outputs.cache-matched-key }}
+        run: |
+          python scripts/verify-production-checkpoint.py verify preview --expected "$RUNNER_TEMP/expected-state.json" --combined "$COMBINED" --history "$HISTORY" --quota "$QUOTA"
+          python scripts/release-state.py check .cache
+      - name: Select official notice snapshot
+        id: notices
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKPOINT_KIND: ${{ steps.checkpoint.outputs.kind }}
+        run: |
+          if [ "$CHECKPOINT_KIND" = legacy ]; then
+            echo "run=51414383204" >> "$GITHUB_OUTPUT"
+          else
+            python scripts/verify-production-checkpoint.py notice-source preview
+          fi
       - uses: actions/download-artifact@v4
         with:
           name: bunyang-isolated-audit-preview
-          run-id: 51409767649
+          run-id: ${{ steps.notices.outputs.run }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/history-snapshot
-      - uses: actions/cache/restore@v4
-        with:
-          path: .cache/trade-history
-          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            trade-history-v1-
-      - name: Require previous monthly cache
-        id: previous-cache
-        run: |
-          python -c 'import json; d=json.load(open(".cache/trade-history/months.json")); n=sum(r.get("status")=="ready" for x in d.get("districts",{}).values() for r in x.get("months",{}).values()); print("RESTORED_READY_MONTHS", n); assert n>=455, "Refusing cache reset"'
-
       - name: Download official active district code file
         run: |
           python -m pip install playwright
@@ -47,37 +84,39 @@ jobs:
             python -m playwright install --with-deps chromium
           fi
           python scripts/trade-district-codes.py .cache/trade-history/district-codes.json --evidence "$RUNNER_TEMP/history-evidence/codes"
-      - uses: actions/cache/restore@v4
-        with:
-          path: .cache/trade-quota
-          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            trade-quota-v1-
       - name: Reserve daily HTTP quota before network calls
         id: quota
         run: |
           python scripts/trade-automation.py reserve --cache .cache/trade-history/months.json --ledger .cache/trade-quota/ledger.json --evidence "$RUNNER_TEMP/history-evidence"
-      - uses: actions/cache/save@v4
+      - name: Save exact reservation
+        uses: actions/cache/save@v4
         with:
-          path: .cache/trade-quota
-          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Verify quota reservation is persisted before any RTMS request
-        id: quota-persisted
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-preview-state-v2-reservation-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify exact reservation checkpoint
+        id: verify-reservation
         uses: actions/cache/restore@v4
         with:
-          path: .cache/trade-quota
-          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-preview-state-v2-reservation-${{ github.run_id }}-${{ github.run_attempt }}
           lookup-only: true
           fail-on-cache-miss: true
-      - name: Require exact reservation cache
+      - name: Require exact reservation checkpoint
         env:
-          CACHE_HIT: ${{ steps.quota-persisted.outputs.cache-hit }}
+          CACHE_HIT: ${{ steps.verify-reservation.outputs.cache-hit }}
         run: test "$CACHE_HIT" = true
       - name: Prepare isolated notice snapshot
         run: |
           SNAP=$(find "$RUNNER_TEMP/history-snapshot" -path '*/public/data/notices.json' 2>/dev/null | head -1 || true)
           test -n "$SNAP"
           cp "$SNAP" public/data/notices.json
+          if [ "${{ steps.notices.outputs.run }}" = 51414383204 ]; then
+            python -c 'import json; assert len(json.load(open("public/data/notices.json"))["notices"])==617'
+          fi
       - name: Collect reserved batch 1
         id: batch1
         if: fromJSON(steps.quota.outputs.batches) >= 1
@@ -89,40 +128,30 @@ jobs:
         run: |
           python -u scripts/trade-history.py collect public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/audit.json" --district-codes .cache/trade-history/district-codes.json --limit 80 --seconds 480 --minimum-cache 455 --refresh-sweep "$QUOTA_DAY-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-1" --quota-day "$QUOTA_DAY"
           python scripts/trade-automation.py finish --cache .cache/trade-history/months.json --ledger .cache/trade-quota/ledger.json --evidence "$RUNNER_TEMP/history-evidence" --batch 1
-      - uses: actions/cache/save@v4
-        if: always() && (steps.batch1.outcome == 'success' || steps.batch1.outcome == 'failure') && steps.previous-cache.outcome == 'success'
+      - name: Save exact batch 1 state
+        uses: actions/cache/save@v4
+        if: always() && (steps.batch1.outcome == 'success' || steps.batch1.outcome == 'failure')
         with:
-          path: .cache/trade-history
-          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch1
-      - uses: actions/cache/save@v4
-        if: steps.batch1.outcome == 'success'
-        with:
-          path: .cache/trade-quota
-          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch1
-      - name: Verify batch 1 monthly checkpoint
-        id: month-check-1
-        if: steps.batch1.outcome == 'success'
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-preview-state-v2-batch1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify exact batch1 checkpoint
+        id: verify-batch1
         uses: actions/cache/restore@v4
+        if: always() && (steps.batch1.outcome == 'success' || steps.batch1.outcome == 'failure')
         with:
-          path: .cache/trade-history
-          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch1
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-preview-state-v2-batch1-${{ github.run_id }}-${{ github.run_attempt }}
           lookup-only: true
           fail-on-cache-miss: true
-      - name: Verify batch 1 quota checkpoint
-        id: quota-check-1
-        if: steps.batch1.outcome == 'success'
-        uses: actions/cache/restore@v4
-        with:
-          path: .cache/trade-quota
-          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch1
-          lookup-only: true
-          fail-on-cache-miss: true
-      - name: Require exact batch 1 checkpoints
-        if: steps.batch1.outcome == 'success'
+      - name: Require exact batch1 checkpoint
+        if: always() && (steps.batch1.outcome == 'success' || steps.batch1.outcome == 'failure')
         env:
-          MONTH_HIT: ${{ steps.month-check-1.outputs.cache-hit }}
-          QUOTA_HIT: ${{ steps.quota-check-1.outputs.cache-hit }}
-        run: test "$MONTH_HIT" = true && test "$QUOTA_HIT" = true
+          CACHE_HIT: ${{ steps.verify-batch1.outputs.cache-hit }}
+        run: test "$CACHE_HIT" = true
       - name: Collect reserved batch 2
         id: batch2
         if: fromJSON(steps.quota.outputs.batches) >= 2 && steps.batch1.outputs.continue == 'true'
@@ -134,40 +163,30 @@ jobs:
         run: |
           python -u scripts/trade-history.py collect public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/audit.json" --district-codes .cache/trade-history/district-codes.json --limit 80 --seconds 480 --minimum-cache 455 --refresh-sweep "$QUOTA_DAY-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-2" --quota-day "$QUOTA_DAY"
           python scripts/trade-automation.py finish --cache .cache/trade-history/months.json --ledger .cache/trade-quota/ledger.json --evidence "$RUNNER_TEMP/history-evidence" --batch 2
-      - uses: actions/cache/save@v4
-        if: always() && (steps.batch2.outcome == 'success' || steps.batch2.outcome == 'failure') && steps.previous-cache.outcome == 'success'
+      - name: Save exact batch 2 state
+        uses: actions/cache/save@v4
+        if: always() && (steps.batch2.outcome == 'success' || steps.batch2.outcome == 'failure')
         with:
-          path: .cache/trade-history
-          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch2
-      - uses: actions/cache/save@v4
-        if: steps.batch2.outcome == 'success'
-        with:
-          path: .cache/trade-quota
-          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch2
-      - name: Verify batch 2 monthly checkpoint
-        id: month-check-2
-        if: steps.batch2.outcome == 'success'
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-preview-state-v2-batch2-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify exact batch2 checkpoint
+        id: verify-batch2
         uses: actions/cache/restore@v4
+        if: always() && (steps.batch2.outcome == 'success' || steps.batch2.outcome == 'failure')
         with:
-          path: .cache/trade-history
-          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch2
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-preview-state-v2-batch2-${{ github.run_id }}-${{ github.run_attempt }}
           lookup-only: true
           fail-on-cache-miss: true
-      - name: Verify batch 2 quota checkpoint
-        id: quota-check-2
-        if: steps.batch2.outcome == 'success'
-        uses: actions/cache/restore@v4
-        with:
-          path: .cache/trade-quota
-          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch2
-          lookup-only: true
-          fail-on-cache-miss: true
-      - name: Require exact batch 2 checkpoints
-        if: steps.batch2.outcome == 'success'
+      - name: Require exact batch2 checkpoint
+        if: always() && (steps.batch2.outcome == 'success' || steps.batch2.outcome == 'failure')
         env:
-          MONTH_HIT: ${{ steps.month-check-2.outputs.cache-hit }}
-          QUOTA_HIT: ${{ steps.quota-check-2.outputs.cache-hit }}
-        run: test "$MONTH_HIT" = true && test "$QUOTA_HIT" = true
+          CACHE_HIT: ${{ steps.verify-batch2.outputs.cache-hit }}
+        run: test "$CACHE_HIT" = true
       - name: Collect reserved batch 3
         id: batch3
         if: fromJSON(steps.quota.outputs.batches) >= 3 && steps.batch2.outputs.continue == 'true'
@@ -179,40 +198,30 @@ jobs:
         run: |
           python -u scripts/trade-history.py collect public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/audit.json" --district-codes .cache/trade-history/district-codes.json --limit 80 --seconds 480 --minimum-cache 455 --refresh-sweep "$QUOTA_DAY-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-3" --quota-day "$QUOTA_DAY"
           python scripts/trade-automation.py finish --cache .cache/trade-history/months.json --ledger .cache/trade-quota/ledger.json --evidence "$RUNNER_TEMP/history-evidence" --batch 3
-      - uses: actions/cache/save@v4
-        if: always() && (steps.batch3.outcome == 'success' || steps.batch3.outcome == 'failure') && steps.previous-cache.outcome == 'success'
+      - name: Save exact batch 3 state
+        uses: actions/cache/save@v4
+        if: always() && (steps.batch3.outcome == 'success' || steps.batch3.outcome == 'failure')
         with:
-          path: .cache/trade-history
-          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch3
-      - uses: actions/cache/save@v4
-        if: steps.batch3.outcome == 'success'
-        with:
-          path: .cache/trade-quota
-          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch3
-      - name: Verify batch 3 monthly checkpoint
-        id: month-check-3
-        if: steps.batch3.outcome == 'success'
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-preview-state-v2-batch3-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify exact batch3 checkpoint
+        id: verify-batch3
         uses: actions/cache/restore@v4
+        if: always() && (steps.batch3.outcome == 'success' || steps.batch3.outcome == 'failure')
         with:
-          path: .cache/trade-history
-          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch3
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-preview-state-v2-batch3-${{ github.run_id }}-${{ github.run_attempt }}
           lookup-only: true
           fail-on-cache-miss: true
-      - name: Verify batch 3 quota checkpoint
-        id: quota-check-3
-        if: steps.batch3.outcome == 'success'
-        uses: actions/cache/restore@v4
-        with:
-          path: .cache/trade-quota
-          key: trade-quota-v1-${{ github.run_id }}-${{ github.run_attempt }}-batch3
-          lookup-only: true
-          fail-on-cache-miss: true
-      - name: Require exact batch 3 checkpoints
-        if: steps.batch3.outcome == 'success'
+      - name: Require exact batch3 checkpoint
+        if: always() && (steps.batch3.outcome == 'success' || steps.batch3.outcome == 'failure')
         env:
-          MONTH_HIT: ${{ steps.month-check-3.outputs.cache-hit }}
-          QUOTA_HIT: ${{ steps.quota-check-3.outputs.cache-hit }}
-        run: test "$MONTH_HIT" = true && test "$QUOTA_HIT" = true
+          CACHE_HIT: ${{ steps.verify-batch3.outputs.cache-hit }}
+        run: test "$CACHE_HIT" = true
       - name: Normalize official parcel candidates independently of RTMS budget
         run: |
           python scripts/trade-history.py locations public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/location-candidates.json" --district-codes .cache/trade-history/district-codes.json --code-evidence "$RUNNER_TEMP/history-evidence/codes"
@@ -225,11 +234,27 @@ jobs:
             python -m playwright install --with-deps chromium
           fi
           python scripts/trade-geocode.py "$RUNNER_TEMP/history-evidence/location-candidates.json" .cache/trade-history/locations.json --index "$RUNNER_TEMP/history-evidence/location-candidates.json.index.json" --evidence "$RUNNER_TEMP/history-evidence/geocode-validation.json" --limit 60
-      - uses: actions/cache/save@v4
-        if: always() && steps.previous-cache.outcome == 'success'
+      - name: Save exact final state
+        uses: actions/cache/save@v4
         with:
-          path: .cache/trade-history
-          key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}-final
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-preview-state-v2-final-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify exact final checkpoint
+        id: verify-final
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-preview-state-v2-final-${{ github.run_id }}-${{ github.run_attempt }}
+          lookup-only: true
+          fail-on-cache-miss: true
+      - name: Require exact final checkpoint
+        env:
+          CACHE_HIT: ${{ steps.verify-final.outputs.cache-hit }}
+        run: test "$CACHE_HIT" = true
       - name: Compute radius samples and verify PC mobile
         run: |
           python -m pip install cryptography==50.0.0
@@ -243,6 +268,8 @@ jobs:
           python tests/trade_automation_test.py
           python tests/trade_location_test.py
           python tests/release_state_test.py
+          python tests/checkpoint_policy_test.py
+          python tests/rollback_build_test.py
           npm run verify
           node scripts/release-readiness.mjs dist
           # A changed notice, even with the same IDs, must fail the gate.
@@ -259,6 +286,62 @@ jobs:
           python tests/official_explorer_preview.py dist "$RUNNER_TEMP/history-evidence"
           python tests/live_preview.py dist "$RUNNER_TEMP/history-evidence"
           python tests/pwa_browser.py
+          python scripts/rollback-build.py rehearse dist "$RUNNER_TEMP/release-rollback"
+      - name: Preserve actual previous production build (read-only)
+        id: previous-deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/rollback-source.py --preview
+      - uses: actions/download-artifact@v4
+        if: steps.previous-deployment.outputs.kind == 'pages'
+        with:
+          name: github-pages
+          run-id: ${{ steps.previous-deployment.outputs.source }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous-pages
+      - name: Verify and archive actual previous Pages artifact
+        if: steps.previous-deployment.outputs.kind == 'pages'
+        env:
+          PREVIOUS_RUN: ${{ steps.previous-deployment.outputs.run }}
+        run: python scripts/rollback-build.py preserve-pages "$RUNNER_TEMP/previous-pages" "$RUNNER_TEMP/previous-rollback" --run "$PREVIOUS_RUN"
+      - uses: actions/upload-artifact@v4
+        if: steps.previous-deployment.outputs.kind == 'pages'
+        with:
+          name: bunyang-production-baseline-rollback
+          path: ${{ runner.temp }}/previous-rollback/
+          retention-days: 90
+          if-no-files-found: error
+      - uses: actions/download-artifact@v4
+        if: steps.previous-deployment.outputs.kind == 'archive'
+        with:
+          name: bunyang-rollback-build
+          run-id: ${{ steps.previous-deployment.outputs.source }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous-rollback
+      - name: Verify previous deployed archive
+        if: steps.previous-deployment.outputs.kind == 'archive'
+        run: |
+          SHA=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["archiveSha256"])' "$RUNNER_TEMP/previous-rollback/manifest.json")
+          python scripts/rollback-build.py restore "$RUNNER_TEMP/previous-rollback" "$RUNNER_TEMP/previous-restored" --sha "$SHA"
+      - uses: actions/download-artifact@v4
+        if: steps.previous-deployment.outputs.kind == 'backup-preview'
+        with:
+          name: bunyang-production-baseline-rollback
+          run-id: ${{ steps.previous-deployment.outputs.source }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous-rollback
+      - name: Verify preserved production baseline
+        if: steps.previous-deployment.outputs.kind == 'backup-preview'
+        env:
+          PREVIOUS_RUN: ${{ steps.previous-deployment.outputs.run }}
+        run: python scripts/rollback-build.py verify-preserved "$RUNNER_TEMP/previous-rollback" unused --run "$PREVIOUS_RUN"
+      - name: Preserve isolated release rollback build (never Pages)
+        uses: actions/upload-artifact@v4
+        with:
+          name: bunyang-isolated-rollback-build
+          path: ${{ runner.temp }}/release-rollback/
+          retention-days: 90
+          if-no-files-found: error
       - name: Exclude internal quota ledger and ready-key inventory from evidence
         if: always()
         run: rm -f "$RUNNER_TEMP/history-evidence/quota-reservation.json" "$RUNNER_TEMP/history-evidence/ready-keys.json"
@@ -275,22 +358,48 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Resolve exact latest PR checkpoint from workflow history
+        id: checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/verify-production-checkpoint.py resolve preview --expected "$RUNNER_TEMP/expected-state.json"
       - uses: actions/cache/restore@v4
+        id: combined
+        if: steps.checkpoint.outputs.kind == 'combined'
+        with:
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: ${{ steps.checkpoint.outputs.key }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        id: legacy-history
+        if: steps.checkpoint.outputs.kind == 'legacy'
         with:
           path: .cache/trade-history
-          key: trade-history-v1-handoff-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: trade-history-v1-
+          key: ${{ steps.checkpoint.outputs.history }}
           fail-on-cache-miss: true
       - uses: actions/cache/restore@v4
+        id: legacy-quota
+        if: steps.checkpoint.outputs.kind == 'legacy'
         with:
           path: .cache/trade-quota
-          key: trade-quota-v1-handoff-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: trade-quota-v1-
+          key: ${{ steps.checkpoint.outputs.quota }}
           fail-on-cache-miss: true
+      - name: Reject missing or stale checkpoint pair before any request
+        id: previous-cache
+        env:
+          COMBINED: ${{ steps.combined.outputs.cache-matched-key }}
+          HISTORY: ${{ steps.legacy-history.outputs.cache-matched-key }}
+          QUOTA: ${{ steps.legacy-quota.outputs.cache-matched-key }}
+        run: |
+          python scripts/verify-production-checkpoint.py verify preview --expected "$RUNNER_TEMP/expected-state.json" --combined "$COMBINED" --history "$HISTORY" --quota "$QUOTA"
+          python scripts/release-state.py check .cache
       - name: Seal exact transfer (no plaintext artifact)
         env:
           BUNYANG_HANDOFF_KEY: ${{ secrets.BUNYANG_HANDOFF_KEY }}

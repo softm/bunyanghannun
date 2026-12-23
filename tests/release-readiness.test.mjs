@@ -43,5 +43,5 @@ test("stale, wrong date, mismatched origin, missing cells, inconsistent status a
 });
 test("release guard is placed before Pages upload and cannot run on PR previews",async()=>{
  const y=await readFile(new URL("../.github/workflows/pages.yml",import.meta.url),"utf8");
- assert.match(y,/name: Block incomplete production release bundle\s+if: github.event_name != 'pull_request'\s+run: node scripts\/release-readiness.mjs dist\s+- name: Upload Pages artifact/);
+ assert.match(y,/name: Block incomplete production release bundle\s+if: github.event_name != 'pull_request'\s+run: node scripts\/release-readiness.mjs dist[\s\S]*?- name: Upload Pages artifact/);
 });

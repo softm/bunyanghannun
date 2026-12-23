@@ -115,10 +115,15 @@ def rehearsal(root,data_dir,evidence):
             except Exception:pass
             else:raise AssertionError("unsafe handoff accepted")
         assert not (tmp/"wrong-key").exists() and not (tmp/"wrong-digest").exists()
+        _,target_objects,_=read_state(target)
+        ledger=target_objects[FILES[-1]];keys=automation.ready_keys(target_objects[FILES[0]])
+        reservation=automation.reserve(ledger,keys,ledger["day"],"isolated-production-rehearsal",1,1)
+        assert reservation["priorReserved"]==source["reserved"] and reservation["reserved"]<=automation.DAY_CAP
+        if source["reserved"]==automation.DAY_CAP:assert reservation["batches"]==0
         manifest=compile_release(target,data_dir)
         shutil.rmtree(target)
         assert read_state(root)[2]==source
-        report={"preservedMonthlyKeys":source["ready"],"quotaDay":source["day"],"reserved":source["reserved"],"byteExact":True,"wrongKeyRejected":True,"wrongDigestRejected":True,"overwriteRejected":True,"rollbackSourceUnchanged":True,"manifest":manifest}
+        report={"preservedMonthlyKeys":source["ready"],"quotaDay":source["day"],"reserved":source["reserved"],"byteExact":True,"wrongKeyRejected":True,"wrongDigestRejected":True,"overwriteRejected":True,"rollbackSourceUnchanged":True,"isolatedProductionReservation":{"prior":reservation["priorReserved"],"after":reservation["reserved"],"batches":reservation["batches"],"networkCalls":0},"manifest":manifest}
         history.write(evidence/"release-rehearsal.json",report);print("RELEASE_REHEARSAL",json.dumps(report))
 def main():
     p=argparse.ArgumentParser();p.add_argument("mode",choices=["export","import","compile","rehearse","check"]);p.add_argument("state");p.add_argument("path",nargs="?");p.add_argument("--sha");p.add_argument("--evidence");a=p.parse_args()

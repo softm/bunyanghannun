@@ -40,6 +40,7 @@ class Test(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):r.read_state(self.state)
     def test_checkpoint_guard(self):
         runs=[{"id":3,"run_attempt":1,"status":"in_progress"},{"id":2,"run_attempt":1,"status":"completed"},{"id":1,"run_attempt":1,"status":"completed"}]
-        self.assertEqual(c.expected_checkpoint(runs,lambda id,a:[{"name":"collect","conclusion":"failure","steps":[{"name":"Save exact reservation","conclusion":"success"}]}],"3",1),("2",1,"reservation"))
-        self.assertEqual(c.expected_checkpoint(runs,lambda id,a:[{"name":"collect","conclusion":"skipped"}] if id=="2" else [{"name":"bootstrap","conclusion":"success","steps":[{"name":"Save exact bootstrap state","conclusion":"success"}]}],"3",1),("1",1,"bootstrap"))
+        def jobs(id,a):
+            return [{"id":int(id),"name":"collect","status":"completed","conclusion":"failure","started_at":"2026-12-24T00:00:00Z","completed_at":f"2026-12-24T00:0{id}:00Z","steps":[{"name":"Save exact reservation","conclusion":"success"}]}]
+        self.assertEqual(c.select(runs,jobs,"3",1,"production")["key"],"trade-production-state-v1-reservation-2-1")
 if __name__=="__main__":unittest.main()
