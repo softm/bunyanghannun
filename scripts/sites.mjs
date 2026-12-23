@@ -1,11 +1,14 @@
 export function supplySites(html) {
   const points = new Map();
+  const locations = [...html.matchAll(/소재지\s*:\s*([^<]+)/g)].map(match=>match[1].trim());
   for (const [,i,y] of html.matchAll(/var\s+lat_(\d+)\s*=\s*["']([\d.]+)["']/g)) {
     const x = html.match(new RegExp("var\\s+lng_"+i+"\\s*=\\s*[\"']([\\d.]+)"))?.[1];
-    const address = html.match(new RegExp("var\\s+contentString_"+i+"\\s*=.*?<div[^>]*>([^<]+)</div>"))?.[1]?.trim();
+    const label = html.match(new RegExp("var\\s+contentString_"+i+"\\s*=.*?<div[^>]*>([^<]+)</div>"))?.[1]?.trim();
+    const address = label?.includes("address_") ? html.match(new RegExp("var\\s+address_"+i+"\\s*=\\s*[\"']([^\"']+)"))?.[1] : label;
     const lat = Number(y), lng = Number(x);
-    if (address && lat>33 && lat<39 && lng>124 && lng<132)
-      points.set(lat+","+lng, {lat,lng,address});
+    const location = address || locations[Number(i)];
+    if (location && lat>33 && lat<39 && lng>124 && lng<132)
+      points.set(lat+","+lng, {lat,lng,address:location});
   }
   return [...points.values()];
 }
@@ -29,6 +32,7 @@ export async function attachSites(notices, previous) {
       } catch { /* Keep the notice available at regional precision. */ }
     }
     if (!sites?.length) continue;
+    sites = sites.map(site=>site.address.includes("address_") ? {...site,address:notice.title} : site);
     notice.sites = sites;
     if (sites.length === 1) {
       notice.address = sites[0].address;
