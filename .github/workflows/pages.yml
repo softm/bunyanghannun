@@ -38,6 +38,11 @@ jobs:
           path: public/data/notices.json
           key: bunyang-notices-v2-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: bunyang-notices-v2-
+      - name: Install official attachment extractors
+        if: github.event_name != 'pull_request'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y poppler-utils
+          python -m pip install olefile==0.47
       - name: Collect official sale notices from ApplyHome, LH and SH
         if: github.event_name != 'pull_request'
         env:
@@ -104,6 +109,10 @@ jobs:
           curl --fail --silent --show-error --location --max-time 60 https://softm.github.io/bunyanghannun/data/notices.json -o "$RUNNER_TEMP/bunyang-audit/evidence/baseline.json"
           cp -R public scripts tests package.json server .github "$RUNNER_TEMP/bunyang-audit/repo/"
           rm "$RUNNER_TEMP/bunyang-audit/repo/public/data/notices.json"
+      - name: Install official attachment extractors
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y poppler-utils
+          python -m pip install olefile==0.47
       - name: Collect official notices only into isolated copy
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}

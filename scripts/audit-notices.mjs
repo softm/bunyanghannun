@@ -11,6 +11,9 @@ export function audit(old, fresh) {
   const fields = {
     price: n=>positiveNumber(n.minPriceTenThousand),
     lhAveragePrice: n=>positiveNumber(n.minAveragePriceTenThousand),
+    documentPrice: n=>positiveNumber(n.minDocumentPriceTenThousand),
+    anySalePrice: n=>positiveNumber(n.minPriceTenThousand)||positiveNumber(n.minAveragePriceTenThousand)||positiveNumber(n.minDocumentPriceTenThousand),
+    landRent: n=>positiveNumber(n.minMonthlyLandRentWon),
     exclusive: n=>positiveNumber(n.minAreaSquareMeter),
     supply: n=>positiveNumber(n.minSupplyAreaSquareMeter),
     moveIn: n=>normaliseMoveIn(n.moveIn)||null,
@@ -27,6 +30,16 @@ export function audit(old, fresh) {
       if (values.length && (Math.min(...values)!==n[min] || Math.max(...values)!==n[max])) issues.push({id:n.id,field:modelKey,reason:"model range mismatch"});
       if (positiveNumber(n[min]) && positiveNumber(n[max]) && n[min]>n[max]) issues.push({id:n.id,field:modelKey,reason:"reversed range"});
     }
+    for(const [min,max,field,scale] of [["minDocumentPriceTenThousand","maxDocumentPriceTenThousand","documentPriceEvidence",10000],["minMonthlyLandRentWon","maxMonthlyLandRentWon","landRentEvidence",1]]){
+      if(n[min]!=null||n[max]!=null){
+        const e=n[field];let official=false;
+        try{const u=new URL(e.attachmentUrl);official=u.protocol==="https:"&&((n.source==="lh"&&u.hostname==="apply.lh.or.kr"&&u.pathname==="/lhapply/lhFile.do")||(n.source==="sh"&&u.hostname==="www.i-sh.co.kr"&&u.pathname==="/app/com/util/htmlConverter.do"));}catch{}
+        const located=v=>Number.isInteger(v?.page)&&v.page>0||Number.isInteger(v?.section)&&v.section>=0;
+        if(!official||e.noticeId!==n.id||e.noticeUrl!==n.officialUrl||!/^[a-f0-9]{64}$/.test(e.sha256)||!located(e.min)||!located(e.max)||e.min.won!==Math.round(n[min]*scale)||e.max.won!==Math.round(n[max]*scale)||n[min]>n[max]||!positiveNumber(n[min]))issues.push({id:n.id,field,reason:"invalid attachment provenance/range"});
+        if(field==="landRentEvidence"&&(n.source!=="sh"||!/토지임대부/.test(n.title)))issues.push({id:n.id,field,reason:"not land lease"});
+      }
+    }
+    if(n.moveInEvidence&&(n.moveInEvidence.value!==n.moveIn||n.moveInEvidence.noticeId!==n.id))issues.push({id:n.id,field:"moveInEvidence",reason:"invalid attachment move-in"});
     if(n.moveIn && normaliseMoveIn(n.moveIn)!==n.moveIn) issues.push({id:n.id,field:"moveIn",reason:"invalid month"});
     if((n.sites||[]).some(s=>!validSite(s)||!officialSite(s,n))) issues.push({id:n.id,field:"coordinates",reason:"invalid provenance or range"});
   }

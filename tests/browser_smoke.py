@@ -24,6 +24,7 @@ def row(id, title, start, end, area, price, month):
 rows=[row("a","검증 A",0,2,84.92,45000,"2029-03"),row("b","검증 B",3,4,59.92,30000,"2028-01"),row("c","마감 C",-10,-5,84.92,20000,"2027-01")]
 lh=row("lh","LH 평균 검증",1,3,59.98,50200,"2029-07")
 lh.update(source="lh",sourceName="LH청약플러스",priceBasis="lh-average",minPriceTenThousand=None,maxPriceTenThousand=None,minAveragePriceTenThousand=50200,maxAveragePriceTenThousand=50200,models=[dict(housingType="59A",exclusiveArea=59.98,averagePriceTenThousand=50200)])
+lh.update(minDocumentPriceTenThousand=48000,maxDocumentPriceTenThousand=53000,documentPriceBasis="lh-listed-floor",documentPriceEvidence=dict(attachmentUrl="https://apply.lh.or.kr/lhapply/lhFile.do?fileid=123",min=dict(page=2),max=dict(page=3)))
 rows.append(lh)
 rows.append({**row("r","행복주택 임대 테스트",0,9,84.92,10000,"2027-01"),"source":"lh","type":"공공분양","tags":["행복주택(신혼희망)"]})
 # Real folio locations differ, geocoder returns the exact input.
@@ -95,6 +96,8 @@ try:
             expect(page.locator("#noticeGrid h3")).to_have_text(["LH 평균 검증"])
             page.locator("#noticeGrid .notice-open").click()
             expect(page.locator("#detailContent")).to_contain_text("주택형별 평균분양가격")
+            expect(page.locator("#detailContent")).to_contain_text("공고문 기재 공급가격")
+            expect(page.locator("#detailContent")).to_contain_text("PDF 2쪽")
             page.locator("#closeDetailButton").click()
             page.locator("#resetFiltersButton").click()
             page.locator("#browseModes [data-mode-choice=split]").click()
@@ -105,6 +108,17 @@ try:
             expect(page.locator(".salePin.price i").first).to_be_visible()
             assert "억" in page.locator(".salePin.price i").first.inner_text()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+            # Independently verify SH building price and monthly rent without mixing the two.
+            sh=row("sh","SH 토지임대부 검증",0,2,59.98,0,"2029-07")
+            sh.update(source="sh",sourceName="SH",minPriceTenThousand=None,maxPriceTenThousand=None,models=[],documentPriceBasis="sh-building",minDocumentPriceTenThousand=35000,maxDocumentPriceTenThousand=39000,minMonthlyLandRentWon=620000,maxMonthlyLandRentWon=680000)
+            fixture["notices"].append(sh)
+            page.reload()
+            page.locator("#browseModes [data-mode-choice=list]").click()
+            page.locator("#searchInput").fill("SH 토지임대부 검증")
+            page.locator("#noticeGrid .notice-open").click()
+            expect(page.locator("#detailContent")).to_contain_text("SH 건물 분양가격")
+            expect(page.locator("#detailContent")).to_contain_text("620,000~680,000원")
+            fixture["notices"].remove(sh)
             assert not errors, errors
             print(f"PASS Chromium {width}x{height}: filters, detail, saved, calendar, sorting, search, map markers")
             context.close()

@@ -103,6 +103,7 @@ export function filterNotices(notices, filters = {}, now = new Date()) {
     if (filters.region && filters.region !== "전체" && notice.region !== filters.region) return false;
     if (filters.type && filters.type !== "전체" && notice.type !== filters.type && notice.subtype !== filters.type) return false;
     const phase = getNoticePhase(notice, now).id;
+    if (filters.phase === "active" && notice.supersededBy) return false;
     if (filters.phase === "active" && !["open", "upcoming", "announced"].includes(phase)) return false;
     if (filters.phase && !["all", "active"].includes(filters.phase) && phase !== filters.phase) return false;
     if (filters.savedIds && !filters.savedIds.has(notice.id)) return false;

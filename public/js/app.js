@@ -307,14 +307,14 @@ function renderNoticeCard(notice) {
     <article class="notice-card ${notice.stale ? "stale" : ""}" data-card-id="${escapeAttribute(notice.id)}">
       <button class="notice-open" type="button" data-open-notice="${escapeAttribute(notice.id)}" aria-label="${escapeAttribute(notice.title)} 상세 보기">
         <span class="card-topline">
-          <span class="card-badges"><span class="badge phase ${phase.tone}">${escapeHtml(phase.label)}</span><span class="badge source">${escapeHtml(notice.sourceName || "공식기관")}</span></span>
+          <span class="card-badges"><span class="badge phase ${phase.tone}">${escapeHtml(phase.label)}</span><span class="badge source">${escapeHtml(notice.sourceName || "공식기관")}</span>${notice.supersededBy ? '<span class="badge">이전 공고</span>' : ""}</span>
           <span class="dday">${escapeHtml(getDday(date))}</span>
         </span>
         <h3>${escapeHtml(notice.title)}</h3>
         <p class="card-location">${escapeHtml([notice.region, notice.district, notice.type].filter(Boolean).join(" · "))}</p>
         <span class="card-schedule">
           <span class="schedule-cell"><small>접수 기간</small><strong>${escapeHtml(formatDateRange(notice.applyStart, notice.applyEnd))}</strong></span>
-          <span class="schedule-cell"><small>${notice.priceBasis === "lh-average" ? "LH 평균분양가격" : "분양가 (주택형별 최고액)"}</small><strong>${escapeHtml(formatPriceRange(notice))}</strong></span>
+          <span class="schedule-cell"><small>${priceLabel(notice)}</small><strong>${escapeHtml(formatPriceRange(notice))}</strong></span>
         </span>
         <span class="tag-row">${tags.map((tag) => `<span>#${escapeHtml(tag)}</span>`).join("")}</span>
       </button>
@@ -364,7 +364,7 @@ function openDetail(id) {
   els.detailDialogTitle.textContent = notice.title;
   els.detailContent.innerHTML = `
     <section class="detail-hero">
-      <div class="detail-badges"><span class="badge phase ${phase.tone}">${escapeHtml(phase.label)}</span><span class="badge">${escapeHtml(notice.type || "공고")}</span>${notice.stale ? '<span class="badge">이전 수집본</span>' : ""}</div>
+      <div class="detail-badges"><span class="badge phase ${phase.tone}">${escapeHtml(phase.label)}</span><span class="badge">${escapeHtml(notice.type || "공고")}</span>${notice.stale ? '<span class="badge">이전 수집본</span>' : ""}${notice.supersededBy ? '<span class="badge">후속 정정공고 있음</span>' : ""}</div>
       <h3 class="detail-title">${escapeHtml(notice.title)}</h3>
       <p class="detail-address">${escapeHtml(notice.address || [notice.region, notice.district].filter(Boolean).join(" ") || "주소 원문 확인")}</p>
       ${(notice.sites || []).map(site=>`<a class="address-map" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(site.representative ? site.name : site.address)}">${site.representative?"단지 대표 위치":"공급 위치"} · ${escapeHtml(site.address)} ↗</a>`).join("<br>")}
@@ -383,7 +383,9 @@ function openDetail(id) {
       ${renderFact("공급 세대", notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : "원문 확인")}
       ${renderFact("전용면적", formatAreaRange(notice))}
       ${renderFact("공급면적", formatAreaRange({minAreaSquareMeter:notice.minSupplyAreaSquareMeter,maxAreaSquareMeter:notice.maxSupplyAreaSquareMeter}))}
-      ${renderFact(notice.priceBasis === "lh-average" ? "주택형별 평균분양가격 범위" : "주택형별 최고 공급금액 범위", formatPriceRange(notice))}
+      ${renderFact(priceLabel(notice) + " 범위", formatPriceRange(notice))}
+      ${notice.minMonthlyLandRentWon ? renderFact("월 토지임대료 (건물가격 별도)", formatWonRange(notice.minMonthlyLandRentWon,notice.maxMonthlyLandRentWon)) : /토지임대부/.test(notice.title) ? renderFact("월 토지임대료","기관 원문 확인") : ""}
+      ${notice.minDocumentPriceTenThousand && notice.minAveragePriceTenThousand ? renderFact("공고문 기재 공급가격",formatPriceRange({...notice,minAveragePriceTenThousand:null})) : ""}
       ${renderFact("입주 예정", formatMoveIn(notice.moveIn))}
       ${!notice.moveIn && notice.moveInMonths?.length ? renderFact("공고 기재 입주월 (복수 또는 과거)", notice.moveInMonths.map(formatMoveIn).join(" · ")) : ""}
       ${renderFact("시행·공급", notice.provider || "원문 확인")}
@@ -394,7 +396,8 @@ function openDetail(id) {
       model.supplyArea ? "공급 "+model.supplyArea+"㎡" : "공급 원문 확인",
       formatPrice(notice.priceBasis === "lh-average" ? model.averagePriceTenThousand : model.priceTenThousand)
     ].join(" · "))).join("")}</div></section>` : ""}
-    <p class="detail-caution">청약홈은 주택형별 최고 공급금액, LH는 주택형별 평균분양가격으로 기준이 다르며 실제 계약금액과 다를 수 있습니다. 공급면적, 전매 조건과 일정 변경은 기관 원문이 최종 기준입니다.${notice.demo ? " 이 공고는 화면 검증용 예시입니다." : ""}</p>
+    ${[["공고문 가격 근거",notice.documentPriceEvidence],["토지임대료 근거",notice.landRentEvidence],["입주월 근거",notice.moveInEvidence]].filter(([,e])=>e).map(([label,e])=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(e.attachmentUrl))}" target="_blank" rel="noopener">${escapeHtml(label)} · ${escapeHtml(evidencePosition(e.min || e))}${e.max && evidencePosition(e.max)!==evidencePosition(e.min)?" ~ "+escapeHtml(evidencePosition(e.max)):""}</a></p>`).join("")}
+    <p class="detail-caution">청약홈은 주택형별 최고 공급금액, LH는 주택형별 평균분양가격으로 기준이 다르며 실제 계약금액과 다를 수 있습니다. 공고문 기재가격은 별도 범위로 표시하며 평균가격·최고액 필터에 혼입하지 않습니다. 공급면적, 전매 조건과 일정 변경은 기관 원문이 최종 기준입니다.${notice.demo ? " 이 공고는 화면 검증용 예시입니다." : ""}</p>
     <div class="detail-actions"><button type="button" data-calendar-download="${escapeAttribute(notice.id)}">캘린더에 저장</button><a href="${escapeAttribute(safeOfficialUrl(notice.officialUrl))}" target="_blank" rel="noopener">기관 원문 확인</a></div>`;
   els.detailContent.querySelector("[data-calendar-download]")?.addEventListener("click", () => downloadCalendar(notice));
   showDialog(els.detailDialog);
@@ -765,9 +768,17 @@ function formatAreaRange(notice) {
   return `${(Math.round(min * 10) / 10).toLocaleString("ko-KR")}~${roundedMax.toLocaleString("ko-KR")}㎡`;
 }
 
+function priceLabel(notice) {
+  if(notice.minAveragePriceTenThousand)return "LH 평균분양가격";
+  if(notice.minDocumentPriceTenThousand)return ({ "lh-unit-sale":"LH 세대별 매각가격", "lh-listed-floor":"LH 공고문 공급가격","sh-building":"SH 건물 분양가격" })[notice.documentPriceBasis]||"공고문 공급가격";
+  if(notice.source==="sh" && /토지임대부/.test(notice.title))return "SH 건물 분양가격";
+  return notice.source==="lh"?"LH 평균분양가격":"분양가 (주택형별 최고액)";
+}
+function evidencePosition(e){return e.page ? "PDF "+e.page+"쪽" : "문서 구역 "+(e.section+1);}
+function formatWonRange(min,max){return min===max||!max?Number(min).toLocaleString("ko-KR")+"원":Number(min).toLocaleString("ko-KR")+"~"+Number(max).toLocaleString("ko-KR")+"원";}
 function formatPriceRange(notice) {
-  const min = Number(notice.priceBasis === "lh-average" ? notice.minAveragePriceTenThousand : notice.minPriceTenThousand);
-  const max = Number(notice.priceBasis === "lh-average" ? notice.maxAveragePriceTenThousand : notice.maxPriceTenThousand);
+  const min = Number(notice.minAveragePriceTenThousand ?? notice.minDocumentPriceTenThousand ?? notice.minPriceTenThousand);
+  const max = Number(notice.maxAveragePriceTenThousand ?? notice.maxDocumentPriceTenThousand ?? notice.maxPriceTenThousand);
   if (!Number.isFinite(max) || max <= 0) return formatPrice(max);
   if (!Number.isFinite(min) || min <= 0 || min === max) return formatPrice(max);
   return `${formatPrice(min)}~${formatPrice(max)}`;

@@ -58,13 +58,14 @@ export async function enrichLhDetails(notices,{fetcher=fetch,delay=400,concurren
           status="http-"+res.status;
           if(res.ok) {
             const html=await res.text();
+            htmlByUrl.set(n.officialUrl,html);
             const data=parseLhDetail(html);
             status=data.models.length||data.moveInMonths.length?"parsed":"no-structured-data";
             if(status==="parsed"){
               // Original completion month on resale is not a new scheduled move-in.
               if(data.moveIn && n.publishedAt && (data.moveIn < n.publishedAt.slice(0,7) || (/일반매각/.test(n.title) && data.moveIn === n.publishedAt.slice(0,7)))) data.moveIn="";
               Object.assign(n,data,{lhDetailSourceUrl:url,lhDetailFetchedAt:new Date().toISOString()});
-              htmlByUrl.set(n.officialUrl,html);
+
             }
           }
         } catch { status="fetch-error"; }

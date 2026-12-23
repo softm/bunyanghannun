@@ -86,9 +86,10 @@ export function markerLabel(rows, approximate, zoom) {
   if (approximate) return rows.length > 1 ? String(rows.length) : "권역";
   if (rows.length > 1) return String(rows.length);
   if (zoom < 11) return "분";
-  const average = rows[0]?.priceBasis === "lh-average";
-  const price = positiveNumber(average ? rows[0]?.minAveragePriceTenThousand : rows[0]?.minPriceTenThousand);
-  return price ? (average ? "평균 " : "") + (price >= 10000 ? (price / 10000).toFixed(4).replace(/0+$/, "").replace(/\.$/, "") + "억" : price.toLocaleString("ko-KR") + "만") : "가격 미확인";
+  const average = positiveNumber(rows[0]?.minAveragePriceTenThousand);
+  const documentPrice = positiveNumber(rows[0]?.minDocumentPriceTenThousand);
+  const price = average || documentPrice || positiveNumber(rows[0]?.minPriceTenThousand);
+  return price ? (average ? "평균 " : documentPrice ? (rows[0]?.documentPriceBasis === "sh-building" ? "건물 " : "공고 ") : "") + (price >= 10000 ? (price / 10000).toFixed(4).replace(/0+$/, "").replace(/\.$/, "") + "억" : price.toLocaleString("ko-KR") + "만") : "가격 미확인";
 }
 export function lookup(maps,query) {
   return new Promise(resolve=>{
