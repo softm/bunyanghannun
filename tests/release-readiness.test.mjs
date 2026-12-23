@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { validateReleaseBundle } from "../scripts/release-readiness.mjs";
+import { TRADE_SOURCE } from "../public/js/trades.js";
+
+const today="2026-12-24";
+const months=["202611","202610","202609","202608","202607","202606","202605","202604","202603","202602","202601","202512"];
+const district="서울특별시 서초구",locality=district+" 반포동";
+function bundle(){
+ const notice={id:"a",title:"공식 분양",type:"민간분양",source:"applyhome",address:locality+" 10",areaBasis:"exclusive-v2",models:[{housingType:"84A",exclusiveArea:84.92,priceTenThousand:60000}]};
+ const t={apartment:"기존",address:locality+" 11",locationId:"a".repeat(24),distanceKm:.5,area:84.2,price:50000,floor:7,contractDate:"2026-11-15",buildYear:2020,tradeType:"중개거래",dong:"반포동",parcel:"11"};
+ const rows=Array.from({length:5},()=>({...t}));
+ const r=radius=>({count:5,medianPrice:50000,recent:rows,trend:[...months].reverse().map(month=>({month,count:month==="202611"?5:0,medianPrice:month==="202611"?50000:null})),
+  parcelCount:1,distanceKm:{min:.5,median:.5,max:.5},coordinateVerification:{"forward-reverse":5,"official-alias":0,"forward-only":0,unverified:0},
+  distribution:{minPrice:50000,q1:50000,q3:50000,maxPrice:50000,histogram:[{lower:50000,upper:55000,count:5}]},
+  buildYears:[{year:2020,count:5,medianPrice:50000}],distanceBands:[1,3,5].filter(n=>n<=radius).map((toKm,i)=>({fromKm:[0,1,3][i],toKm,count:i===0?5:0,medianPrice:i===0?50000:null})),
+  priceCells:[{year:2020,band:1,prices:[[50000,5]]}]});
+ const coverage={targetDistricts:1,totalMonths:12,freshMonths:3,readyMonths:4,validTrades:10,locatedTrades:5};
+ return {notices:{schemaVersion:1,status:"ready",notices:[notice]},radius:{schemaVersion:1,scope:"verified-parcel-radius-sample",sourceUrl:TRADE_SOURCE,generatedAt:today,months,coverage,notices:{a:{originAddress:notice.address,groups:{"84":{"1":r(1),"3":r(3),"5":r(5)}}}}},
+  status:{schemaVersion:1,generatedAt:today,months,districts:[{name:district}],summary:{districts:1,uniqueDistricts:1,uniqueApplicableMonths:12,uniqueCollectedMonths:4,validTrades:10,locatedTrades:5},coordinateQuality:{validTrades:10,locatedTrades:5}},
+  trades:{schemaVersion:1,status:"partial",sourceUrl:TRADE_SOURCE,generatedAt:today,months:months.slice(0,3),districts:{[district]:{status:"ready",sourceUrl:TRADE_SOURCE}},notices:{a:{district,locality,groups:{"84":"a|84"}}},groups:{"a|84":{count:5,medianPrice:50000,minPrice:50000,maxPrice:50000,recent:rows}}}};
+}
+test("release gate accepts partial, coherent official coverage and both comparison modes",()=>{
+ const r=validateReleaseBundle(bundle(),today);
+ assert.equal(r.ready,true,JSON.stringify(r.errors));
+ assert.equal(r.radiusRows,1);assert.equal(r.usablePercentile,3);assert.equal(r.legacyGroups,1);
+});
+test("empty source placeholders are allowed for development but not release",async()=>{
+ const data=async name=>JSON.parse(await readFile(new URL("../public/data/"+name,import.meta.url),"utf8"));
+ const r=validateReleaseBundle({notices:await data("notices.json"),radius:await data("trade-radius.json"),status:await data("trade-status.json"),trades:await data("trades.json")},today);
+ assert.equal(r.ready,false);assert.match(r.errors.join("\n"),/Radius snapshot/);
+});
+test("stale, wrong date, mismatched origin, missing cells, inconsistent status and missing legacy data block release",()=>{
+ for(const change of [
+  b=>b.radius.generatedAt="2026-12-21",b=>b.status.generatedAt="2026-12-23",
+  b=>b.radius.notices.a.originAddress+="1",b=>b.radius.notices.a.groups["84"]["5"].priceCells=[],
+  b=>b.status.summary.locatedTrades=6,b=>b.trades.notices={},
+  b=>b.notices.notices[0].demo=true,b=>b.radius.notices.a.groups["84"]["1"].recent[0].cancelled=true
+ ]){
+  const b=bundle();change(b);assert.equal(validateReleaseBundle(b,today).ready,false);
+ }
+});
+test("release guard is placed before Pages upload and cannot run on PR previews",async()=>{
+ const y=await readFile(new URL("../.github/workflows/pages.yml",import.meta.url),"utf8");
+ assert.match(y,/name: Block incomplete production release bundle\s+if: github.event_name != 'pull_request'\s+run: node scripts\/release-readiness.mjs dist\s+- name: Upload Pages artifact/);
+});

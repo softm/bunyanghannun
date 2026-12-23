@@ -75,6 +75,9 @@ jobs:
         with:
           path: public/data/notices.json
           key: bunyang-notices-v2-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Block incomplete production release bundle
+        if: github.event_name != 'pull_request'
+        run: node scripts/release-readiness.mjs dist
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v4
