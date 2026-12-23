@@ -3,7 +3,6 @@ Coordinates are address points, not building entrances, and never inherited from
 """
 import argparse, datetime as dt, json, os, re
 from pathlib import Path
-from playwright.sync_api import sync_playwright
 from urllib.parse import urlparse
 BASE="https://softm.github.io/bunyanghannun/"
 SDK="https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=etfcybk8vf&submodules=geocoder"
@@ -12,7 +11,7 @@ def normalize(a):
 def exact(query,returned):
     # Require the official province, district, legal dong and complete lot number.
     # Geocoder may append an apartment/building name, not another numeric lot.
-    return re.match(r"^"+re.escape(normalize(query))+r"(?:$|\s+[^\d\s,~-].*)",normalize(returned)) is not None
+    return re.match(r"^"+re.escape(normalize(query))+r"(?:$|\s+[^\d\s,~-].*)",normalize(returned)) is not None and not re.search(r"\s(?:외|일원|일대|및)(?:\s|$)",normalize(returned))
 def result(query,addresses):
     matches={}
     for a in addresses:
@@ -24,6 +23,7 @@ def result(query,addresses):
     (lat,lng),a=next(iter(matches.items()))
     return {"status":"matched","address":query,"matchedAddress":query,"returnedAddress":a["jibunAddress"],"roadAddress":a.get("roadAddress",""),"lat":lat,"lng":lng,"source":"naver-geocoder","precision":"parcel-address-point"}
 def main():
+    from playwright.sync_api import sync_playwright
     p=argparse.ArgumentParser();p.add_argument("addresses");p.add_argument("registry");p.add_argument("--limit",type=int,default=60);a=p.parse_args()
     if not 0<=a.limit<=60:raise SystemExit("geocode budget")
     path=Path(a.registry);cache=json.loads(path.read_text()) if path.exists() else {};today=dt.date.today().isoformat()

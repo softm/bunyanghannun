@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 18329)
-Total output lines: 1015
-
 import { isRentalNotice, normaliseMoveIn, sanitiseNotice, positiveNumber, areaVerification, areaReasonLabels } from "./quality.js";
 import { areaOf, createAtlas } from "./atlas.js";
 let atlas;
@@ -356,7 +353,286 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
   for(const id of ["saveCompareImage","shareCompareImage"])document.getElementById(id).disabled=true;
   document.getElementById("compareShareFallback").hidden=true;
   document.getElementById("exitSharedCompare").hidden=!shared;status.hidden=!shared;
-  if(!…8329 tokens truncated…다 공식 공고를 확인합니다. 시스템 절전 상태에 따라 알림 시각은 조금 늦어질 수 있어요."
+  if(!state.dataLoaded)return;
+  if(!shared&&!saved.length){choices.innerHTML="";table.innerHTML="";if(state.saved.size===0){state.compared=null;persistJson(STORAGE.compared,null);}return;}
+  if(!shared){state.compared=selectCompared(saved,state.compared);persistJson(STORAGE.compared,state.compared);}
+  const selected=shared?shared.ids.map(id=>state.notices.find(n=>n.id===id)).filter(Boolean):saved.filter(n=>state.compared.includes(n.id));
+  if(shared)status.textContent="공유받은 비교표 · 최신 공고 기준 · 내 관심 단지는 변경되지 않습니다."+ (selected.length<shared.ids.length?" · "+(shared.ids.length-selected.length)+"건은 현재 공고에서 미확인":"");
+  shareButton.disabled=!selected.length;
+  for(const id of ["saveCompareImage","shareCompareImage"])document.getElementById(id).disabled=!selected.length;
+  shareButton.dataset.ids=JSON.stringify(selected.map(n=>n.id));
+  const areaControl=document.getElementById("compareArea"),groups=sameAreaGroups(selected);
+  if(!groups.includes(Number(state.compareArea)))state.compareArea="";
+  areaControl.innerHTML='<option value="">전체 주택형</option>'+groups.map(g=>'<option value="'+g+'">전용 '+g+'㎡급</option>').join("");
+  areaControl.value=state.compareArea;areaControl.disabled=!groups.length;
+  choices.innerHTML=shared?"":saved.map(n=>`<label class="compare-choice"><input type="checkbox" data-compare-id="${escapeAttribute(n.id)}" ${state.compared.includes(n.id)?"checked":""}> <span>${escapeHtml(n.title)}</span></label>`).join("");
+  document.getElementById("compareCount").textContent=selected.length+"/4개 선택";
+  if(!selected.length){table.innerHTML='<p class="detail-caution">비교할 관심 단지를 선택하세요.</p>';return;}
+  const values=selected.map(n=>({n,price:unitPriceSummary(n)}));
+  const differences=state.compareArea?sameAreaPriceDifferences(selected,state.compareArea):new Map();
+  const fields=state.compareArea?[["동일 전용면적급 분양가",v=>{const rows=comparableModels(v.n).filter(m=>m.group===Number(state.compareArea));return rows.length?rows.map(m=>m.housingType+" · "+m.area+"㎡ · "+formatPrice(m.price)+" ("+m.basis+")").join(" / "):"해당 주택형 없음";}],["동일 가격 기준 최저액 대비",v=>{const rows=differences.get(v.n.id)||[];return rows.length?rows.map(r=>r.housingType+" · "+(r.difference? "+"+formatPrice(r.difference):"기준 최저액")).join(" / "):"동일 가격 기준 비교 대상 없음";}],["전용 기준 평당가",v=>modelRates(v.n,state.compareArea,"exclusive")],["공급 기준 평당가",v=>modelRates(v.n,state.compareArea,"supply")],["가격 기준",v=>priceLabel(v.n)]]:[
+    ["분양가",v=>formatPriceRange(v.n)],["가격 기준",v=>priceLabel(v.n)],
+    ["전용면적",v=>formatAreaRange(v.n)],["공급면적",v=>formatAreaRange({minAreaSquareMeter:v.n.minSupplyAreaSquareMeter,maxAreaSquareMeter:v.n.maxSupplyAreaSquareMeter})],
+    ["전용 기준 평당가",v=>formatUnitPrice(v.price.exclusive)],["공급 기준 평당가",v=>formatUnitPrice(v.price.supply)],
+    ["평당가 산출 기준",v=>v.price.basis||"산출 근거 미확인"],
+    ["월 토지임대료",v=>v.n.minMonthlyLandRentWon?formatWonRange(v.n.minMonthlyLandRentWon,v.n.maxMonthlyLandRentWon):"—"],
+    ["입주 예정",v=>formatMoveIn(v.n.moveIn)],["접수 기간",v=>formatDateRange(v.n.applyStart,v.n.applyEnd)],["면적 검증",v=>areaVerification(v.n).label]
+  ];
+  table.innerHTML=`<table class="compare-table"><caption class="sr-only">관심 단지 면적·분양가 비교표</caption><thead><tr><th scope="col">항목</th>${values.map(({n})=>`<th scope="col"><button type="button" data-compare-open="${escapeAttribute(n.id)}">${escapeHtml(n.title)}</button></th>`).join("")}</tr></thead><tbody>${fields.map(([label,get])=>`<tr><th scope="row">${escapeHtml(label)}</th>${values.map(v=>`<td>${escapeHtml(get(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+
+
+async function shareComparison(){
+ const b=document.getElementById("shareCompare");if(b.disabled)return;
+ const ids=JSON.parse(b.dataset.ids||"[]"),url=comparisonUrl(location.href,ids,state.compareArea);
+ const lines=[...document.querySelectorAll("#compareTable tr")].map(r=>[...r.querySelectorAll("th,td")].map(c=>c.textContent.trim()).join(" | "));
+ const text=["분양한눈 관심 단지 비교표",...lines,"가격 기준·공고 시점에 따라 달라질 수 있습니다.",url].join("\n");
+ try{if(navigator.share){await navigator.share({title:"분양한눈 비교표",text:lines.join("\n"),url});return;}}catch(e){if(e.name==="AbortError")return;}
+ try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);showToast("비교표와 공유 링크를 복사했어요.");return;}}catch{}
+ const fallback=document.getElementById("compareShareFallback"),area=document.getElementById("compareShareText");
+ fallback.hidden=false;area.value=text;area.focus();area.select();
+}
+async function exportCompareImage(share){
+ if(document.getElementById("saveCompareImage").disabled)return;
+ try{
+  const rows=[...document.querySelectorAll("#compareTable tr")].map(r=>[...r.querySelectorAll("th,td")].map(c=>c.textContent.trim()));
+  const blob=comparisonImage(rows,{area:state.compareArea,date:todayKey(),note:"공식 공고 기준. 전용면적급은 소수점 이하를 버린 ㎡ 단위입니다. 청약홈 최고 공급금액과 LH 평균분양가격을 구분합니다. 토지임대료·옵션·취득비용 제외. 공식 원문과 최신 일정 확인: 분양한눈"});
+  const filename="분양한눈-비교표-"+todayKey()+".png",file=new File([blob],filename,{type:"image/png"});
+  if(share&&navigator.share&&navigator.canShare?.({files:[file]})){
+   try{await navigator.share({files:[file],title:"분양한눈 비교표"});return;}catch(e){if(e.name==="AbortError")return;}
+  }
+  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  showToast(share?"이미지 직접 공유가 지원되지 않아 PNG를 저장했어요.":"비교표 이미지를 저장했어요.");
+ }catch{showToast("이미지를 만들 수 없어요. 비교표 링크 공유를 이용해주세요.");}
+}
+function modelRates(n,group,key){const rows=comparableModels(n).filter(m=>m.group===Number(group)&&m[key]!=null);return rows.length?rows.map(m=>m.housingType+" · "+Math.round(m[key]).toLocaleString("ko-KR")+"만원/평").join(" / "):"산출 불가";}
+
+function renderNoticeCard(notice) {
+  const phase = getNoticePhase(notice);
+  const date = notice.applyEnd || notice.applyStart || notice.publishedAt;
+  const saved = state.saved.has(notice.id);
+  const tags = (notice.tags || []).slice(0, 3);
+  return `
+    <article class="notice-card ${notice.stale ? "stale" : ""}" data-card-id="${escapeAttribute(notice.id)}">
+      <button class="notice-open" type="button" data-open-notice="${escapeAttribute(notice.id)}" aria-label="${escapeAttribute(notice.title)} 상세 보기">
+        <span class="card-topline">
+          <span class="card-badges"><span class="badge phase ${phase.tone}">${escapeHtml(phase.label)}</span><span class="badge source">${escapeHtml(notice.sourceName || "공식기관")}</span>${notice.supersededBy ? '<span class="badge">이전 공고</span>' : ""}</span>
+          <span class="dday">${escapeHtml(getDday(date))}</span>
+        </span>
+        <h3>${escapeHtml(notice.title)}</h3>
+        <p class="card-location">${escapeHtml([notice.region, notice.district, notice.type].filter(Boolean).join(" · "))}</p>
+        <span class="card-schedule">
+          <span class="schedule-cell"><small>접수 기간</small><strong>${escapeHtml(formatDateRange(notice.applyStart, notice.applyEnd))}</strong></span>
+          <span class="schedule-cell"><small>${priceLabel(notice)}</small><strong>${escapeHtml(formatPriceRange(notice))}</strong></span>
+        </span>
+        ${UNIT_SORT_MODES[state.sort]?'<p class="card-location">'+(UNIT_SORT_MODES[state.sort].area==="supply"?"공급":"전용")+' 기준 최저 평당가: '+(unitSortValue(notice,state.sort)==null?"산출 불가":Math.round(unitSortValue(notice,state.sort)).toLocaleString("ko-KR")+"만원/평")+'</p>':""}
+        <span class="tag-row">${tags.map((tag) => `<span>#${escapeHtml(tag)}</span>`).join("")}</span>
+      </button>
+      <footer class="card-footer"><span>${notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : escapeHtml(notice.provider || "공식 분양")} · 전용 ${formatAreaRange(notice)} <small class="area-status ${areaVerification(notice).tone}">${escapeHtml(areaVerification(notice).label)}</small></span>${(notice.sites?.length || areaOf(notice)) ? `<button class="locate" data-locate="${escapeAttribute(notice.id)}">${notice.sites?.length?"지도 보기":"권역 보기"}</button>` : notice.sites?.length ? "" : '<small>좌표 미확인</small>'}<button class="save-button ${saved ? "saved" : ""}" type="button" data-save-notice="${escapeAttribute(notice.id)}" aria-label="${saved ? "관심 단지에서 삭제" : "관심 단지로 저장"}" aria-pressed="${saved}">${saved ? "♥" : "♡"}</button></footer>
+    </article>`;
+}
+
+function handleNoticeGridClick(event) {
+  const locate = event.target.closest("[data-locate]");
+  if (locate) {
+    if (state.view !== "feed") { resetFilters(); state.phase = "all"; renderFilters(); renderFeed(); }
+    setView("feed");
+    atlas.locate(locate.dataset.locate);
+    return;
+  }
+  const save = event.target.closest("[data-save-notice]");
+  if (save) {
+    toggleSaved(save.dataset.saveNotice);
+    return;
+  }
+  const open = event.target.closest("[data-open-notice]");
+  if (open) {
+    const id=open.dataset.openNotice;
+    if (state.view==="feed" && atlas?.selectCard(id)) return;
+    openDetail(id);
+  }
+}
+
+function toggleSaved(id) {
+  if (state.saved.has(id)) {
+    state.saved.delete(id);
+    if(state.compared)state.compared=state.compared.filter(v=>v!==id);
+    persistJson(STORAGE.compared,state.compared);
+    showToast("관심 단지에서 뺐어요.");
+  } else {
+    state.saved.add(id);
+    showToast("관심 단지에 저장했어요.");
+  }
+  renderFeed();
+  renderSaved();
+}
+
+function openDetail(id) {
+  const notice = state.notices.find((item) => item.id === id);
+  if (!notice) return;
+  els.detailDialog.dataset.noticeId=notice.id;
+  const phase = getNoticePhase(notice);
+  const date = notice.applyEnd || notice.applyStart || notice.publishedAt;
+  const unitPrice=unitPriceSummary(notice);
+  els.detailSource.textContent = `${notice.sourceName || "공식기관"} · ${notice.region || "전국"}`;
+  els.detailDialogTitle.textContent = notice.title;
+  els.detailContent.innerHTML = `
+    <section class="detail-hero">
+      <div class="detail-badges"><span class="badge phase ${phase.tone}">${escapeHtml(phase.label)}</span><span class="badge">${escapeHtml(notice.type || "공고")}</span>${notice.stale ? '<span class="badge">이전 수집본</span>' : ""}${notice.supersededBy ? '<span class="badge">후속 정정공고 있음</span>' : ""}</div>
+      <h3 class="detail-title">${escapeHtml(notice.title)}</h3>
+      <p class="detail-address">${escapeHtml(notice.address || [notice.region, notice.district].filter(Boolean).join(" ") || "주소 원문 확인")}</p>
+      ${(notice.sites || []).map(site=>`<a class="address-map" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(site.representative ? site.name : site.address)}">${site.representative?"단지 대표 위치":"공급 위치"} · ${escapeHtml(site.address)} ↗</a>`).join("<br>")}
+      ${notice.address && !notice.sites?.length ? `<a class="address-map" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(notice.address)}">네이버 지도에서 주소 검색 ↗</a>` : ""}
+      <div class="detail-primary-date"><span><small>접수 기간</small><strong>${escapeHtml(formatDateRange(notice.applyStart, notice.applyEnd))}</strong></span><b>${escapeHtml(getDday(date))}</b></div>
+    </section>
+    <section class="detail-section"><h3>중요 일정</h3><div class="timeline">
+      ${renderTimelineRow("모집공고", notice.publishedAt)}
+      ${renderTimelineRow("특별공급", notice.specialStart, notice.specialEnd)}
+      ${renderTimelineRow("청약 접수", notice.applyStart, notice.applyEnd)}
+      ${renderTimelineRow("당첨자 발표", notice.winnerDate)}
+      ${renderTimelineRow("계약", notice.contractStart, notice.contractEnd)}
+    </div></section>
+    <section class="detail-section"><h3>공급 정보</h3><div class="detail-facts">
+      ${renderFact("면적 검증 상태", areaVerification(notice).label)}
+      ${renderFact("주택 유형", [notice.type, notice.subtype].filter(Boolean).join(" · ") || "원문 확인")}
+      ${renderFact("공급 세대", notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : "원문 확인")}
+      ${renderFact("전용면적", formatAreaRange(notice))}
+      ${notice.models?.length&&notice.models.every(m=>m.buildingSubtotalArea)?renderFact("전용+공용 소계 (오피스텔)",formatAreaRange({minAreaSquareMeter:Math.min(...notice.models.map(m=>m.buildingSubtotalArea)),maxAreaSquareMeter:Math.max(...notice.models.map(m=>m.buildingSubtotalArea))})):renderFact("공급면적", formatAreaRange({minAreaSquareMeter:notice.minSupplyAreaSquareMeter,maxAreaSquareMeter:notice.maxSupplyAreaSquareMeter}))}
+      ${renderFact(priceLabel(notice) + " 범위", formatPriceRange(notice))}
+      ${renderFact("전용 기준 평당가",formatUnitPrice(unitPrice.exclusive))}
+      ${renderFact("공급 기준 평당가",formatUnitPrice(unitPrice.supply))}
+      ${unitPrice.basis?renderFact("평당가 산출 기준",unitPrice.basis):""}
+      ${notice.minMonthlyLandRentWon ? renderFact("월 토지임대료 (건물가격 별도)", formatWonRange(notice.minMonthlyLandRentWon,notice.maxMonthlyLandRentWon)) : /토지임대부/.test(notice.title) ? renderFact("월 토지임대료","기관 원문 확인") : ""}
+      ${notice.minDocumentPriceTenThousand && notice.minAveragePriceTenThousand ? renderFact("공고문 기재 공급가격",formatPriceRange({...notice,minAveragePriceTenThousand:null})) : ""}
+      ${renderFact("입주 예정", formatMoveIn(notice.moveIn))}
+      ${!notice.moveIn && notice.moveInMonths?.length ? renderFact("공고 기재 입주월 (복수 또는 과거)", notice.moveInMonths.map(formatMoveIn).join(" · ")) : ""}
+      ${renderFact("시행·공급", notice.provider || "원문 확인")}
+      ${renderFact("문의", notice.contact || "기관 원문 확인")}
+    </div></section>
+    ${notice.models?.length ? `<section class="detail-section"><h3>${notice.priceBasis === "lh-average" ? "주택형별 평균분양가격" : "주택형별 공급금액"}</h3><div class="detail-facts">${notice.models.map(model => renderFact(model.housingType || "주택형 원문 확인", [
+      model.areaVariants?.length ? "신청형 기준 전용 "+model.exclusiveArea+"㎡" : model.exclusiveArea ? "전용 "+model.exclusiveArea+"㎡" : "전용 원문 확인",
+      model.applicationHousingType ? "청약 신청형 "+model.applicationHousingType+" (변경 전)" : "",
+      model.commonArea ? "주거공용 "+model.commonArea+"㎡"+(model.areaEvidence?.method==="original-api"?" (공급−전용)":"") : "",
+      model.buildingCommonArea ? "공용 "+model.buildingCommonArea+"㎡" : "",
+      model.areaVariants?.length ? "공급 "+Math.min(...model.areaVariants.map(v=>v.supplyArea))+"~"+Math.max(...model.areaVariants.map(v=>v.supplyArea))+"㎡ (세부 타입별)" : model.buildingSubtotalArea ? "전용+공용 소계 "+model.buildingSubtotalArea+"㎡" : model.supplyArea ? "공급 "+model.supplyArea+"㎡" : "공급 원문 확인",
+      model.contractArea ? "계약 "+model.contractArea+"㎡" : "",
+      formatPrice(notice.priceBasis === "lh-average" ? model.averagePriceTenThousand : model.priceTenThousand)
+    ].filter(Boolean).join(" · "))).join("")}</div></section>` : ""}
+    ${(notice.models||[]).filter(m=>m.areaVariants?.length).map(m=>`<section class="detail-section"><h3>${escapeHtml(m.housingType)} 세부 타입별 면적</h3><div class="detail-facts">${m.areaVariants.map(v=>renderFact(v.subtype,"전용 "+v.exclusiveArea+"㎡ · 주거공용 "+v.commonArea+"㎡ · 공급 "+v.supplyArea+"㎡")).join("")}</div><p class="detail-caution">세부 타입에 따라 면적이 다릅니다. <a href="${escapeAttribute(safeOfficialUrl(m.areaVariants[0].areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">현재 공식 공고문 · ${escapeHtml(evidencePosition(m.areaVariants[0].areaEvidence))}</a></p></section>`).join("")}
+    ${(notice.models||[]).filter(m=>m.registerAreaEvidence).map(m=>`<p class="detail-caution"><a href="https://www.data.go.kr/data/15134735/openapi.do" target="_blank" rel="noopener">${escapeHtml(m.housingType)} 건축물대장 전유·주거공용 근거</a> · 동일 면적 검증 ${m.registerAreaEvidence.unitCount}세대</p>`).join("")}
+    ${(notice.models||[]).filter(m=>m.areaEvidence).map(m=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">${escapeHtml(m.housingType)} 면적 근거 · ${escapeHtml(evidencePosition(m.areaEvidence))}</a>${["original-api","original-pdf"].includes(m.areaEvidence.method)?` · <a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.originalAttachmentUrl||m.areaEvidence.originalUrl))}" target="_blank" rel="noopener">최초 공고 참조${m.areaEvidence.originalPosition?" · "+escapeHtml(evidencePosition(m.areaEvidence.originalPosition)):""}</a>`:""}</p>`).join("")}
+    ${(notice.models||[]).filter(m=>m.areaEvidence?.planChange).map(m=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">사업계획 변경표 · ${escapeHtml(evidencePosition(m.areaEvidence.planChange))}</a> · ${escapeHtml(m.applicationHousingType)} → ${escapeHtml(m.housingType)}</p>`).join("")}
+    ${areaVerification(notice).tone==="unknown"?`<p class="detail-caution">${escapeHtml(areaReasonLabels[notice.areaVerification?.reason||notice.areaVerification?.status]||"검증 가능한 면적 원문을 확인해 주세요.")} · <a href="${escapeAttribute(safeOfficialUrl(notice.areaVerification?.attachmentUrl||notice.officialUrl))}" target="_blank" rel="noopener">공식 원문 확인</a></p>`:""}
+    ${[["공고문 가격 근거",notice.documentPriceEvidence],["토지임대료 근거",notice.landRentEvidence],["입주월 근거",notice.moveInEvidence],["공급면적 근거",notice.documentSupplyEvidence]].filter(([,e])=>e).map(([label,e])=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(e.attachmentUrl))}" target="_blank" rel="noopener">${escapeHtml(label)} · ${escapeHtml(evidencePosition(e.min || e))}${e.max && evidencePosition(e.max)!==evidencePosition(e.min)?" ~ "+escapeHtml(evidencePosition(e.max)):""}</a></p>`).join("")}
+    ${notice.officialAttachment && notice.officialAttachment.status!=="verified" ? `<p class="detail-caution">첨부 원문 자동 수집 미확인 · <a href="${escapeAttribute(safeOfficialUrl(notice.officialAttachment.viewerUrl))}" target="_blank" rel="noopener">기관 PDF 미리보기</a> · <a href="${escapeAttribute(safeOfficialUrl(notice.officialUrl))}" target="_blank" rel="noopener">직접 다운로드</a></p>` : ""}
+    ${notice.priceUnitIssue ? `<p class="detail-caution">이전 공고 가격 단위 오류 확인 · <a href="${escapeAttribute(safeOfficialUrl(notice.priceUnitIssue.referenceUrl))}" target="_blank" rel="noopener">정정공고 확인</a></p>` : ""}
+    ${notice.relatedOfficialNotices?.length ? `<p class="detail-caution">동일 주택관리번호 ${escapeHtml(notice.houseIdentity.number)} · ${notice.relatedOfficialNotices.map(o=>`<a href="${escapeAttribute(safeOfficialUrl(o.officialUrl))}" target="_blank" rel="noopener">${escapeHtml(o.sourceName)} 원문</a>`).join(" · ")}</p>` : ""}
+    ${notice.linkedOfficialEvidence ? `<p class="detail-caution">청약홈 동일 공고에서 보완: ${escapeHtml(notice.linkedOfficialEvidence.fields.map(f=>({supply:"공급면적",exclusive:"전용면적",moveIn:"입주 예정"})[f]).join(" · "))}</p>` : ""}
+    <p class="detail-caution">청약홈은 주택형별 최고 공급금액, LH는 주택형별 평균분양가격으로 기준이 다르며 실제 계약금액과 다를 수 있습니다. 공고문 기재가격은 별도 범위로 표시하며 평균가격·최고액 필터에 혼입하지 않습니다. 공급면적, 전매 조건과 일정 변경은 기관 원문이 최종 기준입니다.${notice.demo ? " 이 공고는 화면 검증용 예시입니다." : ""}</p>
+    ${tradeSection(notice)}
+    ${radiusSection(notice)}
+    ${nearbySection(notice)}
+    <div class="detail-actions"><button type="button" data-calendar-download="${escapeAttribute(notice.id)}">캘린더에 저장</button><a href="${escapeAttribute(safeOfficialUrl(notice.officialUrl))}" target="_blank" rel="noopener">기관 원문 확인</a></div>`;
+  els.detailContent.querySelector("[data-calendar-download]")?.addEventListener("click", () => downloadCalendar(notice));
+  const trade=els.detailContent.querySelector("#tradeGroup");
+  if(trade){const render=()=>renderTrade(notice,trade.value);trade.addEventListener("change",render);render();}
+  for(const id of ["radiusGroup","tradeRadius"])els.detailContent.querySelector("#"+id)?.addEventListener("change",()=>renderRadius(notice));
+  renderRadius(notice);
+  const nearby=els.detailContent.querySelector("#nearbyGroup");
+  if(nearby){
+   const render=()=>renderNearby(notice,nearby.value);
+   nearby.addEventListener("change",render);render();
+   els.detailContent.querySelector("#nearbyResults").addEventListener("click",event=>{
+    const open=event.target.closest("[data-nearby-open]");if(open){openDetail(open.dataset.nearbyOpen);els.detailDialog.scrollTop=0;return;}
+    const add=event.target.closest("[data-nearby-add]");if(!add||state.sharedCompare)return;
+    const selected=new Set(state.compared||[]);
+    selected.add(notice.id);selected.add(add.dataset.nearbyAdd);
+    if(selected.size>COMPARE_LIMIT){showToast("비교함은 최대 4개입니다. 기존 선택을 해제해주세요.");return;}
+    state.saved.add(notice.id);state.saved.add(add.dataset.nearbyAdd);state.compared=[...selected];state.compareArea=nearby.value;
+    renderFeed();renderSaved();showToast("두 단지를 관심 단지 비교함에 담았어요.");render();
+   });
+  }
+  showDialog(els.detailDialog);
+}
+function tradeSection(n){
+ const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔"||/오피스텔|토지임대부/.test(n.title||""))return "";
+ return `<section class="detail-section nearby-section"><h3>주변 아파트 매매 실거래가 비교</h3><label>전용면적급 <select id="tradeGroup">${groups.map(g=>`<option value="${g}">${g}㎡급</option>`).join("")}</select></label><p class="detail-caution">동일 법정동 · 소수점 이하를 버린 전용면적급 · 최근 3개 완료 계약월. 건축연도가 계약연도보다 이전인 아파트만 사용하며 사용승인일은 별도 미검증입니다. 취소·취소여부 미확인 제외. 가격은 시세나 감정가가 아닙니다.</p><div id="tradeResults" aria-live="polite"></div></section>`;
+}
+function renderTrade(n,group){
+ const host=els.detailContent.querySelector("#tradeResults"),r=tradeComparison(n,group);
+ if(!r){host.innerHTML='<p class="detail-caution">공식 실거래가 수집 범위 또는 동일 면적급의 거래가 아직 확인되지 않았습니다.</p>';return;}
+ const sign=v=>v===0?"0":(v>0?"+":"−")+formatPrice(Math.abs(v));
+ host.innerHTML=`<p class="detail-caution">${escapeHtml(r.snapshot.locality)} · ${escapeHtml(r.snapshot.months.slice().sort().join(" / "))} · 조회 ${escapeHtml(r.snapshot.generatedAt)} · 유효 ${r.trade.count}건 · <a href="${escapeAttribute(r.snapshot.sourceUrl)}" target="_blank" rel="noopener">국토교통부 원문</a></p>
+ <div class="detail-facts">${renderFact("실거래 중위가",r.median?formatPrice(r.median):"3건 미만 · 산출 보류")}${renderFact("실거래 범위",formatPrice(r.trade.minPrice)+" ~ "+formatPrice(r.trade.maxPrice))}</div>
+ ${r.models.map(m=>`<p class="detail-caution">${escapeHtml(m.housingType+" · "+m.area+"㎡ · "+m.basis+" "+formatPrice(m.price))} · 분양가 − 실거래 중위가: ${escapeHtml(m.difference===null?"산출 보류":sign(m.difference)+" ("+(m.percent>0?"+":"")+m.percent.toFixed(1)+"%)")}</p>`).join("")}
+ <p class="detail-caution">동일 시군구 전체 조회 중 취소 제외 ${r.snapshot.cancelledDistrict??"미확인"}건, 취소여부 미확인 제외 ${r.snapshot.unknownCancellationDistrict??"미확인"}건. 최근 최대 10건만 아래에 표시합니다. 동일 확정 필지·동일 단지명은 제외하되 주소가 불완전하면 동일 단지를 완전히 배제할 수 없습니다.</p>
+ ${r.trade.recent.map(t=>`<article class="nearby-card"><strong>${escapeHtml(t.apartment)}</strong><span>${escapeHtml(t.area+"㎡ · "+formatPrice(t.price)+" · "+t.floor+"층")}</span><small>${escapeHtml("계약 "+t.contractDate+" · 건축 "+t.buildYear+"년 · "+t.tradeType+" · 취소 신고 없음(조회 시점)")}</small>${t.parcel&&/^\d+(?:-\d+)?$/.test(t.parcel)?`<a target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(r.snapshot.locality+" "+t.parcel)}">공식 거래 신고 주소 지도 검색</a>`:""}</article>`).join("")}`;
+}
+function radiusSection(n){
+ const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔"||/오피스텔|토지임대부/.test(n.title||""))return "";
+ return `<section class="detail-section nearby-section"><h3>거리별 실거래가 · 최근 1년</h3><div class="radius-controls"><label>전용면적급 <select id="radiusGroup">${groups.map(g=>`<option value="${g}">${g}㎡급</option>`).join("")}</select></label><label>직선 반경 <select id="tradeRadius"><option value="1">1km</option><option value="3" selected>3km</option><option value="5">5km</option></select></label></div><p class="detail-caution">공식 신고 주소의 일치 좌표만 사용한 확인 표본입니다. 좌표 미확인, 미수집 지역·월의 거래는 제외되며 반경 전체 시장을 대표하지 않습니다.</p><div id="radiusResults" aria-live="polite"></div></section>`;
+}
+function renderRadius(n){
+ const host=els.detailContent.querySelector("#radiusResults"),group=els.detailContent.querySelector("#radiusGroup"),radius=els.detailContent.querySelector("#tradeRadius");
+ if(!host||!group||!radius)return;
+ const r=radiusComparison(n,group.value,radius.value);
+ if(!r){host.innerHTML='<p class="detail-caution">정확한 공급 주소·실거래 위치 또는 공식 수집 자료가 아직 확인되지 않았습니다. 동일 법정동 비교는 위에서 확인할 수 있습니다.</p>';return;}
+ const c=r.snapshot.coverage,t=r.trade,max=Math.max(1,...t.trend.map(x=>x.medianPrice||0));
+ const sign=v=>(v>0?"+":v<0?"−":"")+formatPrice(Math.abs(v));
+ host.innerHTML=`<p class="detail-caution">조회 ${escapeHtml(r.snapshot.generatedAt)} · 확인 표본 ${t.count}건 · 전국 수집 완료 지역·월 ${Number(c.freshMonths)||0}/${Number(c.totalMonths)||0} · 위치 확인 거래 ${Number(c.locatedTrades)||0}/${Number(c.validTrades)||0}</p>
+ <div class="detail-facts">${renderFact("최근 1년 표본 중위가",t.medianPrice===null?"3건 미만 · 산출 보류":formatPrice(t.medianPrice))}</div>
+ ${r.models.map(m=>`<p class="detail-caution">${escapeHtml(m.housingType+" · "+m.basis+" "+formatPrice(m.price))} · 분양가 − 1년 실거래 중위가: ${escapeHtml(m.difference===null?"산출 보류":sign(m.difference)+" ("+(m.percent>0?"+":"")+m.percent.toFixed(1)+"%)")}</p>`).join("")}
+ <h4>월별 실거래 중위가</h4><p class="detail-caution">월별 확인 표본 3건 이상만 가격 표시. 빈 칸은 미수집 또는 표본 부족이며 0원이 아닙니다.</p>
+ <div class="trade-chart" role="group" aria-label="월별 실거래 중위가">${t.trend.map(x=>`<div class="trade-chart-row"><span>${escapeHtml(x.month.slice(0,4)+"."+x.month.slice(4))}</span><div class="trade-chart-track">${x.medianPrice===null?"":`<div class="trade-chart-bar" style="width:${100*x.medianPrice/max}%"></div>`}</div><span>${x.medianPrice===null?"—":formatPrice(x.medianPrice)} <small>(${x.count}건)</small></span></div>`).join("")}</div>
+ ${t.recent.map(x=>`<article class="nearby-card"><strong>${escapeHtml(x.apartment)}</strong><span>${escapeHtml(x.distanceKm.toFixed(2)+"km · "+x.area+"㎡ · "+formatPrice(x.price)+" · "+x.floor+"층")}</span><small>${escapeHtml("계약 "+x.contractDate+" · 건축 "+x.buildYear+"년 · "+x.tradeType+" · 조회 시 취소 신고 없음")}</small><a target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(x.address)}">신고 주소 지도 검색</a></article>`).join("")}`;
+}
+function nearbySection(n){
+ const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔")return "";
+ return `<section class="detail-section nearby-section"><h3>주변 동일 전용면적급 분양단지</h3><label>전용면적급 <select id="nearbyGroup">${groups.map(g=>`<option value="${g}">${g}㎡급</option>`).join("")}</select></label><p class="detail-caution">확인된 단일 공급 위치 기준 직선 10km 이내. 좌표 미확인·대표 위치는 동일 시군구만 표시하고 거리를 계산하지 않습니다. 같은 공식 가격 기준의 공고만 비교하며 마감 공고도 포함합니다.</p><div id="nearbyResults" aria-live="polite"></div></section>`;
+}
+function renderNearby(n,group){
+ const host=els.detailContent.querySelector("#nearbyResults"),rows=nearbyComparable(n,state.notices,group);
+ host.innerHTML=rows.length?rows.map(r=>`<article class="nearby-card"><button class="nearby-title" type="button" data-nearby-open="${escapeAttribute(r.notice.id)}">${escapeHtml(r.notice.title)}</button><small>${escapeHtml(r.km===null?"동일 시군구 · 거리 미확인":r.km.toFixed(1)+"km · 직선거리")} · ${escapeHtml(getNoticePhase(r.notice).label)}</small><span>${escapeHtml(r.models.map(m=>m.housingType+" · "+m.area+"㎡ · "+formatPrice(m.price)).join(" / "))}</span><span>기준 단지 동일 가격 기준 최저액 대비 ${escapeHtml(r.price===r.baseline?"동일":(r.price>r.baseline?"+":"−")+formatPrice(Math.abs(r.price-r.baseline)))}</span>${state.sharedCompare?"":`<button type="button" data-nearby-add="${escapeAttribute(r.notice.id)}">${state.compared?.includes(n.id)&&state.compared?.includes(r.notice.id)?"비교함에 담김":"두 단지 비교함에 담기"}</button>`}</article>`).join(""):'<p class="detail-caution">확인된 동일 면적급·가격 기준의 주변 공고가 없습니다.</p>';
+}
+
+function renderTimelineRow(label, start, end = "") {
+  if (!start && !end) return "";
+  const value = start && end && start !== end ? formatDateRange(start, end) : formatKoreanDate(start || end, { weekday: true });
+  return `<div class="timeline-row"><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong></div>`;
+}
+
+function renderFact(label, value) {
+  return `<div class="detail-fact"><small>${escapeHtml(label)}</small><strong>${escapeHtml(value)}</strong></div>`;
+}
+
+function downloadCalendar(notice) {
+  const content = createNoticeIcs(notice);
+  if (!content) { showToast("저장할 일정이 아직 없어요."); return; }
+  const native = postNative({ type: "downloadText", name: `${safeFilename(notice.title)}.ics`, mime: "text/calendar", text: content });
+  if (native) { showToast("캘린더 파일 저장 화면을 열었어요."); return; }
+  const blob = new Blob([content], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `${safeFilename(notice.title)}.ics`;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast("캘린더 파일을 저장했어요.");
+}
+
+function renderWatchChoices() {
+  els.watchRegions.innerHTML = REGIONS.map((region) => `<label><input type="checkbox" name="region" value="${region}"><span>${region}</span></label>`).join("");
+  els.watchTypes.innerHTML = NOTICE_TYPES.map((type) => `<label><input type="checkbox" name="type" value="${type}"><span>${type}</span></label>`).join("");
+}
+
+function openWatchDialog() {
+  els.watchForm.querySelectorAll('input[name="region"]').forEach((input) => { input.checked = state.watch.regions.includes(input.value); });
+  els.watchForm.querySelectorAll('input[name="type"]').forEach((input) => { input.checked = state.watch.types.includes(input.value); });
+  els.watchForm.elements.newNotice.checked = state.watch.newNotice;
+  els.watchForm.elements.deadline3.checked = state.watch.deadline3;
+  els.watchForm.elements.deadline1.checked = state.watch.deadline1;
+  els.permissionNote.textContent = isAndroidApp()
+    ? "Android 앱이 약 6시간마다 공식 공고를 확인합니다. 시스템 절전 상태에 따라 알림 시각은 조금 늦어질 수 있어요."
     : "웹은 방문할 때 새 공고를 표시하고, 캘린더 저장으로 마감을 챙길 수 있어요. 웹이 닫혀 있을 때 푸시 알림을 보내지는 않습니다.";
   showDialog(els.watchDialog);
 }

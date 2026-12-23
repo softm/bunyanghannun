@@ -3,6 +3,8 @@ from pathlib import Path
 from unittest.mock import patch
 spec=importlib.util.spec_from_file_location("history",Path(__file__).resolve().parents[1]/"scripts/trade-history.py")
 h=importlib.util.module_from_spec(spec);spec.loader.exec_module(h)
+geo_spec=importlib.util.spec_from_file_location("geo",Path(__file__).resolve().parents[1]/"scripts/trade-geocode.py")
+geo=importlib.util.module_from_spec(geo_spec);geo_spec.loader.exec_module(geo)
 today=dt.date(2026,12,23);prefix="서울특별시 서초구";a=prefix+" 반포동 10";b=prefix+" 반포동 11"
 n={"id":"a","title":"신규","address":a,"models":[{"exclusiveArea":84.9}]}
 def row(price=50000):return {"apartment":"기존","dong":"반포동","parcel":"11","area":84.9,"price":price,"floor":3,"contractDate":"2026-11-15","buildYear":2020,"tradeType":"중개거래"}
@@ -24,6 +26,12 @@ class Test(unittest.TestCase):
     with patch.object(h,"plan",return_value=[(prefix,"202611")]),patch.object(h.api,"fetch_month",side_effect=ValueError("network-or-format")),patch.object(h.time,"sleep"):
       h.collect({"notices":[n]},cache,today,"key","",1)
     self.assertEqual(cache["districts"][prefix]["months"]["202611"]["checked"],"2026-12-23")
+ def test_exact_geocoding(self):
+    raw={"jibunAddress":b+" 기존아파트","x":"127","y":"37.5"}
+    self.assertEqual(geo.result(b,[raw])["status"],"matched")
+    self.assertEqual(geo.result(b,[{**raw,"jibunAddress":b+"0"}])["status"],"not-found")
+    self.assertEqual(geo.result(b,[{**raw,"jibunAddress":b+" 외 2필지"}])["status"],"not-found")
+    self.assertEqual(geo.result(b,[raw,{**raw,"x":"127.01"}])["status"],"ambiguous")
  def test_rotation(self):
     p={prefix:[1],"경기도 광명시":[1]}
     cache={"attempts":{prefix+"|202611":1}}
