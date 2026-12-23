@@ -45,6 +45,16 @@ jobs:
         run: npm run collect
       - name: Verify and build the PWA
         run: npm run verify
+      - name: PC and mobile Chromium regression (mocked official data and map)
+        if: github.event_name == 'pull_request'
+        run: |
+          python -m pip install playwright
+          export CHROMIUM_BIN="$(command -v google-chrome || command -v chromium || true)"
+          if [ -z "$CHROMIUM_BIN" ]; then
+            unset CHROMIUM_BIN
+            python -m playwright install --with-deps chromium
+          fi
+          python tests/browser_smoke.py
       - name: Save the official notice snapshot
         if: always() && github.event_name != 'pull_request'
         uses: actions/cache/save@v6

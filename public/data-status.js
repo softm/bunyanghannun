@@ -1,3 +1,4 @@
+import { isRentalNotice } from "./js/quality.js";
 const $ = (selector) => document.querySelector(selector);
 const formatCount = (value) => Number(value || 0).toLocaleString("ko-KR");
 const statusLabels = { ready: "정상", partial: "일부 정상", awaiting_credentials: "인증 준비 중", error: "오류", demo: "데모" };
@@ -57,7 +58,7 @@ async function loadStatus() {
     const response = await fetch(`data/notices.json?t=${Date.now()}`, { cache: "no-store", headers: { "Cache-Control": "no-cache" } });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const envelope = await response.json();
-    const items = Array.isArray(envelope.notices) ? envelope.notices : [];
+    const items = Array.isArray(envelope.notices) ? envelope.notices.filter(notice=>!isRentalNotice(notice)) : [];
     const sources = Array.isArray(envelope.sources) ? envelope.sources : [];
     const counts = items.reduce((result, item) => {
       result[item.source] = (result[item.source] || 0) + 1;

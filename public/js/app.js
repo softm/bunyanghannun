@@ -1,4 +1,4 @@
-import { resolveBlocks } from "./block-sites.js";
+import { isRentalNotice, normaliseMoveIn, sanitiseNotice, positiveNumber } from "./quality.js";
 import { areaOf, createAtlas } from "./atlas.js";
 let atlas;
 import {
@@ -36,9 +36,10 @@ const state = {
   view: "feed",
   region: urlParams.get("region") || "전체",
   type: urlParams.get("type") || "전체",
-  phase: allowedPhases.has(urlParams.get("phase")) ? urlParams.get("phase") : "all",
+  phase: allowedPhases.has(urlParams.get("phase")) ? urlParams.get("phase") : "active",
   query: urlParams.get("q") || "",
-  sort: ["deadline", "recent", "title"].includes(urlParams.get("sort")) ? urlParams.get("sort") : "deadline",
+  sort: ["deadline", "recent", "title", "priceAsc", "priceDesc", "areaAsc", "areaDesc", "moveInAsc", "moveInDesc"].includes(urlParams.get("sort")) ? urlParams.get("sort") : "deadline",
+  conditions: Object.fromEntries(["maxPrice","minArea","maxArea","moveInBy"].map(key => [key, key === "moveInBy" ? normaliseMoveIn(urlParams.get(key)) : positiveNumber(urlParams.get(key)) || ""])),
   saved: new Set(readJson(STORAGE.saved, [])),
   seen: new Set(readJson(STORAGE.seen, [])),
   watch: sanitizeWatchProfile(readJson(STORAGE.watch, DEFAULT_WATCH_PROFILE)),
@@ -60,6 +61,7 @@ async function init() {
   bindElements();
   els.searchInput.value = state.query;
   els.sortSelect.value = state.sort;
+  renderConditionInputs();
   renderWatchChoices();
   restoreChecklist();
   bindEvents();
@@ -110,6 +112,7 @@ function bindEvents() {
   document.querySelectorAll("[data-view-target]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.viewTarget, { scroll: true })));
   document.querySelectorAll("[data-quick-phase]").forEach((button) => button.addEventListener("click", () => {
     state.phase = button.dataset.quickPhase;
+    clearConditions();
     state.region = "전체";
     state.type = "전체";
     state.visibleCount = 24;
@@ -129,6 +132,10 @@ function bindEvents() {
     state.query = els.searchInput.value.trim();
     state.visibleCount = 24;
     renderFeed();
+  });
+  document.getElementById("applyConditions").addEventListener("click", applyConditions);
+  document.getElementById("conditionFilters").addEventListener("keydown", event => {
+    if (event.key === "Enter" && event.target.tagName === "INPUT") { event.preventDefault(); applyConditions(); }
   });
   els.sortSelect.addEventListener("change", () => { state.sort = els.sortSelect.value; state.visibleCount = 24; renderFeed(); });
   els.loadMoreButton.addEventListener("click", () => { state.visibleCount += 24; renderFeed(); });
@@ -160,8 +167,7 @@ async function loadData() {
   const envelope = await response.json();
   if (!Array.isArray(envelope.notices)) throw new Error("Invalid notice data envelope");
   state.envelope = envelope;
-  state.notices = envelope.notices.filter((notice) => notice?.id && notice?.title && NOTICE_TYPES.includes(notice.type));
-  resolveBlocks(state.notices);
+  state.notices = envelope.notices.filter((notice) => notice?.id && notice?.title && NOTICE_TYPES.includes(notice.type) && !isRentalNotice(notice)).map(sanitiseNotice);
   state.calendarEvents = buildCalendarEvents(state.notices);
   const nearest = state.calendarEvents.find((event) => event.date >= todayKey()) || state.calendarEvents.at(-1);
   if (nearest) {
@@ -271,10 +277,10 @@ function renderFeed() {
     region: state.region,
     type: state.type,
     phase: state.phase,
-    query: state.query
+    query: state.query, ...state.conditions
   }), state.sort);
   atlas ??= createAtlas(openDetail, renderFeed, state.saved, showToast);
-  const filtered = atlas.update(matches, JSON.stringify([state.query,state.type,state.phase,state.region]));
+  const filtered = atlas.update(matches, JSON.stringify([state.query,state.type,state.phase,state.region,state.conditions]));
   const visible = filtered.slice(0, state.visibleCount);
   els.noticeGrid.innerHTML = visible.map(renderNoticeCard).join("");
   els.noticeEmpty.hidden = filtered.length > 0;
@@ -308,18 +314,18 @@ function renderNoticeCard(notice) {
         <p class="card-location">${escapeHtml([notice.region, notice.district, notice.type].filter(Boolean).join(" · "))}</p>
         <span class="card-schedule">
           <span class="schedule-cell"><small>접수 기간</small><strong>${escapeHtml(formatDateRange(notice.applyStart, notice.applyEnd))}</strong></span>
-          <span class="schedule-cell"><small>분양가</small><strong>${escapeHtml(formatPriceRange(notice))}</strong></span>
+          <span class="schedule-cell"><small>분양가 (주택형별 최고액)</small><strong>${escapeHtml(formatPriceRange(notice))}</strong></span>
         </span>
         <span class="tag-row">${tags.map((tag) => `<span>#${escapeHtml(tag)}</span>`).join("")}</span>
       </button>
-      <footer class="card-footer"><span>${notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : notice.provider || "공식 분양"} · ${formatAreaRange(notice)}</span>${(notice.sites?.length || areaOf(notice)) ? `<button class="locate" data-locate="${escapeAttribute(notice.id)}">${notice.sites?.length?"지도 보기":"권역 보기"}</button>` : notice.sites?.length ? "" : '<small>좌표 미확인</small>'}<button class="save-button ${saved ? "saved" : ""}" type="button" data-save-notice="${escapeAttribute(notice.id)}" aria-label="${saved ? "관심 단지에서 삭제" : "관심 단지로 저장"}" aria-pressed="${saved}">${saved ? "♥" : "♡"}</button></footer>
+      <footer class="card-footer"><span>${notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : escapeHtml(notice.provider || "공식 분양")} · 전용 ${formatAreaRange(notice)}</span>${(notice.sites?.length || areaOf(notice)) ? `<button class="locate" data-locate="${escapeAttribute(notice.id)}">${notice.sites?.length?"지도 보기":"권역 보기"}</button>` : notice.sites?.length ? "" : '<small>좌표 미확인</small>'}<button class="save-button ${saved ? "saved" : ""}" type="button" data-save-notice="${escapeAttribute(notice.id)}" aria-label="${saved ? "관심 단지에서 삭제" : "관심 단지로 저장"}" aria-pressed="${saved}">${saved ? "♥" : "♡"}</button></footer>
     </article>`;
 }
 
 function handleNoticeGridClick(event) {
   const locate = event.target.closest("[data-locate]");
   if (locate) {
-    if (state.view !== "feed") resetFilters();
+    if (state.view !== "feed") { resetFilters(); state.phase = "all"; renderFilters(); renderFeed(); }
     setView("feed");
     atlas.locate(locate.dataset.locate);
     return;
@@ -376,12 +382,18 @@ function openDetail(id) {
       ${renderFact("주택 유형", [notice.type, notice.subtype].filter(Boolean).join(" · ") || "원문 확인")}
       ${renderFact("공급 세대", notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : "원문 확인")}
       ${renderFact("전용면적", formatAreaRange(notice))}
-      ${renderFact("분양가 범위", formatPriceRange(notice))}
-      ${renderFact("입주 예정", notice.moveIn || "원문 확인")}
+      ${renderFact("공급면적", formatAreaRange({minAreaSquareMeter:notice.minSupplyAreaSquareMeter,maxAreaSquareMeter:notice.maxSupplyAreaSquareMeter}))}
+      ${renderFact("주택형별 최고 공급금액 범위", formatPriceRange(notice))}
+      ${renderFact("입주 예정", formatMoveIn(notice.moveIn))}
       ${renderFact("시행·공급", notice.provider || "원문 확인")}
       ${renderFact("문의", notice.contact || "기관 원문 확인")}
     </div></section>
-    <p class="detail-caution">분양가, 공급면적, 전매 조건과 일정 변경은 기관 원문이 최종 기준입니다.${notice.demo ? " 이 공고는 화면 검증용 예시입니다." : ""}</p>
+    ${notice.models?.length ? `<section class="detail-section"><h3>주택형별 공급금액</h3><div class="detail-facts">${notice.models.map(model => renderFact(model.housingType || "주택형 원문 확인", [
+      model.exclusiveArea ? "전용 "+model.exclusiveArea+"㎡" : "전용 원문 확인",
+      model.supplyArea ? "공급 "+model.supplyArea+"㎡" : "공급 원문 확인",
+      formatPrice(model.priceTenThousand)
+    ].join(" · "))).join("")}</div></section>` : ""}
+    <p class="detail-caution">표시 분양가는 주택형별 최고 공급금액 기준이며 실제 계약금액과 다를 수 있습니다. 공급면적, 전매 조건과 일정 변경은 기관 원문이 최종 기준입니다.${notice.demo ? " 이 공고는 화면 검증용 예시입니다." : ""}</p>
     <div class="detail-actions"><button type="button" data-calendar-download="${escapeAttribute(notice.id)}">캘린더에 저장</button><a href="${escapeAttribute(safeOfficialUrl(notice.officialUrl))}" target="_blank" rel="noopener">기관 원문 확인</a></div>`;
   els.detailContent.querySelector("[data-calendar-download]")?.addEventListener("click", () => downloadCalendar(notice));
   showDialog(els.detailDialog);
@@ -594,17 +606,47 @@ function syncBrowseUrl() {
   const setOrDelete = (key, value, defaultValue) => value && value !== defaultValue ? url.searchParams.set(key, value) : url.searchParams.delete(key);
   setOrDelete("region", state.region, "전체");
   setOrDelete("type", state.type, "전체");
-  setOrDelete("phase", state.phase, "all");
+  setOrDelete("phase", state.phase, "active");
+  for (const [key,value] of Object.entries(state.conditions)) setOrDelete(key,value,"");
   setOrDelete("sort", state.sort, "deadline");
   setOrDelete("q", state.query, "");
   history.replaceState(history.state, "", url);
 }
 
+function formatMoveIn(value) {
+  const month = normaliseMoveIn(value);
+  return month ? month.slice(0,4) + "년 " + Number(month.slice(5)) + "월" : "원문 확인";
+}
+function renderConditionInputs() {
+  for (const [key,value] of Object.entries(state.conditions)) document.getElementById(key).value = value;
+  if (Object.values(state.conditions).some(Boolean)) document.getElementById("conditionFilters").open = true;
+}
+function clearConditions() {
+  for (const key of Object.keys(state.conditions)) state.conditions[key] = "";
+  renderConditionInputs();
+}
+function applyConditions() {
+  const next = {};
+  for (const key of Object.keys(state.conditions)) {
+    const input = document.getElementById(key);
+    if (!input.checkValidity()) { input.reportValidity(); return; }
+    next[key] = key === "moveInBy" ? normaliseMoveIn(input.value) : positiveNumber(input.value) || "";
+  }
+  if (next.minArea && next.maxArea && next.minArea > next.maxArea) {
+    showToast("최소 전용면적은 최대 전용면적 이하여야 합니다."); return;
+  }
+  state.conditions = next;
+  state.visibleCount = 24;
+  renderFeed();
+}
 function resetFilters() {
   atlas?.reset();
   state.region = "전체";
   state.type = "전체";
-  state.phase = "all";
+  state.phase = "active";
+  clearConditions();
+  state.sort = "deadline";
+  els.sortSelect.value = state.sort;
   state.query = "";
   els.searchInput.value = "";
   state.visibleCount = 24;

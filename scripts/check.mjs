@@ -1,3 +1,4 @@
+import { isRentalNotice, normaliseMoveIn, validSite } from "../public/js/quality.js";
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,6 +49,9 @@ for (const file of files.filter((path) => path.endsWith(".json") || path.endsWit
 const envelope = JSON.parse(await readFile(resolve(publicRoot, "data/notices.json"), "utf8"));
 if (envelope.schemaVersion !== 1 || !Array.isArray(envelope.notices) || !Array.isArray(envelope.sources)) errors.push("Invalid public/data/notices.json envelope");
 for (const notice of envelope.notices) {
+  if (isRentalNotice(notice)) errors.push(`Rental notice leaked: ${notice.id}`);
+  if (notice.areaBasis === "exclusive-v2" && notice.moveIn && normaliseMoveIn(notice.moveIn) !== notice.moveIn) errors.push(`Invalid move-in month: ${notice.id}`);
+  if ((notice.sites || []).some(site=>!validSite(site))) errors.push(`Invalid supply location: ${notice.id}`);
   if (!notice.id || !notice.title || !notice.source || !notice.sourceName) errors.push(`Invalid notice identity: ${notice.id || "unknown"}`);
   if (notice.officialUrl && !/^https:\/\//.test(notice.officialUrl)) errors.push(`Non-HTTPS official URL: ${notice.id}`);
 }

@@ -1,3 +1,5 @@
+import { getNoticePhase } from "./domain.js";
+import { positiveNumber, validSite } from "./quality.js";
 import { centers } from "./centers.js";
 
 export function areaOf(notice) {
@@ -34,14 +36,32 @@ export function matchesSite(query,address) {
   const parcel=query.match(/([^\s]+(?:동\d*가?|읍|면|리|가|길|로))\s*(산?\s*\d+(?:-\d+)?)$/);
   if(parcel) {
     const target=normalize(parcel[0]);
+    const aliases = v => v.replace(/서울특별시/g,"서울").replace(/경기도/g,"경기")
+      .replace(/인천광역시/g,"인천").replace(/부산광역시/g,"부산").replace(/대구광역시/g,"대구")
+      .replace(/광주광역시/g,"광주").replace(/대전광역시/g,"대전").replace(/울산광역시/g,"울산")
+      .replace(/세종특별자치시/g,"세종").replace(/강원특별자치도|강원도/g,"강원")
+      .replace(/충청북도/g,"충북").replace(/충청남도/g,"충남").replace(/전북특별자치도|전라북도/g,"전북")
+      .replace(/전라남도/g,"전남").replace(/경상북도/g,"경북").replace(/경상남도/g,"경남").replace(/제주특별자치도/g,"제주");
+    const prefix = aliases(query.slice(0,parcel.index)).trim().split(/\s+/).filter(Boolean);
+    const actual = aliases(address).trim().split(/\s+/);
+    // Require province + all specified city/district components, not just a matching street number.
+    if (!prefix.length || !prefix.every((token,i)=>actual[i]===token)) return false;
     return address.split(/[,()]/).some(part=>normalize(part).endsWith(target));
   }
   const blocks=normalize(query).match(/[A-Z]+\d+(?:-\d+)?BL/g);
   if(blocks?.length!==1 || /[,·]/.test(query))return false;
-  const city=query.split(/\s+/).slice(1).find(s=>/[시군구]$/.test(s));
-  return !!city && address.includes(city) && normalize(address).match(/[A-Z]+\d+(?:-\d+)?BL/g)?.includes(blocks[0]);
+  const tokens=query.split(/\s+/);
+  const city=tokens.slice(1).find(s=>/[시군구]$/.test(s));
+  return !!city && address.startsWith(tokens[0]) && address.includes(city) && normalize(address).match(/[A-Z]+\d+(?:-\d+)?BL/g)?.includes(blocks[0]);
 }
 
+export function markerLabel(rows, approximate, zoom) {
+  if (approximate) return rows.length > 1 ? String(rows.length) : "권역";
+  if (rows.length > 1) return String(rows.length);
+  if (zoom < 11) return "분";
+  const price = positiveNumber(rows[0]?.minPriceTenThousand);
+  return price ? (price >= 10000 ? (price / 10000).toFixed(4).replace(/0+$/, "").replace(/\.$/, "") + "억" : price.toLocaleString("ko-KR") + "만") : "가격 미확인";
+}
 function lookup(maps,query) {
   return new Promise(resolve=>{
     const timeout = setTimeout(()=>resolve(null),6500);
@@ -63,11 +83,11 @@ export function createAtlas(detail, refresh, saved, notify) {
   let maps,map,items=[],signature,selected="",mode="split",bounded=false,hybrid=true;
   let markers=[], pending=false, error="", savedOnly=false, origin=0;
   const attempted=new Set(), cache=new Map();
-  const cacheKey="bunyanghannun:map-address:v2";
+  const cacheKey="bunyanghannun:map-address:v3";
   try {
     const stored=JSON.parse(localStorage.getItem(cacheKey));
     if(stored?.until>Date.now()) for(const [q,site] of stored.points) {
-      if(site?.lat>33 && site.lat<39 && site.lng>124 && site.lng<132)cache.set(q,site);
+      if(validSite(site) && site.address===q)cache.set(q,site);
     }
   } catch { /* Storage may be unavailable in a WebView. */ }
   const paths={
@@ -197,7 +217,7 @@ export function createAtlas(detail, refresh, saved, notify) {
         : group.address+(group.representative?" · 단지 대표 위치":"");
       const period=document.createElement("span");
       period.className="period";
-      period.textContent="접수 "+([...new Set([row.applyStart,row.applyEnd].filter(Boolean))].join(" ~ ") || "일정 원문 확인");
+      period.textContent="접수 "+([...new Set([row.applyStart,row.applyEnd].filter(Boolean))].join(" ~ ") || "일정 원문 확인")+" · "+markerLabel([row],false,13);
       b.append(name,period,document.createTextNode(location+" · "+(row.totalUnits?row.totalUnits+"세대":row.type)+" · 상세 보기"));
       b.onclick=()=>detail(row.id);
       sheet.append(b);
@@ -209,14 +229,14 @@ export function createAtlas(detail, refresh, saved, notify) {
     }
   }
   function positions(row) {
-    if(row.sites?.length)return row.sites;
+    if(row.sites?.some(validSite))return row.sites.filter(validSite);
     const area=areaOf(row);
     if(!area)return [];
     const [lat,lng]=centers[area];
     return [{lat,lng,address:area+" · 행정구역 중심 (단지 위치 미확인)",approximate:true}];
   }
   const point = s=>new maps.LatLng(s.lat,s.lng);
-  const key = s=>s.lat+","+s.lng;
+  const key = s=>(s.approximate?"area:":"site:")+s.lat+","+s.lng;
   function draw(rows) {
     markers.forEach(m=>m.setMap(null));markers=[];
     const groups=new Map();
@@ -231,7 +251,10 @@ export function createAtlas(detail, refresh, saved, notify) {
       const el=document.createElement("div");
       el.className="salePin"+(group.approximate?" approx":"")+(active?" picked":zoom<11?" dot":"");
       const pin=document.createElement("i");
-      pin.textContent=group.rows.length>1?group.rows.length:group.approximate?"권역":"분";
+      pin.textContent=markerLabel(group.rows,group.approximate,zoom);
+      if (!group.approximate && group.rows.length === 1 && zoom >= 11) {
+        el.classList.add("price", getNoticePhase(group.rows[0]).id);
+      }
       el.append(pin);
       if(group.rows.some(row=>saved.has(row.id)))el.classList.add("bookmarked");
       const pixel=map.getProjection()?.fromCoordToOffset(pos);
@@ -264,13 +287,13 @@ export function createAtlas(detail, refresh, saved, notify) {
         const row=selectedRow && needsLookup(selectedRow) ? selectedRow : items.find(needsLookup);
         if(!row)break;
         attempted.add(row.id);
-        for(const query of new Set([...queries(row.siteQuery),...queries(row.address)])){
+        for(const query of new Set(queries(row.address))){
           if(!cache.has(query)){
             await new Promise(done=>setTimeout(done,250));
             cache.set(query,await lookup(maps,query));
           }
           const site=cache.get(query);
-          if(site){row.sites=[{...site,sourceUrl:query===row.siteQuery ? row.siteSource : row.officialUrl}];break;}
+          if(site){row.sites=[{...site,sourceUrl:row.officialUrl}];break;}
         }
         if(row===selectedRow && row.sites?.length && !feed.hidden)locate(row.id,false);
         else if(attempted.size%8===0)refresh();

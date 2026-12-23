@@ -1,0 +1,101 @@
+"""Optional local UI regression: npm run build; python tests/browser_smoke.py
+Requires Python Playwright + Chromium (CHROMIUM_BIN can override the executable).
+Uses synthetic official-schema fixtures and a mock Naver SDK; no network/ads/production writes.
+"""
+import os, json, threading
+from datetime import datetime, timedelta, timezone
+from functools import partial
+from pathlib import Path
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = Path(__file__).resolve().parents[1]
+today = datetime.now(timezone(timedelta(hours=9))).date()
+def day(offset): return (today+timedelta(days=offset)).isoformat()
+def row(id, title, start, end, area, price, month):
+    return dict(id=id,title=title,source="applyhome",sourceName="청약홈",region="서울",district="서초구",
+                address="서울특별시 서초구 반포동 10",type="민간분양",subtype="분양주택",
+                areaBasis="exclusive-v2",provider="테스트 시행사",publishedAt=day(-10),applyStart=day(start),
+                applyEnd=day(end),moveIn=month,minAreaSquareMeter=area,maxAreaSquareMeter=area,
+                minSupplyAreaSquareMeter=area+25,maxSupplyAreaSquareMeter=area+25,
+                minPriceTenThousand=price,maxPriceTenThousand=price,
+                models=[dict(housingType="084.9200A",exclusiveArea=area,supplyArea=area+25,priceTenThousand=price)],
+                tags=["분양주택"],officialUrl="https://www.applyhome.co.kr/")
+rows=[row("a","검증 A",0,2,84.92,45000,"2029-03"),row("b","검증 B",3,4,59.92,30000,"2028-01"),row("c","마감 C",-10,-5,84.92,20000,"2027-01")]
+rows.append({**row("r","행복주택 임대 테스트",0,9,84.92,10000,"2027-01"),"source":"lh","type":"공공분양","tags":["행복주택(신혼희망)"]})
+# Real folio locations differ, geocoder returns the exact input.
+for i,n in enumerate(rows): n["address"]="서울특별시 서초구 반포동 "+str(10+i)
+fixture = dict(schemaVersion=1,status="ready",generatedAt=datetime.now(timezone.utc).isoformat(),sources=[],notices=rows)
+sdk = r"""
+(()=>{const ev=new WeakMap();class Pt{constructor(x,y){this.x=x;this.y=y}}
+class Map{constructor(host,opts){this.host=host;this.zoom=opts.zoom;this.size={width:host.clientWidth,height:host.clientHeight}}
+getSize(){return this.size} setSize(s){this.size=s} setCenter(){} getZoom(){return this.zoom}
+setZoom(v){this.zoom=v;ev.get(this)?.idle?.()} setMapTypeId(){} getBounds(){return {hasLatLng:()=>true}}
+getProjection(){return {fromCoordToOffset:()=>({x:100,y:100})}}}
+class Marker{constructor(opts){this.el=document.createElement("div");this.el.innerHTML=opts.icon.content;opts.map.host.append(this.el);this.el.style.display="inline-block"}
+setMap(v){if(!v)this.el.remove()}}
+window.naver={maps:{Map,Marker,LatLng:Pt,Point:Pt,Size:class{constructor(width,height){this.width=width;this.height=height}},
+MapTypeId:{HYBRID:1,NORMAL:2},Event:{addListener(obj,name,fn){if(name==="click"&&obj.el)obj.el.onclick=fn;else {if(!ev.has(obj))ev.set(obj,{});ev.get(obj)[name]=fn}}},
+Service:{Status:{OK:"OK"},geocode({query},fn){fn("OK",{v2:{addresses:[{jibunAddress:query,y:37.5,x:127+Number(query.split(" ").at(-1))/1000}]}})}}}};
+})();
+"""
+class Handler(SimpleHTTPRequestHandler):
+    def log_message(self,*args): pass
+server=ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(ROOT/"dist")))
+threading.Thread(target=server.serve_forever,daemon=True).start()
+base=f"http://127.0.0.1:{server.server_port}/"
+try:
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_BIN"),args=["--no-sandbox","--no-proxy-server"])
+        for width,height in [(1440,900),(390,844)]:
+            context=browser.new_context(viewport={"width":width,"height":height},is_mobile=width<500,has_touch=width<500,service_workers="block")
+            page=context.new_page()
+            errors=[]
+            page.on("pageerror",lambda exc:errors.append(str(exc)))
+            page.route("**/data/notices.json?*",lambda route:route.fulfill(json=fixture))
+            page.route("https://oapi.map.naver.com/**",lambda route:route.fulfill(content_type="application/javascript",body=sdk))
+            page.route("https://**",lambda route:route.abort() if "oapi.map.naver.com" not in route.request.url else route.fallback())
+            page.goto(base)
+            expect(page.locator("#resultSummary")).to_contain_text("2개")
+            expect(page.locator("#noticeGrid h3")).to_have_text(["검증 A","검증 B"])
+            page.locator("#browseModes [data-mode-choice=list]").click()
+            page.locator("#conditionFilters summary").click()
+            page.locator("#maxPrice").fill("50000")
+            page.locator("#minArea").fill("84")
+            page.locator("#moveInBy").fill("2029-03")
+            page.locator("#applyConditions").click()
+            expect(page.locator("#noticeGrid h3")).to_have_text(["검증 A"])
+            page.locator("#noticeGrid .notice-open").click()
+            expect(page.locator("#detailDialog")).to_be_visible()
+            expect(page.locator("#detailContent")).to_contain_text("2029년 3월")
+            expect(page.locator("#detailContent")).to_contain_text("109.9㎡")
+            page.locator("#closeDetailButton").click()
+            page.locator("#noticeGrid .save-button").click()
+            page.locator("#savedTab" if width>=680 else ".bottom-nav [data-view-target=saved]").click()
+            expect(page.locator("#savedGrid h3")).to_have_text(["검증 A"])
+            page.locator("#calendarTab" if width>=680 else ".bottom-nav [data-view-target=calendar]").click()
+            expect(page.locator("#calendarGrid")).to_be_visible()
+            page.locator("#feedTab" if width>=680 else ".bottom-nav [data-view-target=feed]").click()
+            page.locator("#resetFiltersButton").click()
+            page.locator("#browseModes [data-mode-choice=list]").click()
+            page.locator("#sortSelect").select_option("priceAsc")
+            expect(page.locator("#noticeGrid h3")).to_have_text(["검증 B","검증 A"])
+            page.locator("#phaseFilters [data-phase=all]").click()
+            expect(page.locator("#noticeGrid h3")).to_have_text(["마감 C","검증 B","검증 A"])
+            page.locator("#searchInput").fill("테스트 시행사")
+            expect(page.locator("#noticeGrid h3")).to_have_count(3)
+            page.locator("#resetFiltersButton").click()
+            page.locator("#browseModes [data-mode-choice=split]").click()
+            # Geocoding and full map marker render use mock SDK, not live Naver.
+            expect(page.locator("#mapNote")).to_contain_text("2/2건",timeout=12000)
+            page.locator("#mapTools .plus").click()
+            for _ in range(4): page.locator("#mapTools .plus").click()
+            expect(page.locator(".salePin.price i").first).to_be_visible()
+            assert "억" in page.locator(".salePin.price i").first.inner_text()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+            assert not errors, errors
+            print(f"PASS Chromium {width}x{height}: filters, detail, saved, calendar, sorting, search, map markers")
+            context.close()
+        browser.close()
+finally:
+    server.shutdown()

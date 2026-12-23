@@ -1,3 +1,5 @@
+import { normaliseMoveIn, positiveNumber } from "./quality.js";
+
 export const REGIONS = [
   "서울", "경기", "인천", "부산", "대구", "광주특별시", "대전", "울산", "세종",
   "강원", "충북", "충남", "전북", "경북", "경남", "제주"
@@ -92,6 +94,10 @@ export function matchesWatchProfile(notice, profile) {
 
 export function filterNotices(notices, filters = {}, now = new Date()) {
   const query = String(filters.query || "").trim().toLocaleLowerCase("ko-KR");
+  const budget = positiveNumber(filters.maxPrice);
+  const minArea = positiveNumber(filters.minArea);
+  const maxArea = positiveNumber(filters.maxArea);
+  const moveInBy = normaliseMoveIn(filters.moveInBy);
   return notices.filter((notice) => {
     if (filters.region && filters.region !== "전체" && notice.region !== filters.region) return false;
     if (filters.type && filters.type !== "전체" && notice.type !== filters.type && notice.subtype !== filters.type) return false;
@@ -99,8 +105,30 @@ export function filterNotices(notices, filters = {}, now = new Date()) {
     if (filters.phase === "active" && !["open", "upcoming", "announced"].includes(phase)) return false;
     if (filters.phase && !["all", "active"].includes(filters.phase) && phase !== filters.phase) return false;
     if (filters.savedIds && !filters.savedIds.has(notice.id)) return false;
+    if (moveInBy && (!normaliseMoveIn(notice.moveIn) || normaliseMoveIn(notice.moveIn) > moveInBy)) return false;
+    if (budget || minArea || maxArea) {
+      // Price + area must belong to the same observed model, never mix two types.
+      const models = Array.isArray(notice.models) ? notice.models : [];
+      if (models.length) {
+        if (!models.some(model => {
+          const price = positiveNumber(model.priceTenThousand), area = positiveNumber(model.exclusiveArea);
+          return (!budget || (price && price <= budget)) &&
+            (!minArea || (area && area >= minArea)) && (!maxArea || (area && area <= maxArea));
+        })) return false;
+      } else {
+        const price = positiveNumber(notice.minPriceTenThousand);
+        const lo = positiveNumber(notice.minAreaSquareMeter), hi = positiveNumber(notice.maxAreaSquareMeter);
+        if (budget && (!price || price > budget)) return false;
+        if (minArea || maxArea) {
+          if (notice.exclusiveAreas?.length) {
+            if (!notice.exclusiveAreas.some(area => (!minArea || area >= minArea) && (!maxArea || area <= maxArea))) return false;
+          } else if (!lo || !hi || (minArea && hi < minArea) || (maxArea && lo > maxArea)) return false;
+        }
+        if (budget && (minArea || maxArea) && !notice.demo) return false; // no paired model evidence
+      }
+    }
     if (!query) return true;
-    const haystack = [notice.title, notice.region, notice.district, notice.address, notice.siteQuery, ...(notice.sites || []).map(site=>site.address), notice.type, notice.subtype, notice.sourceName]
+    const haystack = [notice.title, notice.region, notice.district, notice.address, notice.siteQuery, ...(notice.sites || []).map(site=>site.address), notice.type, notice.subtype, notice.sourceName, notice.provider]
       .filter(Boolean)
       .join(" ")
       .toLocaleLowerCase("ko-KR");
@@ -114,10 +142,23 @@ export function sortNotices(notices, mode = "deadline", now = new Date()) {
     const date = notice.applyEnd || notice.applyStart || notice.publishedAt || "9999-12-31";
     return date < today ? `9999-${date}` : date;
   };
+  const phaseRank = {open: 0, upcoming: 1, announced: 2, unknown: 3, closed: 4};
+  const numeric = (a,b,key,desc=false) => {
+    const av = positiveNumber(a[key]), bv = positiveNumber(b[key]);
+    if (av === null || bv === null) return av === bv ? 0 : av === null ? 1 : -1;
+    return desc ? bv-av : av-bv;
+  };
   return [...notices].sort((a, b) => {
+    if (mode === "priceAsc" || mode === "priceDesc") return numeric(a,b,"minPriceTenThousand",mode === "priceDesc");
+    if (mode === "areaAsc" || mode === "areaDesc") return numeric(a,b,"minAreaSquareMeter",mode === "areaDesc");
+    if (mode === "moveInAsc" || mode === "moveInDesc") {
+      const av = normaliseMoveIn(a.moveIn), bv = normaliseMoveIn(b.moveIn);
+      if (!av || !bv) return av === bv ? 0 : av ? -1 : 1;
+      return mode === "moveInDesc" ? bv.localeCompare(av) : av.localeCompare(bv);
+    }
     if (mode === "recent") return String(b.publishedAt || "").localeCompare(String(a.publishedAt || ""));
     if (mode === "title") return String(a.title).localeCompare(String(b.title), "ko-KR");
-    return futureScore(a).localeCompare(futureScore(b)) || String(b.publishedAt || "").localeCompare(String(a.publishedAt || ""));
+    return phaseRank[getNoticePhase(a,now).id] - phaseRank[getNoticePhase(b,now).id] || futureScore(a).localeCompare(futureScore(b)) || String(b.publishedAt || "").localeCompare(String(a.publishedAt || ""));
   });
 }
 

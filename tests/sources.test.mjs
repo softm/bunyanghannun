@@ -53,17 +53,17 @@ test("분양한눈은 임대 공고를 제외하고 신규 분양 유형만 허�
   assert.equal(isBunyangNotice({ type: "민간임대" }), false);
 });
 
-test("주택형 응답에서 면적과 분양가 범위를 요약한다", () => {
-  assert.deepEqual(summariseModels([
-    { SUPLY_AR: "59.92", LTTOT_TOP_AMOUNT: "48000", HOUSE_TY: "059" },
-    { SUPLY_AR: "84.97", LTTOT_TOP_AMOUNT: "62000", HOUSE_TY: "084" }
-  ]), {
-    minAreaSquareMeter: 59.92,
-    maxAreaSquareMeter: 84.97,
-    minPriceTenThousand: 48000,
-    maxPriceTenThousand: 62000,
-    housingTypes: ["059", "084"]
-  });
+test("주택형 응답에서 전용면적과 공급면적을 분리한다", () => {
+  const result = summariseModels([
+    { SUPLY_AR: "84.12", LTTOT_TOP_AMOUNT: "48000", HOUSE_TY: "059.9200A" },
+    { SUPLY_AR: "113.18", LTTOT_TOP_AMOUNT: "62000", HOUSE_TY: "084.9700B" }
+  ]);
+  assert.equal(result.minAreaSquareMeter,59.92);
+  assert.equal(result.maxAreaSquareMeter,84.97);
+  assert.equal(result.minSupplyAreaSquareMeter,84.12);
+  assert.equal(result.maxSupplyAreaSquareMeter,113.18);
+  assert.equal(result.minPriceTenThousand,48000);
+  assert.equal(result.models[1].priceTenThousand,62000);
 });
 
 test("동일한 공고 ID는 마지막 값 하나만 유지한다", () => {

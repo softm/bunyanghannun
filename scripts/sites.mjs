@@ -1,3 +1,4 @@
+import { officialSite, validSite } from "../public/js/quality.js";
 export function supplySites(html) {
   const points = new Map();
   const locations = [...html.matchAll(/소재지\s*:\s*([^<]+)/g)].map(match=>match[1].trim());
@@ -18,12 +19,13 @@ import { setTimeout as pause } from "node:timers/promises";
 
 export async function attachSites(notices, previous) {
   const seed = JSON.parse(await readFile(new URL("./lh-sites.json",import.meta.url),"utf8"));
-  const cache = new Map(previous.filter(n=>n.sites?.length).map(n=>[n.officialUrl,n.sites]));
+  const cache = new Map(previous.filter(n=>n.source === "lh").map(n=>[n.officialUrl,(n.sites || []).filter(site=>officialSite(site,n))]));
   for (const notice of notices) {
     if (notice.source !== "lh") continue;
     const url = notice.officialUrl;
     if (!/^https:\/\/apply\.lh\.or\.kr\/lhapply\/apply\/wt\/wrtanc\/selectWrtancInfo\.do\?/.test(url)) continue;
-    let sites = cache.get(url) || seed[url];
+    let sites = cache.get(url);
+    if (!sites?.length) sites = seed[url];
     if (!sites?.length) {
       try {
         await pause(400);
@@ -32,7 +34,8 @@ export async function attachSites(notices, previous) {
       } catch { /* Keep the notice available at regional precision. */ }
     }
     if (!sites?.length) continue;
-    sites = sites.map(site=>site.address.includes("address_") ? {...site,address:notice.title} : site);
+    sites = sites.filter(validSite).map(site=>({...site,sourceUrl: url}));
+    if (!sites.length) continue;
     notice.sites = sites;
     if (sites.length === 1) {
       notice.address = sites[0].address;

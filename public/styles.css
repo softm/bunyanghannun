@@ -463,3 +463,17 @@ body:has(#feedView.active[data-mode=full]) {overflow:hidden}
 #mapTools .saved {margin-right:52px}
 @media(max-width:360px){#mapTools {gap:3px}}
 .listing .notice-card:has(.locate:focus) {border-color:#245888}
+
+/* Verified price/area filters and map labels. */
+.condition-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.condition-grid label {display:grid;gap:4px;font-size:12px;font-weight:700}
+.condition-grid input {width:100%;min-width:0;min-height:40px;border:1px solid #ccd9dc;border-radius:8px;padding:7px;background:white;color:#123449;font:inherit}
+.condition-help {font-size:12px;color:#536b75;margin:8px 0}
+#applyConditions {min-height:40px;border:0;border-radius:8px;padding:8px 14px;background:#075e60;color:white;font-weight:700}
+.salePin.price i {width:max-content;min-width:44px;height:29px;padding:0 6px;border-radius:9px;white-space:nowrap;font-size:11px;font-style:normal}
+.salePin.price.open i {background:#075e60}
+.salePin.price.upcoming i {background:#8b4d12}
+.salePin.price.closed i {background:#687782}
+.salePin.price.picked i {outline:2px solid #245888}
+@media(max-width:360px){.condition-grid{grid-template-columns:1fr}}
+.price-map-legend {position:absolute;left:10px;bottom:7px;background:#fff;color:#173f6b;border-radius:5px;padding:3px 6px;font-size:10px;max-width:calc(100% - 20px)}

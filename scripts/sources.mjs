@@ -1,3 +1,4 @@
+import { isRentalNotice, normaliseMoveIn, positiveNumber, exclusiveAreaFromHouseType } from "../public/js/quality.js";
 const APPLYHOME_BASE = "https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1";
 const LH_URL = "https://apis.data.go.kr/B552555/lhLeaseNoticeInfo1/lhLeaseNoticeInfo1";
 const SH_ORIGIN = "https://www.i-sh.co.kr";
@@ -62,13 +63,14 @@ function unique(values) {
 }
 
 export function normaliseApplyhomeRow(row, category) {
-  const address = text(row.HSSPLY_ADRES || row.HSSPLY_ZIP || row.CNSTRCT_ENTRPS_ADRES);
+  const address = text(row.HSSPLY_ADRES);
   const idParts = [category, row.HOUSE_MANAGE_NO, row.PBLANC_NO, row.HOUSE_NM].map(text).filter(Boolean);
   const type = category === "민간분양" && /공공/.test(text(row.HOUSE_SECD_NM)) ? "공공분양" : category;
   const specialStart = minDate(row.SPSPLY_RCEPT_BGNDE);
   const specialEnd = maxDate(row.SPSPLY_RCEPT_ENDDE);
   const applyStart = minDate(
     row.SUBSCRPT_RCEPT_BGNDE,
+    row.GNRL_RCEPT_BGNDE,
     row.GNRL_RNK1_CRSPAREA_RCPTDE,
     row.GNRL_RNK1_ETC_GG_RCPTDE,
     row.GNRL_RNK1_ETC_AREA_RCPTDE,
@@ -77,6 +79,7 @@ export function normaliseApplyhomeRow(row, category) {
   );
   const applyEnd = maxDate(
     row.SUBSCRPT_RCEPT_ENDDE,
+    row.GNRL_RCEPT_ENDDE,
     row.GNRL_RNK2_ETC_AREA_RCPTDE,
     row.GNRL_RNK2_ETC_GG_RCPTDE,
     row.GNRL_RNK2_CRSPAREA_RCPTDE,
@@ -107,7 +110,8 @@ export function normaliseApplyhomeRow(row, category) {
     winnerDate: normaliseDate(row.PRZWNER_PRESNATN_DE),
     contractStart: normaliseDate(row.CNTRCT_CNCLS_BGNDE),
     contractEnd: normaliseDate(row.CNTRCT_CNCLS_ENDDE),
-    moveIn: text(row.MVN_PREARNGE_YM),
+    moveIn: normaliseMoveIn(row.MVN_PREARNGE_YM),
+    areaBasis: "exclusive-v2",
     officialUrl: text(row.PBLANC_URL || row.HMPG_ADRES),
     homepageUrl: text(row.HMPG_ADRES),
     contact: text(row.MDHS_TELNO),
@@ -123,16 +127,29 @@ export function normaliseApplyhomeRow(row, category) {
   };
 }
 
-export function summariseModels(rows = []) {
-  const prices = rows.map((row) => Number(row.LTTOT_TOP_AMOUNT || row.SUPLY_AMOUNT || 0)).filter((value) => Number.isFinite(value) && value > 0);
-  const areas = rows.map((row) => Number(row.SUPLY_AR || 0)).filter((value) => Number.isFinite(value) && value > 0);
-  return {
-    minAreaSquareMeter: areas.length ? Math.min(...areas) : null,
-    maxAreaSquareMeter: areas.length ? Math.max(...areas) : null,
-    minPriceTenThousand: prices.length ? Math.min(...prices) : null,
-    maxPriceTenThousand: prices.length ? Math.max(...prices) : null,
-    housingTypes: unique(rows.map((row) => text(row.HOUSE_TY || row.TP)))
+export function summariseModels(rows = [], endpoint = "getAPTLttotPblancMdl") {
+  const models = rows.map(row => {
+    const housingType = text(row.HOUSE_TY || row.TP);
+    // HOUSE_TY is an exclusive area code on APT models; a bare TP can be an arbitrary label.
+    const codedArea = endpoint !== "getUrbtyOfctlLttotPblancMdl"
+      ? exclusiveAreaFromHouseType(row.HOUSE_TY) : null;
+    return {
+      housingType,
+      exclusiveArea: endpoint === "getUrbtyOfctlLttotPblancMdl" ? positiveNumber(row.EXCLUSE_AR) : positiveNumber(codedArea),
+      supplyArea: ["getAPTLttotPblancMdl","getRemndrLttotPblancMdl"].includes(endpoint) ? positiveNumber(row.SUPLY_AR) : null,
+      priceTenThousand: positiveNumber(endpoint === "getUrbtyOfctlLttotPblancMdl" ? row.SUPLY_AMOUNT : row.LTTOT_TOP_AMOUNT)
+    };
+  }).filter(model => model.housingType || model.exclusiveArea || model.supplyArea || model.priceTenThousand);
+  const range = key => {
+    const values = models.map(model => model[key]).filter(value => value != null);
+    return values.length ? [Math.min(...values), Math.max(...values)] : [null, null];
   };
+  const [minAreaSquareMeter, maxAreaSquareMeter] = range("exclusiveArea");
+  const [minSupplyAreaSquareMeter, maxSupplyAreaSquareMeter] = range("supplyArea");
+  const [minPriceTenThousand, maxPriceTenThousand] = range("priceTenThousand");
+  return { areaBasis: "exclusive-v2", minAreaSquareMeter, maxAreaSquareMeter,
+    minSupplyAreaSquareMeter, maxSupplyAreaSquareMeter, minPriceTenThousand, maxPriceTenThousand,
+    housingTypes: unique(models.map(model => model.housingType)), models };
 }
 
 export function extractLhRows(payload) {
@@ -167,7 +184,7 @@ export function normaliseLhRow(row) {
     region,
     district: "",
     address: text(row.DTL_ADR || row.ADDRESS),
-    type: /분양|신혼희망/.test(`${category} ${subtype}`) ? "공공분양" : "공공임대",
+    type: !isRentalNotice({title, subtype, tags:[category]}) && /분양|일반매각/.test(`${category} ${subtype} ${title}`) ? "공공분양" : "공공임대",
     subtype: subtype || category,
     totalUnits: null,
     publishedAt,
@@ -278,32 +295,44 @@ export async function fetchApplyhome(serviceKey, options = {}) {
   }
   const enriched = [];
   for (let index = 0; index < rows.length; index += 8) {
-    const batch = rows.slice(index, index + 8);
+    const batch = rows.slice(index, index + 8).filter(isBunyangNotice);
     enriched.push(...await Promise.all(batch.map((notice) => enrichApplyhomeNotice(notice, serviceKey))));
   }
   return enriched.map(({ __endpoint, __houseManageNo, __pblancNo, ...notice }) => notice).filter(isBunyangNotice);
 }
 
-async function enrichApplyhomeNotice(notice, serviceKey) {
-  const modelEndpoint = notice.__endpoint === "getAPTLttotPblancDetail"
-    ? "getAPTLttotPblancMdl"
-    : notice.__endpoint === "getUrbtyOfctlLttotPblancDetail"
-      ? "getUrbtyOfctlLttotPblancMdl"
-      : "";
+export async function enrichApplyhomeNotice(notice, serviceKey) {
+  const modelEndpoint = {
+    getAPTLttotPblancDetail: "getAPTLttotPblancMdl",
+    getUrbtyOfctlLttotPblancDetail: "getUrbtyOfctlLttotPblancMdl",
+    getRemndrLttotPblancDetail: "getRemndrLttotPblancMdl",
+    getOPTLttotPblancDetail: "getOPTLttotPblancMdl"
+  }[notice.__endpoint];
   if (!modelEndpoint || !notice.__houseManageNo || !notice.__pblancNo) return notice;
   try {
-    const url = new URL(`${APPLYHOME_BASE}/${modelEndpoint}`);
-    url.searchParams.set("page", "1");
-    url.searchParams.set("perPage", "100");
-    url.searchParams.set("returnType", "JSON");
-    url.searchParams.set("serviceKey", serviceKey);
-    url.searchParams.set("cond[HOUSE_MANAGE_NO::EQ]", notice.__houseManageNo);
-    url.searchParams.set("cond[PBLANC_NO::EQ]", notice.__pblancNo);
-    const payload = await fetchJson(url);
-    const summary = summariseModels(Array.isArray(payload.data) ? payload.data : []);
-    return { ...notice, ...summary, tags: unique([...(notice.tags || []), ...summary.housingTypes]) };
+    const rows = [];
+    for (let page = 1; page <= 20; page++) {
+      const url = new URL(`${APPLYHOME_BASE}/${modelEndpoint}`);
+      url.searchParams.set("page", String(page));
+      url.searchParams.set("perPage", "100");
+      url.searchParams.set("returnType", "JSON");
+      url.searchParams.set("serviceKey", serviceKey);
+      url.searchParams.set("cond[HOUSE_MANAGE_NO::EQ]", notice.__houseManageNo);
+      url.searchParams.set("cond[PBLANC_NO::EQ]", notice.__pblancNo);
+      const payload = await fetchJson(url, {signal: AbortSignal.timeout(15000)});
+      if (!Array.isArray(payload.data)) throw new Error("Missing model data");
+      const data = payload.data;
+      // Never combine prices for a different notice even if a remote filter is ignored.
+      rows.push(...data.filter(row => text(row.HOUSE_MANAGE_NO) === notice.__houseManageNo &&
+        text(row.PBLANC_NO) === notice.__pblancNo));
+      if (data.length < 100 || page * 100 >= Number(payload.matchCount ?? Infinity)) break;
+      if (page === 20) throw new Error("Model page limit");
+    }
+    const summary = summariseModels(rows, modelEndpoint);
+    return { ...notice, ...summary, modelStatus: rows.length ? "ready" : "unavailable",
+      tags: unique([...(notice.tags || []), ...summary.housingTypes]) };
   } catch {
-    return notice;
+    return {...notice, modelStatus: "error"};
   }
 }
 
@@ -387,6 +416,6 @@ export function dedupeNotices(notices) {
 }
 
 export function isBunyangNotice(notice) {
-  return Boolean(notice && BUNYANG_TYPES.has(notice.type));
+  return Boolean(notice && BUNYANG_TYPES.has(notice.type) && !isRentalNotice(notice));
 }
 
