@@ -70,6 +70,17 @@ with sync_playwright() as p:
             page.locator("#noticeGrid .notice-open").first.click()
             expect(page.locator("#detailDialog")).to_be_visible()
             page.screenshot(path=str(out/f"detail-{width}.png"))
+            # Verify locally generated PNG from actual public notice data at both viewport sizes.
+            page.locator("#closeDetailButton").click()
+            page.locator("#noticeGrid .save-button").first.click()
+            page.locator("#savedTab" if width>=680 else ".bottom-nav [data-view-target=saved]").click()
+            expect(page.locator("#compareTable")).to_contain_text(sample["title"])
+            with page.expect_download() as download:
+                page.locator("#saveCompareImage").click()
+            payload=download.value.path().read_bytes()
+            assert payload[:8]==b"\x89PNG\r\n\x1a\n" and len(payload)>1000
+            (out/f"comparison-{width}.png").write_bytes(payload)
+            result["comparisonImageBytes"]=len(payload)
             result["status"]="passed"
         except Exception as error:
             result["status"]="failed"

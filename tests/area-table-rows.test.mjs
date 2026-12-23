@@ -56,3 +56,11 @@ test("official separately printed nominal label B only aliases exact area with v
  assert.equal(rows.find(r=>r.housingType==="59.9668B")?.supplyArea,79.0043);
  assert.equal(tableRows({pages:[{page:3,text:doc.pages[0].text.replace("134.0312","134.0300")}]}).some(r=>r.housingType==="59.9668B"),false);
 });
+
+test("actual Yeonsu official page 3 supplies both models atomically with explicit nominal B",()=>{
+ const n={id:"applyhome:임의공급:2025940314:2025940314:연수 서해그랑블 5단지(4차)",officialUrl:"https://www.applyhome.co.kr/ai/aia/selectAPTRemndrLttotPblancDetailView.do?houseManageNo=2025940314&pblancNo=2025940314",source:"applyhome",type:"임의공급",models:[{housingType:"053.5854",exclusiveArea:53.5854},{housingType:"059.9668B",exclusiveArea:59.9668}]};
+ const pdf=doc("주택관리번호 2025940314\n주택형 주택공급면적 전용면적 공용면적 소계 기타공용 계약면적\n01 53.5854 53 53.5854 17.6661 71.2515 49.1712 120.4227 72.2036 1\n02 59.9668 59B 59.9668 19.0375 79.0043 55.0269 134.0312 80.8022 3");
+ const parsed=parseAreaDocument(pdf,n);assert.equal(parsed.identityVerified,true);
+ assert.equal(applyAreas(n,parsed,{noticeId:n.id,noticeUrl:n.officialUrl,attachmentUrl:"https://static.applyhome.co.kr/ai/aia/getAtchmnfl.do?houseManageNo=2025940314&pblancNo=2025940314&atchmnflSeqNo=1661179&atchmnflSn=2",sha256:"f655a97b0850f2395b405f454d82c4d04e37e9015ad348dcb0f2c9486c01f077",format:"pdf"},null),true);
+ assert.deepEqual(n.models.map(m=>[m.commonArea,m.supplyArea]),[[17.6661,71.2515],[19.0375,79.0043]]);
+});

@@ -15,7 +15,7 @@ export function comparisonImage(rows,{title="분양한눈 관심 단지 비교�
  if(!rows.length||rows[0].length<2||rows[0].length>5||rows.some(r=>r.length!==rows[0].length))throw Error("invalid comparison table");
  const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
  if(!ctx)throw Error("canvas unavailable");
- const cols=rows[0].length,widths=[185,...Array(cols-1).fill(280)],pad=22,width=widths.reduce((a,b)=>a+b,0)+pad*2,font="18px sans-serif",lineHeight=27;
+ const cols=rows[0].length,widths=[185,...Array(cols-1).fill(280)],pad=22,width=widths.reduce((a,b)=>a+b,0)+pad*2,font='18px "SUIT Variable", sans-serif',lineHeight=27;
  ctx.font=font;
  const caption=[area?"전용 "+area+"㎡급":"전체 주택형","공식 공고 비교 · "+date].join("  |  ");
  const layouts=rows.map(r=>r.map((v,i)=>wrapCanvasText(ctx,v,widths[i]-24)));
@@ -23,7 +23,7 @@ export function comparisonImage(rows,{title="분양한눈 관심 단지 비교�
  const notes=wrapCanvasText(ctx,note,width-pad*2),height=110+heights.reduce((a,b)=>a+b,0)+notes.length*lineHeight+pad*2;
  if(height>8192)throw Error("comparison image too large");
  canvas.width=width;canvas.height=height;
- ctx.fillStyle="#ffffff";ctx.fillRect(0,0,width,height);ctx.fillStyle="#173f6b";ctx.font="bold 28px sans-serif";ctx.fillText(title,pad,40);
+ ctx.fillStyle="#ffffff";ctx.fillRect(0,0,width,height);ctx.fillStyle="#173f6b";ctx.font='bold 28px "SUIT Variable", sans-serif';ctx.fillText(title,pad,40);
  ctx.font=font;ctx.fillStyle="#475569";ctx.fillText(caption,pad,76);
  let y=100;
  layouts.forEach((row,i)=>{
