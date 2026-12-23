@@ -18,6 +18,11 @@ concurrency:
 
 jobs:
   build:
+    # PR builds remain independent; production release waits for explicit ownership.
+    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && vars.BUNYANG_COLLECTION_OWNER == 'production')
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && format('bunyang-build-{0}', github.ref) || 'bunyang-rtms-owner' }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -48,13 +53,19 @@ jobs:
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
         run: npm run collect
-      - name: Collect bounded official apartment sales
+      - name: Restore production RTMS checkpoint (read-only)
         if: github.event_name != 'pull_request'
-        env:
-          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
-          RTMS_SERVICE_KEY: ${{ secrets.RTMS_SERVICE_KEY }}
-          MOIS_SERVICE_KEY: ${{ secrets.MOIS_SERVICE_KEY }}
-        run: python scripts/collect-trades.py public/data/notices.json public/data/trades.json "$RUNNER_TEMP/trade-audit.json"
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-production-state-v1-pages-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: trade-production-state-v1-
+          fail-on-cache-miss: true
+      - name: Build all comparisons from the exact official notice snapshot
+        if: github.event_name != 'pull_request'
+        run: python scripts/release-state.py compile .cache public/data
       - name: Verify and build the PWA
         run: npm run verify
       - name: PC and mobile Chromium regression (mocked official data and map)
@@ -85,7 +96,7 @@ jobs:
           path: dist
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.BUNYANG_COLLECTION_OWNER == 'production'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10

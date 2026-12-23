@@ -21,7 +21,7 @@ def write(p,obj):
     tmp.write_text(json.dumps(obj,ensure_ascii=False,separators=(",",":"))+"\n");tmp.replace(p)
 def ready_keys(cache):
     return {(p,m) for p,d in cache.get("districts",{}).items() for m,r in d.get("months",{}).items() if r.get("status")=="ready"}
-def reserve(previous,keys,today,run,attempt):
+def reserve(previous,keys,today,run,attempt,max_batches=MAX_BATCHES):
     today=dt.date.fromisoformat(today).isoformat()
     if len(keys)<BASELINE:raise ValueError("monthly cache below baseline")
     if previous is None:
@@ -36,7 +36,7 @@ def reserve(previous,keys,today,run,attempt):
     runs=dict(previous.get("runs",{})) if same_day else {}
     key=f"{run}-{attempt}"
     if key in runs:raise ValueError("reservation already made")
-    batches=min(1 if attempt==1 else MAX_BATCHES,(DAY_CAP-used)//RUN_CAP)
+    batches=min(1 if attempt==1 else max_batches,(DAY_CAP-used)//RUN_CAP)
     # At most three verified collection batches each job; first PR attempt is a single test batch.
     runs[key]={"batches":batches,"reserved":batches*RUN_CAP,"minimumReady":len(keys)}
     return {"day":today,"reserved":used+batches*RUN_CAP,"runs":runs,"minimumReady":len(keys),"readyKeys":sorted(keys),"perRunCap":RUN_CAP,"dailyCap":DAY_CAP,"priorReserved":used,"batches":batches,"run":key}
@@ -65,10 +65,11 @@ def main():
     p=argparse.ArgumentParser();p.add_argument("mode",choices=["reserve","finish","summarize"])
     p.add_argument("--cache",required=True);p.add_argument("--ledger",required=True);p.add_argument("--evidence",required=True)
     p.add_argument("--batch",type=int,default=0);p.add_argument("--run",default=os.getenv("GITHUB_RUN_ID","local"));p.add_argument("--attempt",type=int,default=int(os.getenv("GITHUB_RUN_ATTEMPT","1")))
+    p.add_argument("--single-batch",action="store_true")
     a=p.parse_args();cache=Path(a.cache);ledger=Path(a.ledger);evidence=Path(a.evidence)
     keys=ready_keys(read(cache));snapshot=evidence/"ready-keys.json"
     if a.mode=="reserve":
-        state=reserve(read(ledger) if ledger.exists() else None,keys,day(),a.run,a.attempt)
+        state=reserve(read(ledger) if ledger.exists() else None,keys,day(),a.run,a.attempt,1 if a.single_batch else MAX_BATCHES)
         write(ledger,state);write(snapshot,sorted(keys));write(evidence/"quota-reservation.json",state)
         output("batches",state["batches"]);output("day",state["day"])
         print("QUOTA_RESERVATION",json.dumps({k:v for k,v in state.items() if k!="readyKeys"},ensure_ascii=False),flush=True)

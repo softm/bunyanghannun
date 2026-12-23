@@ -1,5 +1,6 @@
 // A release-only read-only gate. Empty checked-in snapshots are valid for source
 // builds and PR previews, but must never be packaged as a working comparison release.
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -73,8 +74,22 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  try{
   const dir=resolve(process.argv[2]||"dist"),data=resolve(dir,"data");
   const json=async name=>JSON.parse(await readFile(resolve(data,name),"utf8"));
-  const result=validateReleaseBundle({notices:await json("notices.json"),radius:await json("trade-radius.json"),
-   status:await json("trade-status.json"),trades:await json("trades.json")});
+  const manifest=await json("release-provenance.json");
+  const sha=b=>createHash("sha256").update(b).digest("hex");
+  const names=["notices.json","trades.json","trade-radius.json","trade-status.json"];
+  if(manifest.schemaVersion!==1||!integer(manifest.readyKeys)||manifest.readyKeys<533||
+     !fresh(manifest.generatedAt,todayKey(),2)||Object.keys(manifest.files||{}).length!==names.length||
+     Object.keys(manifest.stateHashes||{}).length!==4||
+     Object.values(manifest.stateHashes).some(v=>!(/^[0-9a-f]{64}$/).test(v)))
+    throw Error("Missing or invalid release provenance");
+  for(const name of names)if(sha(await readFile(resolve(data,name)))!==manifest.files[name])
+    throw Error("Snapshot hash mismatch: "+name);
+  const radius=await json("trade-radius.json"),trades=await json("trades.json");
+  if(radius.generatedAt!==manifest.generatedAt||trades.generatedAt!==manifest.generatedAt||
+     !radius.months?.slice(0,3).every((m,i)=>m===trades.months?.[i]))
+    throw Error("Snapshot dates/months mismatch");
+  const result=validateReleaseBundle({notices:await json("notices.json"),radius,
+   status:await json("trade-status.json"),trades});
   console.log("RELEASE_READINESS "+JSON.stringify(result));
   if(!result.ready)process.exitCode=1;
  }catch(e){console.error("RELEASE_READINESS blocked: "+e.message);process.exitCode=1;}

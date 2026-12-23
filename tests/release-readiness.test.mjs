@@ -28,7 +28,7 @@ test("release gate accepts partial, coherent official coverage and both comparis
 });
 test("empty source placeholders are allowed for development but not release",async()=>{
  const data=async name=>JSON.parse(await readFile(new URL("../public/data/"+name,import.meta.url),"utf8"));
- const r=validateReleaseBundle({notices:await data("notices.json"),radius:await data("trade-radius.json"),status:await data("trade-status.json"),trades:await data("trades.json")},today);
+ const r=validateReleaseBundle({notices:await data("notices.json"),radius:{schemaVersion:1,notices:{}},status:{schemaVersion:1,districts:[]},trades:{schemaVersion:1,status:"unavailable",notices:{}}},today);
  assert.equal(r.ready,false);assert.match(r.errors.join("\n"),/Radius snapshot/);
 });
 test("stale, wrong date, mismatched origin, missing cells, inconsistent status and missing legacy data block release",()=>{

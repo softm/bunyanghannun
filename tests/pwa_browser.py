@@ -65,7 +65,17 @@ with tempfile.TemporaryDirectory() as tmp:
                 c.set_offline(True);page.goto(base+"?source=pwa&upgrade=1",wait_until="domcontentloaded");page.reload(wait_until="domcontentloaded")
                 expect(page.locator("html")).to_have_attribute("data-build",new)
                 expect(page.locator("#dataStatusCopy")).to_contain_text("오프라인")
-                results.append({"width":width,"old":original,"new":new,"offlinePages":5,"dataCached":False,"savedPreserved":True,"status":"passed"})
+                # Roll back the shell through a real build, preserving user storage.
+                c.set_offline(False)
+                html.write_text(html.read_text().replace(f"\n<!-- upgrade {width} -->\n",""))
+                rollback=build();assert rollback==original
+                shutil.copytree(project/"dist",web/"bunyanghannun",dirs_exist_ok=True)
+                page.evaluate("async()=>{window.previousController=navigator.serviceWorker.controller;await (await navigator.serviceWorker.getRegistration()).update()}")
+                page.wait_for_function("navigator.serviceWorker.controller && navigator.serviceWorker.controller!==window.previousController && navigator.serviceWorker.controller.state==='activated'",timeout=30000)
+                page.goto(base)
+                expect(page.locator("html")).to_have_attribute("data-build",rollback)
+                assert page.evaluate("localStorage.getItem('bunyanghannun:saved:v1')")=='["offline-sentinel"]'
+                results.append({"width":width,"old":original,"new":new,"rollback":rollback,"offlinePages":5,"dataCached":False,"savedPreserved":True,"status":"passed"})
                 c.close()
             b.close()
     finally:server.shutdown()
