@@ -63,3 +63,15 @@ test("map marker amount per pyeong respects verified basis, missing area, region
  assert.equal(markerLabel([base,base],false,13,"exclusive"),"2");
  assert.equal(markerLabel([{}],false,13,"supply"),"평당가 미확인");
 });
+
+import {nearbyComparable,distanceKm} from "../public/js/nearby.js";
+import {wrapCanvasText} from "../public/js/compare-image.js";
+test("nearby same nominal and basis excludes same parcel, far locations and representative distances",()=>{
+ const mk=(id,lot,lng,extra={})=>({...base,id,region:"서울",district:"서초구",address:"서울특별시 서초구 반포동 "+lot,sites:lng?[{lat:37.5,lng,address:"서울특별시 서초구 반포동 "+lot,sourceUrl:"https://www.applyhome.co.kr/"}]:[],...extra});
+ const a=mk("a",1,127),b=mk("b",2,127.01),c=mk("c",3,127.3),d=mk("d",4,127.02,{sites:[{lat:37.5,lng:127.02,address:"서울특별시 서초구 반포동 4",representative:true,sourceUrl:"https://www.applyhome.co.kr/"}]}),same=mk("same",1,127),other=mk("other",5,127.02,{source:"lh"});
+ const results=nearbyComparable(a,[a,b,c,d,same,other],59);
+ assert.deepEqual(results.map(r=>r.notice.id),["b","d"]);
+ assert.ok(results[0].km>0&&results[0].km<2);assert.equal(results[1].km,null);
+ assert.equal(distanceKm(a.sites[0],a.sites[0]),0);
+ assert.deepEqual(wrapCanvasText({measureText:s=>({width:s.length})},"가나다라마바사",3),["가나다","라마바","사"]);
+});

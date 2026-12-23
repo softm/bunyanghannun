@@ -69,7 +69,15 @@ export function tableRows(doc,kind="apt"){
       if(t.slice(j+1,k).some(x=>!/^\d{1,3}[A-Z0-9-]*$/i.test(x)))break;
       if(!t.slice(k,k+3).every(isDecimal))continue;
       const [exclusiveArea,commonArea,supplyArea]=t.slice(k,k+3).map(Number);
-      if(exact(parseFloat(t[j]),exclusiveArea)&&sumValid(exclusiveArea,commonArea,supplyArea))rows.push({...pos(p,line),housingType:t[j],exclusiveArea,commonArea,supplyArea});
+      if(exact(parseFloat(t[j]),exclusiveArea)&&sumValid(exclusiveArea,commonArea,supplyArea)){
+       const row={...pos(p,line),housingType:t[j],exclusiveArea,commonArea,supplyArea};
+       rows.push(row);
+       // Some official tables split the exact numeric code and nominal letter into
+       // separate columns (e.g. 59.9668 | 59B). Require both the exact exclusive
+       // area and the explicit nominal label, with the contract arithmetic anchored.
+       const alias=t[j+1]?.match(/^(\d{1,3})([A-Z][0-9]*)$/);
+       if(k===j+2&&/^\d{1,3}\.\d{4}$/.test(t[j])&&alias&&Number(alias[1])===Math.floor(exclusiveArea)&&t.slice(k+3,k+5).every(isDecimal)&&t.length>k+4&&exact(supplyArea+Number(t[k+3]),Number(t[k+4])))rows.push({...row,housingType:t[j]+alias[2],nominalLabel:t[j+1]});
+      }
      }
     }
    }else{

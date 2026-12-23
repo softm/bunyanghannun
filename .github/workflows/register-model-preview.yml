@@ -42,8 +42,8 @@ jobs:
           SNAP=$(find "$RUNNER_TEMP/register-snapshot" -path '*/public/data/notices.json' | head -1)
           test -n "$SNAP"
           cp "$SNAP" "$RUNNER_TEMP/register-evidence/after.json"
-          node scripts/official-area-crosscheck.mjs "$SNAP" "$RUNNER_TEMP/register-evidence/official-area-crosscheck.json"
           node scripts/register-model-review.mjs "$RUNNER_TEMP/register-evidence/after.json" "$RUNNER_TEMP/register-evidence/model-review.json"
+          node scripts/official-area-crosscheck.mjs "$RUNNER_TEMP/register-evidence/after.json" "$RUNNER_TEMP/register-evidence/official-area-crosscheck.json" "$RUNNER_TEMP/register-evidence/after.json"
           node scripts/audit-notices.mjs "$SNAP" "$RUNNER_TEMP/register-evidence/after.json" "$RUNNER_TEMP/register-evidence/audit.json"
       - uses: actions/upload-artifact@v4
         if: always()

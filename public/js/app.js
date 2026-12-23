@@ -20,6 +20,8 @@ import {
   toDateKey
 } from "./domain.js";
 import { unitPriceSummary, formatUnitPrice, selectCompared, COMPARE_LIMIT, comparableModels, sameAreaGroups, normaliseCompared, UNIT_SORT_MODES, unitSortValue, sameAreaPriceDifferences, comparisonFromUrl, comparisonUrl } from "./compare.js";
+import { nearbyComparable } from "./nearby.js";
+import { comparisonImage } from "./compare-image.js";
 import { mountBottomAd } from "./adfit.js";
 
 const STORAGE = {
@@ -163,6 +165,8 @@ function bindEvents() {
     const url=new URL(location.href);url.searchParams.delete("compare");url.searchParams.delete("compareArea");history.replaceState(history.state,"",url);
     renderSaved();
   });
+  document.getElementById("saveCompareImage").addEventListener("click",()=>exportCompareImage(false));
+  document.getElementById("shareCompareImage").addEventListener("click",()=>exportCompareImage(true));
   document.getElementById("compareTable").addEventListener("click", event=>{
     const button=event.target.closest("[data-compare-open]");if(button)openDetail(button.dataset.compareOpen);
   });
@@ -329,6 +333,7 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
   const panel=document.getElementById("comparisonPanel"),choices=document.getElementById("compareChoices"),table=document.getElementById("compareTable");
   const shared=state.sharedCompare,shareButton=document.getElementById("shareCompare"),status=document.getElementById("sharedCompareStatus");
   panel.hidden=!shared&&!saved.length;shareButton.disabled=true;
+  for(const id of ["saveCompareImage","shareCompareImage"])document.getElementById(id).disabled=true;
   document.getElementById("compareShareFallback").hidden=true;
   document.getElementById("exitSharedCompare").hidden=!shared;status.hidden=!shared;
   if(!state.dataLoaded)return;
@@ -337,6 +342,7 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
   const selected=shared?shared.ids.map(id=>state.notices.find(n=>n.id===id)).filter(Boolean):saved.filter(n=>state.compared.includes(n.id));
   if(shared)status.textContent="공유받은 비교표 · 최신 공고 기준 · 내 관심 단지는 변경되지 않습니다."+ (selected.length<shared.ids.length?" · "+(shared.ids.length-selected.length)+"건은 현재 공고에서 미확인":"");
   shareButton.disabled=!selected.length;
+  for(const id of ["saveCompareImage","shareCompareImage"])document.getElementById(id).disabled=!selected.length;
   shareButton.dataset.ids=JSON.stringify(selected.map(n=>n.id));
   const areaControl=document.getElementById("compareArea"),groups=sameAreaGroups(selected);
   if(!groups.includes(Number(state.compareArea)))state.compareArea="";
@@ -368,6 +374,19 @@ async function shareComparison(){
  try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);showToast("비교표와 공유 링크를 복사했어요.");return;}}catch{}
  const fallback=document.getElementById("compareShareFallback"),area=document.getElementById("compareShareText");
  fallback.hidden=false;area.value=text;area.focus();area.select();
+}
+async function exportCompareImage(share){
+ if(document.getElementById("saveCompareImage").disabled)return;
+ try{
+  const rows=[...document.querySelectorAll("#compareTable tr")].map(r=>[...r.querySelectorAll("th,td")].map(c=>c.textContent.trim()));
+  const blob=comparisonImage(rows,{area:state.compareArea,date:todayKey(),note:"공식 공고 기준. 전용면적급은 소수점 이하를 버린 ㎡ 단위입니다. 청약홈 최고 공급금액과 LH 평균분양가격을 구분합니다. 토지임대료·옵션·취득비용 제외. 공식 원문과 최신 일정 확인: 분양한눈"});
+  const filename="분양한눈-비교표-"+todayKey()+".png",file=new File([blob],filename,{type:"image/png"});
+  if(share&&navigator.share&&navigator.canShare?.({files:[file]})){
+   try{await navigator.share({files:[file],title:"분양한눈 비교표"});return;}catch(e){if(e.name==="AbortError")return;}
+  }
+  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  showToast(share?"이미지 직접 공유가 지원되지 않아 PNG를 저장했어요.":"비교표 이미지를 저장했어요.");
+ }catch{showToast("이미지를 만들 수 없어요. 비교표 링크 공유를 이용해주세요.");}
 }
 function modelRates(n,group,key){const rows=comparableModels(n).filter(m=>m.group===Number(group)&&m[key]!=null);return rows.length?rows.map(m=>m.housingType+" · "+Math.round(m[key]).toLocaleString("ko-KR")+"만원/평").join(" / "):"산출 불가";}
 
@@ -492,9 +511,32 @@ function openDetail(id) {
     ${notice.relatedOfficialNotices?.length ? `<p class="detail-caution">동일 주택관리번호 ${escapeHtml(notice.houseIdentity.number)} · ${notice.relatedOfficialNotices.map(o=>`<a href="${escapeAttribute(safeOfficialUrl(o.officialUrl))}" target="_blank" rel="noopener">${escapeHtml(o.sourceName)} 원문</a>`).join(" · ")}</p>` : ""}
     ${notice.linkedOfficialEvidence ? `<p class="detail-caution">청약홈 동일 공고에서 보완: ${escapeHtml(notice.linkedOfficialEvidence.fields.map(f=>({supply:"공급면적",exclusive:"전용면적",moveIn:"입주 예정"})[f]).join(" · "))}</p>` : ""}
     <p class="detail-caution">청약홈은 주택형별 최고 공급금액, LH는 주택형별 평균분양가격으로 기준이 다르며 실제 계약금액과 다를 수 있습니다. 공고문 기재가격은 별도 범위로 표시하며 평균가격·최고액 필터에 혼입하지 않습니다. 공급면적, 전매 조건과 일정 변경은 기관 원문이 최종 기준입니다.${notice.demo ? " 이 공고는 화면 검증용 예시입니다." : ""}</p>
+    ${nearbySection(notice)}
     <div class="detail-actions"><button type="button" data-calendar-download="${escapeAttribute(notice.id)}">캘린더에 저장</button><a href="${escapeAttribute(safeOfficialUrl(notice.officialUrl))}" target="_blank" rel="noopener">기관 원문 확인</a></div>`;
   els.detailContent.querySelector("[data-calendar-download]")?.addEventListener("click", () => downloadCalendar(notice));
+  const nearby=els.detailContent.querySelector("#nearbyGroup");
+  if(nearby){
+   const render=()=>renderNearby(notice,nearby.value);
+   nearby.addEventListener("change",render);render();
+   els.detailContent.querySelector("#nearbyResults").addEventListener("click",event=>{
+    const open=event.target.closest("[data-nearby-open]");if(open){openDetail(open.dataset.nearbyOpen);els.detailDialog.scrollTop=0;return;}
+    const add=event.target.closest("[data-nearby-add]");if(!add||state.sharedCompare)return;
+    const selected=new Set(state.compared||[]);
+    selected.add(notice.id);selected.add(add.dataset.nearbyAdd);
+    if(selected.size>COMPARE_LIMIT){showToast("비교함은 최대 4개입니다. 기존 선택을 해제해주세요.");return;}
+    state.saved.add(notice.id);state.saved.add(add.dataset.nearbyAdd);state.compared=[...selected];state.compareArea=nearby.value;
+    renderFeed();renderSaved();showToast("두 단지를 관심 단지 비교함에 담았어요.");render();
+   });
+  }
   showDialog(els.detailDialog);
+}
+function nearbySection(n){
+ const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔")return "";
+ return `<section class="detail-section nearby-section"><h3>주변 동일 전용면적급 분양단지</h3><label>전용면적급 <select id="nearbyGroup">${groups.map(g=>`<option value="${g}">${g}㎡급</option>`).join("")}</select></label><p class="detail-caution">확인된 단일 공급 위치 기준 직선 10km 이내. 좌표 미확인·대표 위치는 동일 시군구만 표시하고 거리를 계산하지 않습니다. 같은 공식 가격 기준의 공고만 비교하며 마감 공고도 포함합니다.</p><div id="nearbyResults" aria-live="polite"></div></section>`;
+}
+function renderNearby(n,group){
+ const host=els.detailContent.querySelector("#nearbyResults"),rows=nearbyComparable(n,state.notices,group);
+ host.innerHTML=rows.length?rows.map(r=>`<article class="nearby-card"><button class="nearby-title" type="button" data-nearby-open="${escapeAttribute(r.notice.id)}">${escapeHtml(r.notice.title)}</button><small>${escapeHtml(r.km===null?"동일 시군구 · 거리 미확인":r.km.toFixed(1)+"km · 직선거리")} · ${escapeHtml(getNoticePhase(r.notice).label)}</small><span>${escapeHtml(r.models.map(m=>m.housingType+" · "+m.area+"㎡ · "+formatPrice(m.price)).join(" / "))}</span><span>기준 단지 동일 가격 기준 최저액 대비 ${escapeHtml(r.price===r.baseline?"동일":(r.price>r.baseline?"+":"−")+formatPrice(Math.abs(r.price-r.baseline)))}</span>${state.sharedCompare?"":`<button type="button" data-nearby-add="${escapeAttribute(r.notice.id)}">${state.compared?.includes(n.id)&&state.compared?.includes(r.notice.id)?"비교함에 담김":"두 단지 비교함에 담기"}</button>`}</article>`).join(""):'<p class="detail-caution">확인된 동일 면적급·가격 기준의 주변 공고가 없습니다.</p>';
 }
 
 function renderTimelineRow(label, start, end = "") {

@@ -49,3 +49,10 @@ test("merged model cell requires exact private and valid residential and contrac
  const conflict={pages:[{page:7,text:doc.pages[0].text.replace("84B1 84.9195 25.4805 110.4000 84.2004 194.6004","84B1 84.9195 26.4805 111.4000 84.2004 195.6004")}]};
  assert.equal(uniqueRow(tableRows(conflict),m),null);
 });
+
+test("official separately printed nominal label B only aliases exact area with validated contract total",()=>{
+ const doc={pages:[{page:3,text:"주택형 전용면적 공용면적 주택공급면적 소계 기타공용 계약면적\n02 59.9668 59B 59.9668 19.0375 79.0043 55.0269 134.0312 80.8022 3"}]};
+ const rows=tableRows(doc);
+ assert.equal(rows.find(r=>r.housingType==="59.9668B")?.supplyArea,79.0043);
+ assert.equal(tableRows({pages:[{page:3,text:doc.pages[0].text.replace("134.0312","134.0300")}]}).some(r=>r.housingType==="59.9668B"),false);
+});

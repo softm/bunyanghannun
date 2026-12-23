@@ -88,7 +88,7 @@ export function matchRegisterModels(project,notice,title,units,areas,asOf){
  if(!title.length||title.some(r=>norm(r.bldNm)!==norm(project.name)||!date(r.useAprDay)||String(r.useAprDay)>asOf||String(r.useAprDay)>String(notice.publishedAt??"").replaceAll("-",""))){output.status="title-or-approval-mismatch";return output;}
  output.approvalDates=approvalDates;
  const inProject=r=>!r.bldNm||norm(r.bldNm)===norm(project.name);
- const byUnit=new Map(), duplicates=new Set(), perUnit=new Map(), distinctRows=new Set();
+ const byUnit=new Map(), duplicates=new Set(), perUnit=new Map(), distinctRows=new Set(), repeatedStairLabels=new Map();
  for(const r of units){const k=unitKey(r);if(!k||title.length>1&&!String(r.dongNm??"").trim()||!inProject(r)){output.status="unit-identity-mismatch";return output;}if(byUnit.has(k))duplicates.add(k);byUnit.set(k,r);}
  if(duplicates.size){output.status="duplicate-unit-key";return output;}
  for(const r of areas){
@@ -101,15 +101,20 @@ export function matchRegisterModels(project,notice,title,units,areas,asOf){
    output.unknownPurposeSummary[label]=(output.unknownPurposeSummary[label]||0)+1;
    // Only export exact strings made entirely of public-purpose vocabulary and punctuation.
    // No floor number, unit, building ID, or arbitrary free text leaves the runner.
-   const vocab=/주거공용|기타공용|공동주택|아파트|연립주택|다세대주택|계단실|계단|복도|승강기홀|승강기|엘리베이터홀|엘리베이터|공동현관|공용면적|공용부분|공용부|공용|벽체|주차장|관리사무소|기계실|전기실|경비실|주민공동시설|부대복리시설|지하|지상|옥탑|창고|피트|홀|현관|방재실|다목적실|경로당|어린이집|기타|층|부분|면적|시설|전실|외벽|내벽|벽|통로|및|과|별|공간|공동|주거|주택|건축물|PIT|E\/V|EV|[\s,/·ㆍ:;()+.\-~]/gi;
+   const vocab=/주거공용|기타공용|공동주택|아파트|연립주택|다세대주택|계단실|계단|복도|승강기홀|승강기|엘리베이터홀|엘리베이터|공동현관|공용면적|공용부분|공용부|공용|벽체|주차장|관리사무소|기계실|전기실|경비실|주민공동시설|부대복리시설|지하|지상|옥탑|창고|피트|홀|현관|방재실|다목적실|경로당|어린이집|기타|층|부분|면적|시설|전실|외벽|내벽|벽|통로|및|과|별|공간|공동|주거|주택|건축물|PIT|E\/V|EV|옥외|옥내|외부|내부|연결|대피|방풍|출입|승강장|승강|공조|샤프트|실|건물|지붕|층|\d{1,2}층|[\s,/·ㆍ:;()\[\]+.\-~&、ㆍ\u318D]/gi;
    const exact=p.length<=120&&!p.replace(vocab,"")?p||"(빈값)":"(비공개 용어 포함)";
    const context=[exact,["주건축물","부속건축물"].includes(r.mainAtchGbCdNm)?r.mainAtchGbCdNm:"미확인",["지상","지하","옥탑"].includes(r.flrGbCdNm)?r.flrGbCdNm:"미확인",["공동주택","아파트","계단실","기타","주차장"].includes(r.mainPurpsCdNm)?r.mainPurpsCdNm:"미확인"].join(" / ");
    output.unknownExactUsage[context]=(output.unknownExactUsage[context]||0)+1;
+   // Repeated use-category text is public register metadata, not dwelling data.
+   // Allow only aggregate staircase labels containing floor/circulation terms;
+   // no unit/address markers, digits outside floor designation or other IDs.
+   if(project.name==="연수서해그랑블5단지"&&p.length<=100&&p.includes("계단실")&&p.includes("지하")&&!/주소|번지|성명|이름|호수|\d+동|\d+호|[0-9]/.test(p.replace(/\d{1,2}층/g,""))&&/^[가-힣a-zA-Z0-9\s()/,·ㆍ.\-+&\[\]~]+$/.test(p))repeatedStairLabels.set(p,(repeatedStairLabels.get(p)||0)+1);
 
   }
   if(!k||!byUnit.has(k)||!inProject(r)){output.status="unmatched-area-row";return output;}
   if(!perUnit.has(k))perUnit.set(k,[]);perUnit.get(k).push(r);
  }
+ output.repeatedStairUsage=Object.fromEntries([...repeatedStairLabels].filter(([,count])=>count>=5));
  if([...byUnit.keys()].some(k=>!perUnit.get(k)?.some(r=>commonKind(r)==="exclusive"))){output.status="incomplete-unit-area-coverage";return output;}
  for(const rows of perUnit.values()){
   const ex=round(rows.filter(r=>commonKind(r)==="exclusive").reduce((a,r)=>a+(positiveNumber(r.area)||0),0));

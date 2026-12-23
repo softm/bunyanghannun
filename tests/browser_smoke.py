@@ -86,11 +86,21 @@ try:
             expect(page.locator("#compareTable")).to_contain_text("전용 기준 평당가")
             expect(page.locator("#compareTable")).to_contain_text("1,353만원/평")
             expect(page.locator("#compareTable")).to_contain_text("주택형별 최고 공급금액")
+            with page.expect_download() as download:
+                page.locator("#saveCompareImage").click()
+            assert download.value.suggested_filename.endswith(".png")
+            assert download.value.path().read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+            page.evaluate("Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>true}); Object.defineProperty(navigator,'share',{configurable:true,value:async v=>{window.sharedImage=v.files[0].type}})")
+            page.locator("#shareCompareImage").click()
+            assert page.evaluate("window.sharedImage")== "image/png"
             page.locator("#compareChoices input").uncheck()
             expect(page.locator("#compareTable")).to_contain_text("비교할 관심 단지를 선택하세요")
             page.locator("#compareChoices input").check()
             page.locator("#compareTable [data-compare-open]").click()
             expect(page.locator("#detailContent")).to_contain_text("공급 기준 평당가")
+            expect(page.locator("#nearbyResults")).to_contain_text("마감 C")
+            expect(page.locator("#nearbyResults")).to_contain_text("2억 5,000만원")
+            expect(page.locator("#nearbyResults")).not_to_contain_text("검증 B")
             page.locator("#closeDetailButton").click()
             page.locator("#calendarTab" if width>=680 else ".bottom-nav [data-view-target=calendar]").click()
             expect(page.locator("#calendarGrid")).to_be_visible()
