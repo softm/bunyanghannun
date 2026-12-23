@@ -1,0 +1,68 @@
+// Compare the production baseline and isolated fresh snapshot; never mutate either.
+import { pathToFileURL } from "node:url";
+import { readFile, writeFile } from "node:fs/promises";
+import { isRentalNotice, normaliseMoveIn, positiveNumber, sanitiseNotice, validSite, officialSite } from "../public/js/quality.js";
+
+export function audit(old, fresh) {
+  const eligible = old.notices.filter(n=>!isRentalNotice(n));
+  const oldById = new Map(eligible.map(n=>[n.id,sanitiseNotice(n)]));
+  const next = fresh.notices.filter(n=>!n.stale && !isRentalNotice(n));
+  const matched = next.filter(n=>oldById.has(n.id));
+  const fields = {
+    price: n=>positiveNumber(n.minPriceTenThousand),
+    exclusive: n=>positiveNumber(n.minAreaSquareMeter),
+    supply: n=>positiveNumber(n.minSupplyAreaSquareMeter),
+    moveIn: n=>normaliseMoveIn(n.moveIn)||null,
+    coordinates: n=>n.sites?.some(s=>officialSite(s,n)) ? true : null
+  };
+  const coverage = (rows, f) => {
+    const present = rows.filter(n=>f(n)!=null).length;
+    return {total:rows.length,present,missing:rows.length-present,missingPct:rows.length?+(100*(rows.length-present)/rows.length).toFixed(2):null};
+  };
+  const issues = [];
+  for(const n of next) {
+    for(const [min,max,modelKey] of [["minPriceTenThousand","maxPriceTenThousand","priceTenThousand"],["minAreaSquareMeter","maxAreaSquareMeter","exclusiveArea"],["minSupplyAreaSquareMeter","maxSupplyAreaSquareMeter","supplyArea"]]) {
+      const values=(n.models||[]).map(m=>positiveNumber(m[modelKey])).filter(v=>v!==null);
+      if (values.length && (Math.min(...values)!==n[min] || Math.max(...values)!==n[max])) issues.push({id:n.id,field:modelKey,reason:"model range mismatch"});
+      if (positiveNumber(n[min]) && positiveNumber(n[max]) && n[min]>n[max]) issues.push({id:n.id,field:modelKey,reason:"reversed range"});
+    }
+    if(n.moveIn && normaliseMoveIn(n.moveIn)!==n.moveIn) issues.push({id:n.id,field:"moveIn",reason:"invalid month"});
+    if((n.sites||[]).some(s=>!validSite(s)||!officialSite(s,n))) issues.push({id:n.id,field:"coordinates",reason:"invalid provenance or range"});
+  }
+  const paired = Object.fromEntries(Object.entries(fields).map(([key,f])=>{
+    const before=matched.map(n=>oldById.get(n.id));
+    const both=matched.filter(n=>f(oldById.get(n.id))!=null&&f(n)!=null);
+    const changes=both.filter(n=>f(oldById.get(n.id))!==f(n));
+    return [key,{old:coverage(before,f),fresh:coverage(matched,f),bothPresent:both.length,changed: key==="coordinates"?null:changes.length}];
+  }));
+  const distanceMeters=(a,b)=>{
+    const rad=Math.PI/180, dLat=(b.lat-a.lat)*rad, dLng=(b.lng-a.lng)*rad;
+    return 6371000*2*Math.asin(Math.min(1,Math.sqrt(Math.sin(dLat/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin(dLng/2)**2)));
+  };
+  const coordinatePairs=[];
+  for(const n of matched) for(const site of n.sites||[]) {
+    const oldSite=(oldById.get(n.id).sites||[]).find(s=>s.address.replace(/\s/g,"")===site.address.replace(/\s/g,""));
+    if(oldSite) coordinatePairs.push(Math.round(distanceMeters(oldSite,site)));
+  }
+  const coordinateComparison={matchedAddressPairs:coordinatePairs.length,within100m:coordinatePairs.filter(m=>m<=100).length,over100m:coordinatePairs.filter(m=>m>100).length,maxDifferenceMeters:coordinatePairs.length?Math.max(...coordinatePairs):null};
+  const breakdown=Object.fromEntries([...new Set(next.map(n=>n.source+":"+n.type))].sort().map(k=>{
+    const rows=next.filter(n=>n.source+":"+n.type===k);
+    return [k,{count:rows.length,fields:Object.fromEntries(Object.entries(fields).map(([key,f])=>[key,coverage(rows,f)])),
+      modelStatus:Object.fromEntries([...new Set(rows.map(n=>n.modelStatus||"not-applicable"))].map(status=>[status,rows.filter(n=>(n.modelStatus||"not-applicable")===status).length]))}];
+  }));
+  return {baselineAt:old.generatedAt,freshAt:fresh.generatedAt,sourceStatus:fresh.sources.map(({id,status,message})=>({id,status,message})),
+    counts:{old:old.notices.length,oldRental:old.notices.length-eligible.length,fresh:fresh.notices.length,freshRental:fresh.notices.filter(isRentalNotice).length,stale:fresh.notices.filter(n=>n.stale).length,matched:matched.length,new:next.length-matched.length,oldUnmatched:eligible.length-matched.length},
+    coverage:Object.fromEntries(Object.entries(fields).map(([key,f])=>[key,{old:coverage([...oldById.values()],f),fresh:coverage(next,f)}])),
+    baselineRawAreaLabeledExclusive:eligible.filter(n=>n.source==="applyhome"&&!n.areaBasis&&positiveNumber(n.minAreaSquareMeter)).length,
+    baselineRawCoordinates:eligible.filter(n=>n.sites?.some(validSite)).length,
+    paired,coordinateComparison,breakdown,issues};
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [oldPath,freshPath,outPath]=process.argv.slice(2);
+  const old=JSON.parse(await readFile(oldPath,"utf8")), fresh=JSON.parse(await readFile(freshPath,"utf8"));
+  const report=audit(old,fresh);
+  await writeFile(outPath,JSON.stringify(report,null,2)+"\n");
+  console.log("AUDIT_SUMMARY "+JSON.stringify({...report,breakdown:undefined,issues:report.issues.slice(0,10),issueCount:report.issues.length}));
+  console.log("AUDIT_BY_TYPE "+JSON.stringify(report.breakdown));
+  if(report.issues.length || report.counts.freshRental || report.counts.stale || fresh.status!=="ready" || !fresh.notices.length) process.exitCode=1;
+}
