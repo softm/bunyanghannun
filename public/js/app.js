@@ -1,3 +1,4 @@
+import { resolveBlocks } from "./block-sites.js";
 import { areaOf, createAtlas } from "./atlas.js";
 let atlas;
 import {
@@ -161,6 +162,7 @@ async function loadData() {
   if (!Array.isArray(envelope.notices)) throw new Error("Invalid notice data envelope");
   state.envelope = envelope;
   state.notices = envelope.notices.filter((notice) => notice?.id && notice?.title && NOTICE_TYPES.includes(notice.type));
+  resolveBlocks(state.notices);
   state.calendarEvents = buildCalendarEvents(state.notices);
   const nearest = state.calendarEvents.find((event) => event.date >= todayKey()) || state.calendarEvents.at(-1);
   if (nearest) {
@@ -356,7 +358,7 @@ function openDetail(id) {
       <div class="detail-badges"><span class="badge phase ${phase.tone}">${escapeHtml(phase.label)}</span><span class="badge">${escapeHtml(notice.type || "공고")}</span>${notice.stale ? '<span class="badge">이전 수집본</span>' : ""}</div>
       <h3 class="detail-title">${escapeHtml(notice.title)}</h3>
       <p class="detail-address">${escapeHtml(notice.address || [notice.region, notice.district].filter(Boolean).join(" ") || "주소 원문 확인")}</p>
-      ${(notice.sites || []).map(site=>`<a class="address-map" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(site.address)}">공급 위치 · ${escapeHtml(site.address)} ↗</a>`).join("<br>")}
+      ${(notice.sites || []).map(site=>`<a class="address-map" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(site.representative ? site.name : site.address)}">${site.representative?"단지 대표 위치":"공급 위치"} · ${escapeHtml(site.address)} ↗</a>`).join("<br>")}
       ${notice.address && !notice.sites?.length ? `<a class="address-map" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(notice.address)}">네이버 지도에서 주소 검색 ↗</a>` : ""}
       <div class="detail-primary-date"><span><small>접수 기간</small><strong>${escapeHtml(formatDateRange(notice.applyStart, notice.applyEnd))}</strong></span><b>${escapeHtml(getDday(date))}</b></div>
     </section>

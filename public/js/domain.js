@@ -100,7 +100,7 @@ export function filterNotices(notices, filters = {}, now = new Date()) {
     if (filters.phase && !["all", "active"].includes(filters.phase) && phase !== filters.phase) return false;
     if (filters.savedIds && !filters.savedIds.has(notice.id)) return false;
     if (!query) return true;
-    const haystack = [notice.title, notice.region, notice.district, notice.address, notice.type, notice.subtype, notice.sourceName]
+    const haystack = [notice.title, notice.region, notice.district, notice.address, notice.siteQuery, ...(notice.sites || []).map(site=>site.address), notice.type, notice.subtype, notice.sourceName]
       .filter(Boolean)
       .join(" ")
       .toLocaleLowerCase("ko-KR");
