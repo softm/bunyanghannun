@@ -190,6 +190,29 @@ class Test(unittest.TestCase):
     cache={"districts":{prefix:{"months":{"202611":record([{**row(),"parcel":"12"}]*5+[{**row(),"parcel":"11"}])}}}}
     candidates=h.candidates({"notices":[n]},cache,today)
     self.assertLess(candidates.index(prefix+" 반포동 12"),candidates.index(b))
+ def test_stage10_rotation_and_coordinate_gain(self):
+    q="경기도 광명시";m="202611";m2="202610"
+    high={**record([row()]),"counts":{"cancelled":20},"refreshCount":1}
+    low={**record([row()]),"counts":{"cancelled":7}}
+    c={"lastStage9Refresh":today.isoformat(),"lastSampleRefresh":today.isoformat(),"districts":{prefix:{"months":{m:high,m2:low}},q:{"months":{m:low}}}}
+    months=[m,m2,"202609","202608","202607","202606"]
+    planned=h.plan(c,{prefix:[n],q:[n]},months,today,8,"stage10")
+    self.assertEqual(set(planned[:2]),{(prefix,m2),(q,m)})
+    c["refreshSweeps"]={"stage10":[prefix+"|"+m2,q+"|"+m]}
+    self.assertNotIn((prefix,m2),h.plan(c,{prefix:[n],q:[n]},months,today,8,"stage10"))
+    data={"notices":[n]}
+    c={"districts":{prefix:{"months":{m:record([{**row(),"parcel":"12"}]*5+[row()])}}}}
+    before=h.coordinate_quality(data,c,{},today)
+    highaddr=prefix+" 반포동 12";reg={highaddr:{**point(highaddr),"checked":today.isoformat()}}
+    after=h.coordinate_quality(data,c,reg,today)
+    self.assertEqual(after["locatedTrades"]-before["locatedTrades"],5)
+    self.assertNotIn(highaddr,h.candidates(data,c,today,reg))
+    self.assertEqual(after["uniqueParcelAddresses"],2)
+ def test_code_change_preserves_prior_ready_month(self):
+    c={"districts":{prefix:{"code":"11650","months":{"202611":record([row()])}}}}
+    with self.assertRaisesRegex(ValueError,"explicit migration"):
+      h.collect({"notices":[n]},c,today,"key","",8,official_codes={prefix:"11680"})
+    self.assertEqual(c["districts"][prefix]["months"]["202611"]["rows"],[row()])
  def test_rotation(self):
     p={prefix:[1],"경기도 광명시":[1]}
     cache={"attempts":{prefix+"|202611":1}}

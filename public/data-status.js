@@ -159,6 +159,10 @@ async function loadTradeStatus(){
     $("#trade-dual").textContent="양 기관 일치 "+formatCount(s.dualVerifiedDistricts)+"곳 · 폐지 이전 "+formatCount(s.historicalDistricts)+"곳 · 충돌 "+formatCount(s.conflicts)+"곳";
     $("#trade-located").textContent=pct(s.locatedTrades,s.validTrades);
     $("#trade-trades").textContent=formatCount(s.locatedTrades)+" / "+formatCount(s.validTrades)+"건";
+    if(tradeReport.coordinateQuality){
+      const q=tradeReport.coordinateQuality;
+      $("#trade-trades").textContent+=" · 최신 거래 지번 "+formatCount(q.locatedParcelAddresses)+"/"+formatCount(q.uniqueParcelAddresses)+"개 확인";
+    }
     $("#trade-cancelled").textContent=formatCount(s.cancelledExcluded)+"건";
     $("#trade-unknown").textContent="취소여부 미확인 "+formatCount(s.cancellationUnknown)+"건 제외 · 재조회 "+formatCount(s.refreshedMonths)+"월 · 최근 "+(s.lastRefresh||"미확인");
     msg.textContent="기준일 "+data.generatedAt+" (한국시간) · 단계별 수집 결과. 운영 전체 데이터와 별도일 수 있습니다.";

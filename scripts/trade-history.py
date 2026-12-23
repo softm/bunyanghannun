@@ -117,7 +117,7 @@ def set_attempt(d,m,today,status,reason=None):
 def coverage(cache,prefixes,months,today):
     records=[cache.get("districts",{}).get(p,{}).get("months",{}).get(m) for p in prefixes for m in months if applicable(cache,p,m) and p not in cache.get("codeConflicts",{})]
     return {"collected":sum(ready_record(r) for r in records),"applicable":sum(applicable(cache,p,m) for p in prefixes for m in months),"readyRecords":sum(ready_record(r) for d in cache.get("districts",{}).values() for r in d.get("months",{}).values())}
-def plan(cache,prefixes,months,today,limit):
+def plan(cache,prefixes,months,today,limit,refresh_sweep=None):
     attempts=cache.get("attempts",{})
     def record(p,m):return cache.get("districts",{}).get(p,{}).get("months",{}).get(m)
     def round_robin(pool,n):
@@ -154,18 +154,32 @@ def plan(cache,prefixes,months,today,limit):
     elif not refresh_queue and limit>=4 and cache.get("lastSampleRefresh")!=today.isoformat():
         ready=[(p,m) for p in prefixes for m in months[:3] if applicable(cache,p,m) and ready_record(record(p,m)) and retry_allowed(cache,p,m) and record(p,m).get("rows")]
         if ready:refresh_queue=[min(ready,key=lambda x:(attempts.get(x[0]+"|"+x[1],0),months.index(x[1]),x[0]))]
+    if refresh_sweep and limit>=8:
+        # Rotate cancellation-bearing recent months, even for consecutive runs on
+        # the same date. A retry of an identical sweep does not repeat success.
+        done=set(cache.get("refreshSweeps",{}).get(refresh_sweep,[]))
+        candidates=[(p,m) for p in prefixes for m in months[:3] if applicable(cache,p,m) and ready_record(record(p,m))
+                    and retry_allowed(cache,p,m) and record(p,m).get("rows") and p+"|"+m not in done]
+        candidates.sort(key=lambda x:(record(*x).get("refreshCount",0),-record(*x).get("counts",{}).get("cancelled",0),attempts.get(x[0]+"|"+x[1],0),months.index(x[1]),x[0]))
+        chosen=[];districts={x.split("|")[0] for x in done}
+        for p,m in candidates:
+            if len(chosen)+len(done)>=2:break
+            if p in districts:continue
+            chosen.append((p,m));districts.add(p)
+        refresh_queue=list(dict.fromkeys(chosen+refresh_queue))
     refresh_queue=list(dict.fromkeys(lineage+refresh_queue))[:max(1,limit//4)]
     historical_first=[(p,m) for p,ms in sorted(missing.items()) for m in ms if historical_probe(cache,p,m)]
     backfill=list(dict.fromkeys(historical_first+round_robin(missing,limit-len(refresh_queue))))[:limit-len(refresh_queue)]
     extra=round_robin(refresh,limit)
     return list(dict.fromkeys(refresh_queue+backfill+extra))[:limit]
-def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=None,conflicts=None,metadata=None,checkpoint=None):
+def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=None,conflicts=None,metadata=None,checkpoint=None,refresh_sweep=None):
     months=api.months_before(today,12);cache.setdefault("districts",{});cache.setdefault("attempts",{})
     if metadata:
         for k in ("aliases","periods","historyCrosswalk"):cache[k]=metadata.get(k,{})
         official_codes={**(official_codes or {}),**metadata.get("historical",{})}
     prefixes=scoped_targets(data,cache)
     cache["sequence"]=cache.get("sequence",0);cache["version"]=1
+    original_keys={(p,m) for p,d in cache["districts"].items() for m,r in d.get("months",{}).items() if ready_record(r)}
     # Preserve historical results, including out-of-scope months and districts.
     official_codes=official_codes or {};conflicts=conflicts or {};cache["codeConflicts"]=conflicts;known=set(api.PILOT)|set(official_codes)|{p for p,d in cache["districts"].items() if d.get("code")}
     # Code authorization failure is distinct from MOLIT trade failure. Still backfill already verified districts.
@@ -173,16 +187,17 @@ def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=Non
         if p not in prefixes:continue
         d=cache["districts"].setdefault(p,{"months":{}})
         if d.get("code") and d["code"]!=code:
+            # Fail closed before checkpointing a remap that would remove ready keys.
+            if any(ready_record(r) for r in d["months"].values()):raise ValueError("district code changed with ready months; explicit migration required")
             d.setdefault("historicalCodes",{})[d["code"]]=d["months"];d["months"]={}
         d["code"]=code
     eligible={p:v for p,v in prefixes.items() if p not in conflicts}
-    queue=plan(cache,eligible,months,today,limit)
+    queue=plan(cache,eligible,months,today,limit,refresh_sweep)
     if any(p not in known for p,m in queue):
-        extra=plan(cache,{p:v for p,v in prefixes.items() if p in known and p not in conflicts},months,today,limit)
+        extra=plan(cache,{p:v for p,v in prefixes.items() if p in known and p not in conflicts},months,today,limit,refresh_sweep)
         queue=list(dict.fromkeys(queue+extra))
     audit={"targetDistricts":len(targets(data)),"targetMonths":len(targets(data))*12,"uniqueDistricts":len(prefixes),"uniqueApplicableMonths":sum(applicable(cache,p,m) for p in prefixes for m in months),"attempted":[]}
     audit["before"]=coverage(cache,prefixes,months,today)
-    original_keys={(p,m) for p,d in cache["districts"].items() for m,r in d.get("months",{}).items() if ready_record(r)}
     audit["planned"]=len(queue);audit["stopReason"]="queue-complete" if key else "no-key"
     start=time.monotonic();failures=0;code_blocked=False
     if key:
@@ -220,7 +235,11 @@ def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=Non
                 if kind=="refresh" and fresh(old,today,m):
                     cache["lastSampleRefresh"]=today.isoformat()
                     if m in months[:3]:cache["lastStage9Refresh"]=today.isoformat()
-                if kind=="refresh":cache["lastRefresh"]=today.isoformat()
+                if kind=="refresh":
+                    cache["lastRefresh"]=today.isoformat()
+                    if refresh_sweep and m in months[:3]:
+                        sweep=cache.setdefault("refreshSweeps",{}).setdefault(refresh_sweep,[])
+                        if p+"|"+m not in sweep:sweep.append(p+"|"+m)
                 d["months"][m]={"status":"ready","checked":today.isoformat(),"sourceUrl":api.SOURCE if detail else api.BASIC,"rows":rows,"counts":dict(counts),"refreshCount":(old or {}).get("refreshCount",0)+(kind=="refresh")}
                 probe=historical_probe(cache,p,m)
                 if probe:
@@ -326,7 +345,7 @@ def rows_ready(cache,today,prefixes=None):
         for m,r in d.get("months",{}).items():
             if m in api.months_before(today,12) and applicable(cache,p,m) and fresh(r,today,m):
                 for row in visible_rows(cache,p,m,r):yield p,m,row
-def candidates(data,cache,today):
+def candidates(data,cache,today,registry=None):
     # Prioritize single-parcel origins then actual same-district trades of requested floor-area classes.
     groups=defaultdict(set);exact_groups=defaultdict(set);addresses={};weights=Counter();district_targets=scoped_targets(data,cache)
     for p,records in district_targets.items():
@@ -344,13 +363,19 @@ def candidates(data,cache,today):
             weights[a]+=1
             priority=1 if int(r["area"]) in exact_groups[p,r["dong"]] else 2 if int(r["area"]) in groups[p] or r.get("historyStatus") else 4
             addresses[a]=min(addresses.get(a,4),priority)
-    ordered=[sorted((a for a,v in addresses.items() if v==i),key=lambda a:(-weights[a],a)) for i in range(5)]
+    registry=registry or {}
+    def pending(a):
+        # Keep verified cache entries; allow the geocoder's existing expiry policy.
+        try:age=(today-dt.date.fromisoformat(registry.get(a,{}).get("checked",""))).days
+        except ValueError:age=999
+        return not (point(registry,a) and 0<=age<90)
+    ordered=[sorted((a for a,v in addresses.items() if v==i and pending(a)),key=lambda a:(-weights[a],a)) for i in range(5)]
     from collections import deque
     ordered=[deque(a) for a in ordered]
-    volume=deque(sorted(weights,key=lambda a:(-weights[a],a)))
+    volume=deque(sorted((a for a in weights if pending(a)),key=lambda a:(-weights[a],a)))
     result=[];seen=set()
     while any(ordered) or volume:
-        for queue in (ordered[0],volume,volume,ordered[1],volume,ordered[2],ordered[3],ordered[4]):
+        for queue in (ordered[0],volume,volume,volume,ordered[1],volume,volume,ordered[2],ordered[3],ordered[4]):
             while queue and queue[0] in seen:queue.popleft()
             if queue:
                 a=queue.popleft();seen.add(a);result.append(a)
@@ -361,6 +386,14 @@ def point(registry,a):
     lat,lng=r.get("lat"),r.get("lng")
     if not isinstance(lat,(int,float)) or not isinstance(lng,(int,float)) or not 33<=lat<39 or not 124<lng<132:return None
     return lat,lng
+def coordinate_quality(data,cache,registry,today):
+    total=located=addressable=0;weights=Counter()
+    for p,m,row in rows_ready(cache,today,scoped_targets(data,cache)):
+        total+=1;a=address(p,row)
+        if a:
+            addressable+=1;weights[a]+=1
+            if point(registry,a):located+=1
+    return {"validTrades":total,"addressableTrades":addressable,"locatedTrades":located,"uniqueParcelAddresses":len(weights),"locatedParcelAddresses":sum(bool(point(registry,a)) for a in weights)}
 def km(a,b):
     x,y=map(math.radians,a);u,v=map(math.radians,b);h=math.sin((x-u)/2)**2+math.cos(x)*math.cos(u)*math.sin((y-v)/2)**2
     return 6371*2*math.asin(min(1,math.sqrt(h)))
@@ -421,9 +454,9 @@ def status_report(data,cache,registry,today,codes):
        "uniqueApplicableMonths":sum(m["state"]!="not-applicable" for d in districts if not d["duplicate"] for m in d["months"]),
        "uniqueCollectedMonths":sum(d["collectedMonths"] for d in districts if not d["duplicate"]),"refreshedMonths":sum(bool(m["refreshCount"]) for d in districts if not d["duplicate"] for m in d["months"] if m["state"] in ("fresh","stale")),"lastRefresh":cache.get("lastRefresh")})
     sources=[{"url":url,"checked":s.get("checked"),"sha256":s.get("sha256"),"codeCount":len(s.get("codes",{}))} for url,s in codes.get("sources",{}).items()]
-    return {"schemaVersion":1,"generatedAt":today.isoformat(),"months":months,"summary":summary,"districts":districts,"codeSources":sources,"codeErrors":codes.get("errors",{}),"scopeProbes":list(cache.get("scopeProbes",{}).values()),"historyCrosswalkSummary":{p:{"mapped":len(h["dongMap"]),"unresolved":len(h["unresolved"]),"effectiveFrom":h["effectiveFrom"],"effectiveDate":h.get("effectiveDate")} for p,h in cache.get("historyCrosswalk",{}).items()}}
+    return {"schemaVersion":1,"generatedAt":today.isoformat(),"months":months,"summary":summary,"coordinateQuality":coordinate_quality(data,cache,registry,today),"districts":districts,"codeSources":sources,"codeErrors":codes.get("errors",{}),"scopeProbes":list(cache.get("scopeProbes",{}).values()),"historyCrosswalkSummary":{p:{"mapped":len(h["dongMap"]),"unresolved":len(h["unresolved"]),"effectiveFrom":h["effectiveFrom"],"effectiveDate":h.get("effectiveDate")} for p,h in cache.get("historyCrosswalk",{}).items()}}
 def main():
-    p=argparse.ArgumentParser();p.add_argument("mode",choices=["collect","build","status"]);p.add_argument("notices");p.add_argument("cache");p.add_argument("registry");p.add_argument("out");p.add_argument("--district-codes");p.add_argument("--limit",type=int,default=48);p.add_argument("--seconds",type=int,default=240);p.add_argument("--probe-budget",type=int,default=36);p.add_argument("--minimum-cache",type=int,default=0);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("mode",choices=["collect","build","status"]);p.add_argument("notices");p.add_argument("cache");p.add_argument("registry");p.add_argument("out");p.add_argument("--district-codes");p.add_argument("--limit",type=int,default=48);p.add_argument("--seconds",type=int,default=240);p.add_argument("--probe-budget",type=int,default=36);p.add_argument("--minimum-cache",type=int,default=0);p.add_argument("--refresh-sweep");a=p.parse_args()
     if not 1<=a.limit<=120 or not 1<=a.seconds<=600 or not 0<=a.probe_budget<=36 or a.minimum_cache<0:raise SystemExit("invalid budget")
     today=dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date();data=read(a.notices,{});cache=read(a.cache,{})
     if a.mode=="collect":
@@ -448,14 +481,18 @@ def main():
         probe["httpCalls"]=calls;write(str(a.out)+".scope.json",probe);write(a.cache,cache)
         print("SCOPE_PROBES",json.dumps(probe,ensure_ascii=False),flush=True)
         probing=False
-        audit=collect(data,cache,today,None if check["status"]!="ready" or probe.get("stopReason") not in (None,"probe-budget-exhausted","probe-time-budget","probe-consecutive-errors") else key,os.getenv("MOIS_SERVICE_KEY"),a.limit,a.seconds,official_codes,codes.get("conflicts",{}),codes,lambda c:write(a.cache,c))
+        audit=collect(data,cache,today,None if check["status"]!="ready" or probe.get("stopReason") not in (None,"probe-budget-exhausted","probe-time-budget","probe-consecutive-errors") else key,os.getenv("MOIS_SERVICE_KEY"),a.limit,a.seconds,official_codes,codes.get("conflicts",{}),codes,lambda c:write(a.cache,c),a.refresh_sweep)
         audit["httpCalls"]=calls;audit["scopeProbeCalls"]=probe["httpCalls"]
         if check["status"]!="ready":audit["stopReason"]="preflight-"+check.get("error",check["status"])
         elif probe.get("stopReason") not in (None,"probe-budget-exhausted","probe-time-budget","probe-consecutive-errors"):audit["stopReason"]=probe["stopReason"]
         audit["preflight"]=check;audit["networkDiagnostics"]=dict(api.REQUEST_DIAGNOSTICS)
-        write(a.cache,cache);write(a.out,audit);write(str(a.out)+".addresses.json",candidates(data,cache,today));print("HISTORY_AUDIT",json.dumps(audit,ensure_ascii=False))
+        registry=read(a.registry,{})
+        audit["coordinatesBeforeGeocode"]=coordinate_quality(data,cache,registry,today)
+        write(a.cache,cache);write(a.out,audit);write(str(a.out)+".addresses.json",candidates(data,cache,today,registry));print("HISTORY_AUDIT",json.dumps(audit,ensure_ascii=False))
     elif a.mode=="build":
-        result=build(data,cache,read(a.registry,{}),today);write(a.out,result);print("RADIUS_COVERAGE",json.dumps(result["coverage"],ensure_ascii=False))
+        registry=read(a.registry,{})
+        result=build(data,cache,registry,today);write(a.out,result);print("RADIUS_COVERAGE",json.dumps(result["coverage"],ensure_ascii=False))
+        print("COORDINATE_QUALITY",json.dumps(coordinate_quality(data,cache,registry,today),ensure_ascii=False))
     else:
         result=status_report(data,cache,read(a.registry,{}),today,read(a.district_codes,{}) if a.district_codes else {});write(a.out,result);print("TRADE_STATUS",json.dumps(result["summary"],ensure_ascii=False))
 if __name__=="__main__":main()
