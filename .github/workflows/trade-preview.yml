@@ -16,6 +16,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
       - uses: actions/download-artifact@v4
         with:
           name: bunyang-isolated-audit-preview
@@ -32,6 +36,20 @@ jobs:
           SNAP=$(find "$RUNNER_TEMP/trade-snapshot" -path '*/public/data/notices.json' | head -1)
           test -n "$SNAP"
           python scripts/collect-trades.py "$SNAP" "$RUNNER_TEMP/trade-evidence/trades.json" "$RUNNER_TEMP/trade-evidence/audit.json"
+      - name: Validate and build isolated trade preview
+        run: |
+          SNAP=$(find "$RUNNER_TEMP/trade-snapshot" -path '*/public/data/notices.json' | head -1)
+          cp "$SNAP" public/data/notices.json
+          cp "$RUNNER_TEMP/trade-evidence/trades.json" public/data/trades.json
+          python tests/trades_collector_test.py
+          npm run verify
+          python -m pip install playwright
+          export CHROMIUM_BIN="$(command -v google-chrome || command -v chromium || true)"
+          if [ -z "$CHROMIUM_BIN" ]; then
+            unset CHROMIUM_BIN
+            python -m playwright install --with-deps chromium
+          fi
+          python tests/trade_live_preview.py dist "$RUNNER_TEMP/trade-evidence"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

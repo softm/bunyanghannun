@@ -1,6 +1,7 @@
 import { getNoticePhase } from "./domain.js";
 import { positiveNumber, validSite } from "./quality.js";
-import { unitPriceSummary } from "./compare.js";
+import { tradeMarker } from "./trades.js";
+import { unitPriceSummary, sameAreaGroups } from "./compare.js";
 import { centers } from "./centers.js";
 
 export function areaOf(notice) {
@@ -83,10 +84,11 @@ export function matchesSite(query,address) {
   return !!admin && address.startsWith(admin+" ") && normalize(address)===normalize(query);
 }
 
-export function markerLabel(rows, approximate, zoom, priceMode="total") {
+export function markerLabel(rows, approximate, zoom, priceMode="total",tradeGroup="84") {
   if (approximate) return rows.length > 1 ? String(rows.length) : "권역";
   if (rows.length > 1) return String(rows.length);
   if (zoom < 11) return "분";
+  if(priceMode==="trade")return tradeMarker(rows[0],tradeGroup);
   if(["exclusive","supply"].includes(priceMode)){
     const summary=unitPriceSummary(rows[0]||{}),r=summary[priceMode];
     return r?(rows[0].source==="lh"?"평균 ":"")+Math.round(r.min).toLocaleString("ko-KR")+"만/평":"평당가 미확인";
@@ -122,7 +124,9 @@ export function createAtlas(detail, refresh, saved, notify) {
   let priceMode="total";
   const priceControl=byId("mapPriceMode"),legend=panel.querySelector(".price-map-legend");
   const baseLegend=legend.textContent;
-  priceControl.addEventListener("change",()=>{priceMode=priceControl.value;legend.textContent=priceMode==="total"?baseLegend:(priceMode==="exclusive"?"전용":"공급")+"면적 기준 최저 평당가 (만원/평) · LH 평균, 청약홈 최고액 기준 · 대표/권역 별도";close();refresh();});
+  const tradeGroupControl=byId("tradeMapGroup");
+  tradeGroupControl.addEventListener("change",()=>{close();refresh();});
+  priceControl.addEventListener("change",()=>{priceMode=priceControl.value;byId("tradeMapGroupLabel").hidden=priceMode!=="trade";legend.textContent=priceMode==="trade"?"분양 단지 위치에 동일 법정동·전용면적급 매매 중위가 표시(3건 이상) · 거래 위치 아님":priceMode==="total"?baseLegend:(priceMode==="exclusive"?"전용":"공급")+"면적 기준 최저 평당가 (만원/평) · LH 평균, 청약홈 최고액 기준 · 대표/권역 별도";close();refresh();});
   let markers=[], pending=false, error="", savedOnly=false, origin=0;
   const attempted=new Set(), cache=new Map();
   let calls=0, stopped=false;
@@ -256,7 +260,7 @@ export function createAtlas(detail, refresh, saved, notify) {
         : group.address+(group.representative?" · 단지 대표 위치":" · 공급 주소 위치");
       const period=document.createElement("span");
       period.className="period";
-      period.textContent="접수 "+([...new Set([row.applyStart,row.applyEnd].filter(Boolean))].join(" ~ ") || "일정 원문 확인")+" · "+markerLabel([row],false,13,priceMode);
+      period.textContent="접수 "+([...new Set([row.applyStart,row.applyEnd].filter(Boolean))].join(" ~ ") || "일정 원문 확인")+" · "+markerLabel([row],false,13,priceMode,tradeGroupControl.value);
       b.append(name,period,document.createTextNode(location+" · "+(row.totalUnits?row.totalUnits+"세대":row.type)+" · 상세 보기"));
       b.onclick=()=>detail(row.id);
       sheet.append(b);
@@ -290,7 +294,7 @@ export function createAtlas(detail, refresh, saved, notify) {
       const el=document.createElement("div");
       el.className="salePin"+(group.approximate?" approx":group.representative?" representative":"")+(active?" picked":zoom<11?" dot":"");
       const pin=document.createElement("i");
-      pin.textContent=(group.representative && zoom>=11 ? "대표 " : "")+markerLabel(group.rows,group.approximate,zoom,priceMode);
+      pin.textContent=(group.representative && zoom>=11 ? "대표 " : "")+markerLabel(group.rows,group.approximate,zoom,priceMode,tradeGroupControl.value);
       if (!group.approximate && group.rows.length === 1 && zoom >= 11) {
         el.classList.add("price", getNoticePhase(group.rows[0]).id);
       }
@@ -351,6 +355,15 @@ export function createAtlas(detail, refresh, saved, notify) {
   }
   function update(rows,filter) {
     items=rows;
+    const groupOptions=sameAreaGroups(rows),selectedGroup=tradeGroupControl.value;
+    const validGroups=[...new Set([59,84,...groupOptions])].sort((a,b)=>a-b);
+    const signatureGroups=validGroups.join(",");
+    if(tradeGroupControl.dataset.groups!==signatureGroups){
+     tradeGroupControl.dataset.groups=signatureGroups;
+     tradeGroupControl.replaceChildren(...validGroups.map(g=>new Option(g+"㎡급",String(g))));
+     tradeGroupControl.value=selectedGroup||"84";
+     if(!tradeGroupControl.value)tradeGroupControl.value="84";
+    }
     if(signature!==filter){
       if(signature)cancelLocation();
       signature=filter;bounded=false;close();

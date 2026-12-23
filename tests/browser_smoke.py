@@ -33,6 +33,8 @@ rows.append({**row("r","행복주택 임대 테스트",0,9,84.92,10000,"2027-01"
 # Real folio locations differ, geocoder returns the exact input.
 for i,n in enumerate(rows): n["address"]="서울특별시 서초구 반포동 "+str(10+i)
 fixture = dict(schemaVersion=1,status="ready",generatedAt=datetime.now(timezone.utc).isoformat(),sources=[],notices=rows)
+months=[(today.replace(day=1)-timedelta(days=i)).strftime("%Y%m") for i in (1,32,63)]
+trade_fixture=dict(schemaVersion=1,status="partial",generatedAt=today.isoformat(),months=months,districts={"서울특별시 서초구":dict(status="ready",sourceUrl="https://www.data.go.kr/data/15126468/openapi.do",cancelledCount=1,unknownCancellationCount=0)},notices={"a":dict(district="서울특별시 서초구",locality="서울특별시 서초구 반포동",groups={"84":"a|84"})},groups={"a|84":dict(count=3,medianPrice=40000,minPrice=38000,maxPrice=42000,recent=[dict(apartment="실거래 검증",dong="반포동",parcel="99",area=84.2,price=p,floor=7,contractDate=months[0][:4]+"-"+months[0][4:]+"-15",buildYear=2020,tradeType="중개거래") for p in (38000,40000,42000)])})
 sdk = r"""
 (()=>{const ev=new WeakMap();class Pt{constructor(x,y){this.x=x;this.y=y}}
 class Map{constructor(host,opts){this.host=host;this.zoom=opts.zoom;this.size={width:host.clientWidth,height:host.clientHeight}}
@@ -60,6 +62,7 @@ try:
             errors=[]
             page.on("pageerror",lambda exc:errors.append(str(exc)))
             page.route("**/data/notices.json?*",lambda route:route.fulfill(json=fixture))
+            page.route("**/data/trades.json?*",lambda route:route.fulfill(json=trade_fixture))
             page.route("https://oapi.map.naver.com/**",lambda route:route.fulfill(content_type="application/javascript",body=sdk))
             page.route("https://**",lambda route:route.abort() if "oapi.map.naver.com" not in route.request.url else route.fallback())
             page.goto(base)
@@ -79,6 +82,10 @@ try:
             expect(page.locator("#detailContent")).to_contain_text("주거공용 25㎡ (공급−전용)")
             expect(page.locator("#detailContent")).to_contain_text("최초 공고 참조")
             expect(page.locator("#detailContent")).to_contain_text("공식 데이터 면적")
+            expect(page.locator("#tradeResults")).to_contain_text("실거래 검증")
+            expect(page.locator("#tradeResults")).to_contain_text("12.5%")
+            expect(page.locator("#tradeResults")).to_contain_text("7층")
+            expect(page.locator("#tradeResults")).to_contain_text("취소 제외 1건")
             page.locator("#closeDetailButton").click()
             page.locator("#noticeGrid .save-button").click()
             page.locator("#savedTab" if width>=680 else ".bottom-nav [data-view-target=saved]").click()
@@ -182,6 +189,9 @@ try:
             expect(page.locator(".salePin.price i").first).to_contain_text("만/평")
             page.locator("#mapPriceMode").select_option("supply")
             expect(page.locator(".salePin.price i").first).to_contain_text("만/평")
+            page.locator("#mapPriceMode").select_option("trade")
+            page.locator("#tradeMapGroup").select_option("84")
+            expect(page.locator(".salePin.price i").first).to_contain_text("실거래")
             page.locator("#mapPriceMode").select_option("total")
             expect(page.locator(".salePin.price i").first).to_contain_text("억")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")

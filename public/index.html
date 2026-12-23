@@ -107,7 +107,7 @@
             <div id="mapTools"></div>
             <div id="mapSheet" role="region" aria-label="선택한 분양 정보" hidden></div>
             <button type="button" id="mapNote" aria-controls="mapSheet" disabled>단지 위치 확인 중</button>
-            <label class="map-price-mode"><span>지도 가격</span><select id="mapPriceMode" aria-label="지도 가격 표시"><option value="total">총 분양가</option><option value="exclusive">전용 평당가</option><option value="supply">공급 평당가</option></select></label>
+            <label class="map-price-mode"><span>지도 가격</span><select id="mapPriceMode" aria-label="지도 가격 표시"><option value="total">총 분양가</option><option value="exclusive">전용 평당가</option><option value="supply">공급 평당가</option><option value="trade">주변 실거래 중위가</option></select></label><label class="map-price-mode" id="tradeMapGroupLabel" hidden><span>전용면적급</span><select id="tradeMapGroup" aria-label="실거래가 전용면적급"><option value="59">59㎡급</option><option value="84" selected>84㎡급</option></select></label>
             <span class="price-map-legend">가격: 주택형별 최고액 중 최저 · 대표: 다필지·개발지 · 권역: 위치 미확인</span>
           </section>
           <div class="listing">

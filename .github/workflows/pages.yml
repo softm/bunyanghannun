@@ -48,6 +48,13 @@ jobs:
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
         run: npm run collect
+      - name: Collect bounded official apartment sales
+        if: github.event_name != 'pull_request'
+        env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+          RTMS_SERVICE_KEY: ${{ secrets.RTMS_SERVICE_KEY }}
+          MOIS_SERVICE_KEY: ${{ secrets.MOIS_SERVICE_KEY }}
+        run: python scripts/collect-trades.py public/data/notices.json public/data/trades.json "$RUNNER_TEMP/trade-audit.json"
       - name: Verify and build the PWA
         run: npm run verify
       - name: PC and mobile Chromium regression (mocked official data and map)
@@ -59,6 +66,7 @@ jobs:
             unset CHROMIUM_BIN
             python -m playwright install --with-deps chromium
           fi
+          python tests/trades_collector_test.py
           python tests/browser_smoke.py
       - name: Save the official notice snapshot
         if: always() && github.event_name != 'pull_request'

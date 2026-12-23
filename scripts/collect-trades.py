@@ -73,27 +73,28 @@ def collect(data,key,codekey,today,limit=12):
     for n in data["notices"]:
         if n.get("stale") or n.get("supersededBy") or n.get("subtype")=="오피스텔" or "오피스텔" in n.get("title",""):continue
         loc=locality(n.get("address",""))
-        if loc:by_prefix[loc[0]].add(loc[1]);mapping[n["id"]]=loc
+        if loc:by_prefix[loc[0]].add(loc[1]);mapping[n["id"]]=(loc,n)
     ordered=sorted(by_prefix,key=lambda p:(p not in PILOT,-len(by_prefix[p]),p))
     out={"schemaVersion":1,"sourceUrl":SOURCE,"codeSourceUrl":CODES,"generatedAt":today.isoformat(),"months":months_before(today),"scope":"same-legal-dong","status":"unavailable","districts":{},"notices":{},"groups":{}}
     audit={"eligibleDistricts":len(ordered),"districtLimit":limit,"districts":{},"unmappedNotices":len(data["notices"])-len(mapping)}
     if not key: audit["status"]="no-key";return out,audit
-    blocked=False
+    blocked=False; endpoint_detail=True; started=time.monotonic(); network_failures=0
     for prefix in ordered[:limit]:
         info={"status":"unavailable","months":{}}
         audit["districts"][prefix]=info
         if blocked:info["status"]="api-blocked";continue
+        if time.monotonic()-started>240:info["status"]="budget-exhausted";continue
         try:
             code=PILOT.get(prefix) or resolve_code(prefix,codekey or key)
         except ValueError as e:info["reason"]=str(e);continue
         info["code"]=code
-        all_rows=[]; complete=True; source=SOURCE
+        all_rows=[]; complete=True; source=SOURCE if endpoint_detail else BASIC
         for month in out["months"]:
             try:
-                try: items=fetch_month(code,month,key,detail=True)
+                try: items=fetch_month(code,month,key,detail=endpoint_detail)
                 except ValueError as e:
-                    if str(e) not in ("http-401","http-403","api-20","api-21","api-30","api-31","api-32"):raise
-                    items=fetch_month(code,month,key,detail=False);source=BASIC
+                    if not endpoint_detail or str(e) not in ("http-401","http-403","api-20","api-21","api-30","api-31","api-32"):raise
+                    items=fetch_month(code,month,key,detail=False);source=BASIC;endpoint_detail=False
                 counts=Counter()
                 for item in items:
                     row,reason=parse_trade(item,code,month,today);counts[reason]+=1
@@ -102,17 +103,31 @@ def collect(data,key,codekey,today,limit=12):
             except ValueError as e:
                 info["months"][month]={"error":str(e)};complete=False
                 if str(e) in ("http-401","http-403","http-429","api-20","api-21","api-22","api-30","api-31","api-32"):blocked=True
+                if str(e)=="network-or-format":
+                    network_failures+=1
+                    if network_failures>=2:blocked=True
                 break
             time.sleep(.25)
         if not complete:continue
-        info["status"]="ready";out["districts"][prefix]={"code":code,"sourceUrl":source,"status":"ready"}
+        info["status"]="ready";out["districts"][prefix]={"code":code,"sourceUrl":source,"status":"ready","cancelledCount":sum(m["counts"].get("cancelled",0) for m in info["months"].values()),"unknownCancellationCount":sum(m["counts"].get("cancellation-unknown",0) for m in info["months"].values())}
         groups=defaultdict(list)
         for row in all_rows:groups[(row["dong"],int(row["area"]))].append(row)
-        for (dong,group),rows in groups.items():
-            k=prefix+" "+dong+"|"+str(group)
-            rows.sort(key=lambda r:(r["contractDate"],r["apartment"],r["area"],r["floor"],r["price"]),reverse=True)
-            out["groups"][k]={"count":len(rows),"medianPrice":statistics.median(r["price"] for r in rows),"minPrice":min(r["price"] for r in rows),"maxPrice":max(r["price"] for r in rows),"recent":rows[:10]}
-    out["notices"]={id:prefix+" "+dong for id,(prefix,dong) in mapping.items() if prefix in out["districts"]}
+        def norm(v):return re.sub(r"[^가-힣a-zA-Z0-9]","",v).lower()
+        for id,((p,dong),notice) in mapping.items():
+            if p!=prefix:continue
+            loc=prefix+" "+dong
+            own=re.match(r"^"+re.escape(loc)+r"\s+(\d+(?:-\d+)?)(?:번지|\s|$)",notice.get("address",""))
+            own_lot=own[1] if own else ""
+            name=norm(re.sub(r"\([^)]*\)","",notice.get("title","")))
+            out["notices"][id]={"locality":loc,"district":prefix,"groups":{}}
+            for (d,group),group_rows in groups.items():
+                if d!=dong or group not in {int(m.get("exclusiveArea") or 0) for m in notice.get("models",[]) if isinstance(m.get("exclusiveArea"),(int,float))}:continue
+                rows=[r for r in group_rows if not (own_lot and r["parcel"]==own_lot) and norm(r["apartment"])!=name]
+                if not rows:continue
+                k=id+"|"+str(group)
+                rows.sort(key=lambda r:(r["contractDate"],r["apartment"],r["area"],r["floor"],r["price"]),reverse=True)
+                out["groups"][k]={"count":len(rows),"medianPrice":statistics.median(r["price"] for r in rows),"minPrice":min(r["price"] for r in rows),"maxPrice":max(r["price"] for r in rows),"recent":rows[:10]}
+                out["notices"][id]["groups"][str(group)]=k
     out["status"]="ready" if len(out["districts"])==len(ordered) else "partial" if out["districts"] else "unavailable"
     audit["status"]=out["status"];audit["groups"]=len(out["groups"]);audit["mappedNotices"]=len(out["notices"])
     return out,audit

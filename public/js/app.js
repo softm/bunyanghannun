@@ -20,6 +20,7 @@ import {
   toDateKey
 } from "./domain.js";
 import { unitPriceSummary, formatUnitPrice, selectCompared, COMPARE_LIMIT, comparableModels, sameAreaGroups, normaliseCompared, UNIT_SORT_MODES, unitSortValue, sameAreaPriceDifferences, comparisonFromUrl, comparisonUrl } from "./compare.js";
+import { attachTrades, tradeComparison } from "./trades.js";
 import { nearbyComparable } from "./nearby.js";
 import { comparisonImage } from "./compare-image.js";
 import { mountBottomAd } from "./adfit.js";
@@ -81,6 +82,7 @@ async function init() {
   try {
     await loadData();
     renderAll();
+    if(!state.demo)loadTradeData();
     await notifyNewMatches();
   } catch (error) {
     console.error(error);
@@ -206,6 +208,12 @@ async function loadData() {
   }
 }
 
+async function loadTradeData(){
+ try{
+  const r=await fetch("./data/trades.json?t="+Date.now(),{cache:"no-store"});
+  if(!r.ok)return;attachTrades(state.notices,await r.json(),todayKey());renderFeed();
+ }catch{} // Independent data is optional; notice list must remain usable.
+}
 function renderAll() {
   renderDataStatus();
   renderFilters();
@@ -511,9 +519,12 @@ function openDetail(id) {
     ${notice.relatedOfficialNotices?.length ? `<p class="detail-caution">동일 주택관리번호 ${escapeHtml(notice.houseIdentity.number)} · ${notice.relatedOfficialNotices.map(o=>`<a href="${escapeAttribute(safeOfficialUrl(o.officialUrl))}" target="_blank" rel="noopener">${escapeHtml(o.sourceName)} 원문</a>`).join(" · ")}</p>` : ""}
     ${notice.linkedOfficialEvidence ? `<p class="detail-caution">청약홈 동일 공고에서 보완: ${escapeHtml(notice.linkedOfficialEvidence.fields.map(f=>({supply:"공급면적",exclusive:"전용면적",moveIn:"입주 예정"})[f]).join(" · "))}</p>` : ""}
     <p class="detail-caution">청약홈은 주택형별 최고 공급금액, LH는 주택형별 평균분양가격으로 기준이 다르며 실제 계약금액과 다를 수 있습니다. 공고문 기재가격은 별도 범위로 표시하며 평균가격·최고액 필터에 혼입하지 않습니다. 공급면적, 전매 조건과 일정 변경은 기관 원문이 최종 기준입니다.${notice.demo ? " 이 공고는 화면 검증용 예시입니다." : ""}</p>
+    ${tradeSection(notice)}
     ${nearbySection(notice)}
     <div class="detail-actions"><button type="button" data-calendar-download="${escapeAttribute(notice.id)}">캘린더에 저장</button><a href="${escapeAttribute(safeOfficialUrl(notice.officialUrl))}" target="_blank" rel="noopener">기관 원문 확인</a></div>`;
   els.detailContent.querySelector("[data-calendar-download]")?.addEventListener("click", () => downloadCalendar(notice));
+  const trade=els.detailContent.querySelector("#tradeGroup");
+  if(trade){const render=()=>renderTrade(notice,trade.value);trade.addEventListener("change",render);render();}
   const nearby=els.detailContent.querySelector("#nearbyGroup");
   if(nearby){
    const render=()=>renderNearby(notice,nearby.value);
@@ -529,6 +540,20 @@ function openDetail(id) {
    });
   }
   showDialog(els.detailDialog);
+}
+function tradeSection(n){
+ const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔"||/오피스텔/.test(n.title||""))return "";
+ return `<section class="detail-section nearby-section"><h3>주변 아파트 매매 실거래가 비교</h3><label>전용면적급 <select id="tradeGroup">${groups.map(g=>`<option value="${g}">${g}㎡급</option>`).join("")}</select></label><p class="detail-caution">동일 법정동 · 소수점 이하를 버린 전용면적급 · 최근 3개 완료 계약월. 건축연도가 계약연도보다 이전인 아파트만 사용하며 사용승인일은 별도 미검증입니다. 취소·취소여부 미확인 제외. 가격은 시세나 감정가가 아닙니다.</p><div id="tradeResults" aria-live="polite"></div></section>`;
+}
+function renderTrade(n,group){
+ const host=els.detailContent.querySelector("#tradeResults"),r=tradeComparison(n,group);
+ if(!r){host.innerHTML='<p class="detail-caution">공식 실거래가 수집 범위 또는 동일 면적급의 거래가 아직 확인되지 않았습니다.</p>';return;}
+ const sign=v=>v===0?"0":(v>0?"+":"−")+formatPrice(Math.abs(v));
+ host.innerHTML=`<p class="detail-caution">${escapeHtml(r.snapshot.locality)} · ${escapeHtml(r.snapshot.months.slice().sort().join(" / "))} · 조회 ${escapeHtml(r.snapshot.generatedAt)} · 유효 ${r.trade.count}건 · <a href="${escapeAttribute(r.snapshot.sourceUrl)}" target="_blank" rel="noopener">국토교통부 원문</a></p>
+ <div class="detail-facts">${renderFact("실거래 중위가",r.median?formatPrice(r.median):"3건 미만 · 산출 보류")}${renderFact("실거래 범위",formatPrice(r.trade.minPrice)+" ~ "+formatPrice(r.trade.maxPrice))}</div>
+ ${r.models.map(m=>`<p class="detail-caution">${escapeHtml(m.housingType+" · "+m.area+"㎡ · "+m.basis+" "+formatPrice(m.price))} · 분양가 − 실거래 중위가: ${escapeHtml(m.difference===null?"산출 보류":sign(m.difference)+" ("+(m.percent>0?"+":"")+m.percent.toFixed(1)+"%)")}</p>`).join("")}
+ <p class="detail-caution">동일 시군구 전체 조회 중 취소 제외 ${r.snapshot.cancelledDistrict??"미확인"}건, 취소여부 미확인 제외 ${r.snapshot.unknownCancellationDistrict??"미확인"}건. 최근 최대 10건만 아래에 표시합니다. 동일 확정 필지·동일 단지명은 제외하되 주소가 불완전하면 동일 단지를 완전히 배제할 수 없습니다.</p>
+ ${r.trade.recent.map(t=>`<article class="nearby-card"><strong>${escapeHtml(t.apartment)}</strong><span>${escapeHtml(t.area+"㎡ · "+formatPrice(t.price)+" · "+t.floor+"층")}</span><small>${escapeHtml("계약 "+t.contractDate+" · 건축 "+t.buildYear+"년 · "+t.tradeType+" · 취소 신고 없음(조회 시점)")}</small>${t.parcel&&/^\d+(?:-\d+)?$/.test(t.parcel)?`<a target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(r.snapshot.locality+" "+t.parcel)}">공식 거래 신고 주소 지도 검색</a>`:""}</article>`).join("")}`;
 }
 function nearbySection(n){
  const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔")return "";
