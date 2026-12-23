@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { normaliseApplyhomeRow, normaliseLhRow, parseShBoard, SH_BOARDS, dedupeNotices, isBunyangNotice, summariseModels } from "../scripts/sources.mjs";
+import { normaliseApplyhomeRow, normaliseLhRow, parseShBoard, SH_BOARDS, dedupeNotices, isBunyangNotice, summariseModels, fetchJson } from "../scripts/sources.mjs";
 
 const applyhomeRow = JSON.parse(await readFile(new URL("./fixtures/applyhome-row.json", import.meta.url), "utf8"));
 const shHtml = await readFile(new URL("./fixtures/sh-board.html", import.meta.url), "utf8");
@@ -73,3 +73,16 @@ test("동일한 공고 ID는 마지막 값 하나만 유지한다", () => {
   assert.deepEqual(notices[0].tags, ["청년"]);
 });
 
+
+
+test("transient official API failures retry without exposing the key; 401 does not retry", async () => {
+ const original=globalThis.fetch; let calls=0;
+ try {
+   globalThis.fetch=async()=>{calls++; if(calls===1)throw new TypeError("network"); if(calls===2)return new Response("busy",{status:503}); return Response.json({data:[]});};
+   assert.deepEqual(await fetchJson(new URL("https://example.test/api?serviceKey=private"),{retryDelayMs:0}),{data:[]});
+   assert.equal(calls,3);
+   calls=0; globalThis.fetch=async()=>{calls++;return new Response("auth",{status:401});};
+   await assert.rejects(fetchJson(new URL("https://example.test/api?serviceKey=private"),{retryDelayMs:0}),err=>err.message.includes("HTTP 401")&&!err.message.includes("private"));
+   assert.equal(calls,1);
+ } finally {globalThis.fetch=original;}
+});

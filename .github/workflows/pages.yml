@@ -116,12 +116,14 @@ jobs:
         run: |
           node scripts/audit-notices.mjs ../evidence/baseline.json public/data/notices.json ../evidence/audit.json
       - name: Build isolated PC and mobile preview
-        if: ${{ !cancelled() && hashFiles('package.json') != '' }}
+        id: preview-build
+        if: ${{ !cancelled() }}
         working-directory: ${{ runner.temp }}/bunyang-audit/repo
         run: |
           test -s public/data/notices.json
           npm run verify
       - name: Real Naver SDK and address geocoder on PC and mobile
+        if: ${{ !cancelled() && steps.preview-build.outcome == 'success' }}
         working-directory: ${{ runner.temp }}/bunyang-audit/repo
         run: |
           python -m pip install playwright

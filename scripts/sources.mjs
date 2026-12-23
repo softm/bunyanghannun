@@ -262,13 +262,25 @@ export function parseShBoard(html, board) {
   });
 }
 
-async function fetchJson(url, options = {}) {
-  const response = await fetch(url, {
-    ...options,
-    headers: { Accept: "application/json", "User-Agent": "BunyangHannun/1.0 (+https://softm.github.io/bunyanghannun/)", ...(options.headers || {}) }
-  });
-  if (!response.ok) throw new Error(`HTTP ${response.status} ${url.origin}${url.pathname}`);
-  return response.json();
+export async function fetchJson(url, options = {}) {
+  // Retry transient network and upstream failures only; never retry invalid credentials.
+  const { timeoutMs = 15000, retryDelayMs = 500, ...request } = options;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let response;
+    try {
+      response = await fetch(url, {
+        ...request,
+        signal: request.signal || AbortSignal.timeout(timeoutMs),
+        headers: { Accept: "application/json", "User-Agent": "BunyangHannun/1.0 (+https://softm.github.io/bunyanghannun/)", ...(request.headers || {}) }
+      });
+    } catch {
+      if (attempt === 2 || request.signal?.aborted) throw new Error("Official API connection failed: " + url.origin + url.pathname);
+    }
+    if (response?.ok) return response.json();
+    if (response && (attempt === 2 || (response.status !== 429 && response.status < 500)))
+      throw new Error(`HTTP ${response.status} ${url.origin}${url.pathname}`);
+    await new Promise(resolve => setTimeout(resolve, retryDelayMs * (attempt + 1)));
+  }
 }
 
 export async function fetchApplyhome(serviceKey, options = {}) {
@@ -286,7 +298,8 @@ export async function fetchApplyhome(serviceKey, options = {}) {
       url.searchParams.set("serviceKey", serviceKey);
       url.searchParams.set("cond[RCRIT_PBLANC_DE::GTE]", startDate);
       const payload = await fetchJson(url);
-      const data = Array.isArray(payload.data) ? payload.data : [];
+      if (!Array.isArray(payload.data)) throw new Error("Invalid ApplyHome notice response");
+      const data = payload.data;
       total = Number(payload.matchCount ?? payload.totalCount ?? data.length);
       rows.push(...data.map((row) => ({ ...normaliseApplyhomeRow(row, category), __endpoint: endpoint })));
       if (!data.length || data.length < 100) break;
@@ -319,7 +332,7 @@ export async function enrichApplyhomeNotice(notice, serviceKey) {
       url.searchParams.set("serviceKey", serviceKey);
       url.searchParams.set("cond[HOUSE_MANAGE_NO::EQ]", notice.__houseManageNo);
       url.searchParams.set("cond[PBLANC_NO::EQ]", notice.__pblancNo);
-      const payload = await fetchJson(url, {signal: AbortSignal.timeout(15000)});
+      const payload = await fetchJson(url, {timeoutMs: 15000});
       if (!Array.isArray(payload.data)) throw new Error("Missing model data");
       const data = payload.data;
       // Never combine prices for a different notice even if a remote filter is ignored.
