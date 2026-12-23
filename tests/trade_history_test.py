@@ -103,6 +103,36 @@ class Test(unittest.TestCase):
     self.assertEqual(list(h.visible_rows(cache,new,month,record([{**r,"dong":"여울동"}]))),[])
     cache["scopeProbes"][new+"|"+month]["returnedMonths"]={"202602":2}
     self.assertFalse(h.applicable(cache,new,month))
+ def test_explicit_osandong_rename_and_stage9_refresh(self):
+    old="경기도 화성시";new="경기도 화성시 동탄구";m="202601"
+    raw=("법정동코드\t법정동명\t폐지여부\n4159012900\t경기도 화성시 오산동\t폐지\n"
+         "4159710400\t경기도 화성시 동탄구 오산동\t폐지\n4159711500\t경기도 화성시 동탄구 여울동\t존재\n").encode("cp949")
+    periods={old:{"through":m},new:{"from":"202602"}}
+    cross=codes.history_crosswalk(raw,{old:"41590",new:"41597"},{new:"both"},periods,{})
+    self.assertEqual(cross[new]["unresolved"],[])
+    self.assertEqual(cross[new]["dongMap"]["여울동"]["oldCode"],"4159012900")
+    bad=raw.replace(b"4159710400",b"4159710900")
+    self.assertEqual(codes.history_crosswalk(bad,{old:"41590",new:"41597"},{new:"both"},periods,{})[new]["unresolved"],["여울동"])
+    r={**row(),"dong":"여울동","contractDate":"2026-01-15"}
+    prior={**r,"dong":"오산동"}
+    historic={**record([r,prior]),"historyAudit":{"rawRows":2,"unmappedRaw":2,"unmappedValid":2}}
+    recent={**record([row()]),"counts":{"cancelled":9}}
+    c={"periods":periods,"historyCrosswalk":cross,"lastSampleRefresh":today.isoformat(),"scopeProbes":{new+"|"+m:{"status":"ready","responseScope":"matched","rows":2,"returnedCodes":{"41597":2},"returnedMonths":{m:2}}},"districts":{new:{"months":{m:historic,"202611":recent}}}}
+    self.assertTrue(h.historical_mapping(c,new,m,prior))
+    self.assertTrue(h.historical_mapping(c,new,m,r))
+    self.assertEqual(h.normalized_rename(c,new,"202602",prior)["legalDongCodeAtContract"],"4159710400")
+    self.assertEqual(h.normalized_rename(c,new,"202603",prior)["legalDongCodeAtContract"],"4159711500")
+    self.assertEqual(h.normalized_rename(c,new,m,r)["legalDongCodeAtContract"],"4159012900")
+    self.assertEqual(h.address(new,h.normalized_rename(c,new,m,prior)),new+" 여울동 11")
+    self.assertEqual(prior["dong"],"오산동")
+    q=h.plan(c,{new:[1]},["202611",m,"202610","202609"],today,8)
+    self.assertIn((new,m),q);self.assertIn((new,"202611"),q)
+    # Old source retained until the new snapshot has been validated.
+    c["districts"][old]={"months":{m:record([prior])}}
+    self.assertEqual(list(h.visible_rows(c,new,m,historic)),[])
+    historic["historyAudit"]["unmappedValid"]=0
+    self.assertEqual(len(list(h.visible_rows(c,new,m,historic))),2)
+    self.assertEqual(list(h.visible_rows(c,old,m,c["districts"][old]["months"][m])),[])
  def test_backfill_refresh_cooldown_and_checkpoint(self):
     cache={"districts":{prefix:{"code":"11650","months":{"202611":record([row()],checked="2026-12-01"),"202610":record([row()],checked="2026-12-01")}}}}
     months=h.api.months_before(today,12);queue=h.plan(cache,{prefix:[n]},months,today,8)

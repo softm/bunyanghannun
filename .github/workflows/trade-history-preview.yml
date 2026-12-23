@@ -37,7 +37,7 @@ jobs:
       - name: Require previous monthly cache
         id: previous-cache
         run: |
-          python -c 'import json; d=json.load(open(".cache/trade-history/months.json")); n=sum(r.get("status")=="ready" for x in d.get("districts",{}).values() for r in x.get("months",{}).values()); print("RESTORED_READY_MONTHS", n); assert n>=235, "Refusing cache reset"'
+          python -c 'import json; d=json.load(open(".cache/trade-history/months.json")); n=sum(r.get("status")=="ready" for x in d.get("districts",{}).values() for r in x.get("months",{}).values()); print("RESTORED_READY_MONTHS", n); assert n>=307, "Refusing cache reset"'
 
       - name: Download official active district code file
         run: |
@@ -57,7 +57,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/history-evidence" .cache/trade-history
           SNAP=$(find "$RUNNER_TEMP/history-snapshot" -path '*/public/data/notices.json' 2>/dev/null | head -1 || true)
           if [ -n "$SNAP" ]; then cp "$SNAP" public/data/notices.json; else echo "Using checked-in notice snapshot; isolated artifact unavailable"; fi
-          python -u scripts/trade-history.py collect public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/audit.json" --district-codes .cache/trade-history/district-codes.json --limit 72 --seconds 480 --minimum-cache 235
+          python -u scripts/trade-history.py collect public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/audit.json" --district-codes .cache/trade-history/district-codes.json --limit 72 --seconds 480 --minimum-cache 307
       - name: Resolve exact reported parcel addresses under geocoder quota
         run: |
           python -m pip install playwright

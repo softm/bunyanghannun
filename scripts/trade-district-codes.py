@@ -71,6 +71,14 @@ def history_crosswalk(raw,codes,provenance,periods,historical):
     """
     rows=list(csv.DictReader(decode(raw).splitlines(),delimiter="\t"))
     result={}
+    # Explicit rename, not a fuzzy match. MOIS notice 124059 and ordinance 2558,
+    # effective 2026-03-01. Require all three exact records with correct states.
+    rename_records={
+        ("4159012900","경기도 화성시 오산동","폐지"),
+        ("4159710400","경기도 화성시 동탄구 오산동","폐지"),
+        ("4159711500","경기도 화성시 동탄구 여울동","존재"),
+    }
+    official_records={(r["법정동코드"].strip()," ".join(r["법정동명"].split()),r["폐지여부"].strip()) for r in rows}
     for p,period in periods.items():
         if "from" not in period or provenance.get(p)!="both":continue
         parents=(["경기도 화성시"] if p.startswith("경기도 화성시 ") else
@@ -91,7 +99,12 @@ def history_crosswalk(raw,codes,provenance,periods,historical):
                 q,previous=next(iter(old[name]))
                 mapped[name]={"currentCode":next(iter(current)),"oldCode":previous,"oldDistrict":q}
             else:unresolved.append(name)
-        result[p]={"code":codes[p],"effectiveFrom":period["from"],"effectiveDate":period["from"][:4]+"-"+period["from"][4:]+"-01","predecessors":old_codes,"dongMap":mapped,"unresolved":unresolved}
+        renames={}
+        if p=="경기도 화성시 동탄구" and codes[p]=="41597" and old_codes.get("경기도 화성시")=="41590" and rename_records<=official_records:
+            mapped["여울동"]={"currentCode":"4159711500","oldCode":"4159012900","oldDistrict":"경기도 화성시","oldDong":"오산동","currentDong":"여울동","renameFrom":"202603","intermediateCode":"4159710400"}
+            unresolved=[x for x in unresolved if x!="여울동"]
+            renames["오산동"]={"currentDong":"여울동","effectiveFrom":"202603","moisNotice":"https://www.mois.go.kr/frt/bbs/type001/commonSelectBoardArticle.do?bbsId=BBSMSTR_000000000052&nttId=124059","ordinance":"https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2113885"}
+        result[p]={"renames":renames,"code":codes[p],"effectiveFrom":period["from"],"effectiveDate":period["from"][:4]+"-"+period["from"][4:]+"-01","predecessors":old_codes,"dongMap":mapped,"unresolved":unresolved}
     return result
 def reconcile(sources):
     a=sources.get(SOURCE,{}).get("codes",{});raw_b=sources.get(MOLIT,{}).get("codes",{})

@@ -123,7 +123,11 @@ function renderTradeDistricts(){
       const card=elem("article",undefined,"month-card");card.dataset.state=m.state;
       card.append(elem("strong",m.month.slice(0,4)+"-"+m.month.slice(4)+" · "+(monthLabels[m.state]||"미확인")));
       if(m.apiHistoricalVerified)card.append(elem("div","시행 전 계약월 · API 조회 범위 확인"));
-      if(m.historyAudit)card.append(elem("div","공식 이력 일치 "+formatCount(m.historyAudit.mappedRaw)+"/"+formatCount(m.historyAudit.rawRows)+"건 · 미확인 "+formatCount(m.historyAudit.unmappedRaw)+"건"));
+      if(m.historyAudit){
+        card.append(elem("div","공식 이력 일치 "+formatCount(m.historyAudit.mappedRaw)+"/"+formatCount(m.historyAudit.rawRows)+"건 · 미확인 "+formatCount(m.historyAudit.unmappedRaw)+"건"));
+        const unresolved=Object.entries(m.historyAudit.byReportedDong||{}).filter(([,v])=>v.unmappedRaw);
+        if(unresolved.length)card.append(elem("div","미확인 법정동: "+unresolved.map(([name,v])=>name+" "+formatCount(v.unmappedRaw)+"건").join(", ")));
+      }
       if(m.excludedFromComparison)card.append(elem("div","중복·이력 미확인으로 비교 제외 "+formatCount(m.excludedFromComparison)+"건"));
       if(["fresh","stale"].includes(m.state)){
         card.append(elem("div","거래 "+formatCount(m.validTrades)+"건 · 위치 "+pct(m.locatedTrades,m.validTrades)),elem("div","취소 제외 "+formatCount(m.cancelledExcluded)+"건 · 취소여부 미확인 "+formatCount(m.cancellationUnknown)+"건"),elem("div","취소 포함 확인 "+(m.checked||"미확인")+" · 재조회 "+formatCount(m.refreshCount)+"회"));

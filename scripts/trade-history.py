@@ -42,7 +42,31 @@ def applicable(cache,p,m):
 def historical_mapping(cache,p,m,row):
     if legal_applicable(cache,p,m):return None
     h=cache.get("historyCrosswalk",{}).get(p,{})
-    return h.get("dongMap",{}).get(" ".join(row["dong"].split())) if historical_probe(cache,p,m) else None
+    dong=" ".join(row["dong"].split())
+    dong=h.get("renames",{}).get(dong,{}).get("currentDong",dong)
+    return h.get("dongMap",{}).get(dong) if historical_probe(cache,p,m) else None
+def normalized_rename(cache,p,m,row):
+    """Only the official same-territory rename; never rewrite cached raw rows."""
+    h=cache.get("historyCrosswalk",{}).get(p,{})
+    dong=" ".join(row["dong"].split())
+    canonical=h.get("renames",{}).get(dong,{}).get("currentDong",dong)
+    link=h.get("dongMap",{}).get(canonical,{})
+    if not link.get("renameFrom"):return row
+    return {**row,"reportedDong":row["dong"],"dong":canonical,"legalDongAtContract":link["oldDong"] if m<link["renameFrom"] else canonical,
+            "legalDongCodeAtContract":link["oldCode"] if m<h["effectiveFrom"] else link["intermediateCode"] if m<link["renameFrom"] else link["currentCode"],
+            "currentLegalDongCode":link["currentCode"]}
+def history_audit(cache,p,m,items,rows,counts,probe):
+    by_dong=defaultdict(Counter)
+    for item in items:
+        dong=api.text(item,"umdNm") or "(missing)"
+        by_dong[dong]["raw"]+=1
+        if historical_mapping(cache,p,m,{"dong":dong}):by_dong[dong]["mappedRaw"]+=1
+        else:by_dong[dong]["unmappedRaw"]+=1
+    for row in rows:
+        by_dong[row["dong"]]["valid"]+=1
+        if historical_mapping(cache,p,m,row):by_dong[row["dong"]]["mappedValid"]+=1
+        else:by_dong[row["dong"]]["unmappedValid"]+=1
+    return {"previousProbeRows":probe["rows"],"rawRows":len(items),"mappedValid":sum(x["mappedValid"] for x in by_dong.values()),"unmappedValid":sum(x["unmappedValid"] for x in by_dong.values()),"mappedRaw":sum(x["mappedRaw"] for x in by_dong.values()),"unmappedRaw":sum(x["unmappedRaw"] for x in by_dong.values()),"cancelled":counts.get("cancelled",0),"counts":dict(counts),"byReportedDong":{k:dict(v) for k,v in sorted(by_dong.items())},"lineageVersion":2}
 def visible_rows(cache,p,m,record):
     """Choose one source snapshot per predecessor dong/month, never collapse
     identical-value legitimate contracts within a snapshot. Raw cache is immutable."""
@@ -52,7 +76,7 @@ def visible_rows(cache,p,m,record):
     for successor,h in cache.get("historyCrosswalk",{}).items():
         if m>=h["effectiveFrom"] or successor in cache.get("codeConflicts",{}):continue
         for dong,link in h["dongMap"].items():
-            related[link["oldDistrict"],dong].append(successor)
+            related[link["oldDistrict"],link.get("oldDong",dong)].append(successor)
     from functools import lru_cache
     @lru_cache(None)
     def successor_ready(q):
@@ -67,12 +91,12 @@ def visible_rows(cache,p,m,record):
         if historical:
             link=historical_mapping(cache,p,m,row)
             if not link:continue
-            old=link["oldDistrict"];siblings=related[old,dong]
+            old=link["oldDistrict"];old_dong=link.get("oldDong",dong);siblings=related[old,old_dong]
             prior=cache.get("districts",{}).get(old,{}).get("months",{}).get(m,{})
-            if dong in old_dongs(old) and not all(successor_ready(q) for q in siblings):continue
-            yield {**row,"reportedDistrict":p,"legalDistrictAtContract":old,"historicalLegalDongCode":link["oldCode"],"currentLegalDongCode":link["currentCode"],"historyStatus":"official-code-history"}
+            if old_dong in old_dongs(old) and not all(successor_ready(q) for q in siblings):continue
+            yield {**normalized_rename(cache,p,m,row),"reportedDistrict":p,"legalDistrictAtContract":old,"historicalLegalDongCode":link["oldCode"],"currentLegalDongCode":link["currentCode"],"historyStatus":"official-code-history"}
         elif not (related[p,dong] and all(successor_ready(q) for q in related[p,dong])):
-            yield row
+            yield normalized_rename(cache,p,m,row)
 def fresh(record,today,month):
     if not record or record.get("status")!="ready":return False
     try:age=(today-dt.date.fromisoformat(record["checked"])).days
@@ -112,13 +136,25 @@ def plan(cache,prefixes,months,today,limit):
             r=record(p,m)
             if not ready_record(r):missing[p].append(m)
             elif not fresh(r,today,m):refresh[p].append(m)
+    # Re-audit the previously unmapped historical month against the explicit lineage.
+    lineage=[(p,m) for p in prefixes for m in months if historical_probe(cache,p,m) and ready_record(record(p,m)) and retry_allowed(cache,p,m)
+             and record(p,m).get("historyAudit",{}).get("unmappedRaw",0)>0
+             and record(p,m).get("historyAudit",{}).get("lineageVersion",1)<2
+             and cache.get("historyCrosswalk",{}).get(p,{}).get("renames")]
     # At least one quarter of the batch is reserved for due cancellation refreshes.
     # Missing slots get the remainder; a one-per-day recent sample verifies replacement even if not due.
     reserve=min(sum(map(len,refresh.values())),max(1,limit//4)) if missing else limit
     refresh_queue=round_robin(refresh,reserve)
-    if not refresh_queue and limit>=4 and cache.get("lastSampleRefresh")!=today.isoformat():
+    # One distinct recent sample per stage, even when the preceding run was today.
+    if limit>=4 and cache.get("lastStage9Refresh")!=today.isoformat():
+        ready=[(p,m) for p in prefixes for m in months[:3] if applicable(cache,p,m) and ready_record(record(p,m)) and retry_allowed(cache,p,m) and record(p,m).get("rows")]
+        if ready:
+            chosen=min(ready,key=lambda x:(-record(*x).get("counts",{}).get("cancelled",0),attempts.get(x[0]+"|"+x[1],0),months.index(x[1]),x[0]))
+            refresh_queue=list(dict.fromkeys([chosen]+refresh_queue))
+    elif not refresh_queue and limit>=4 and cache.get("lastSampleRefresh")!=today.isoformat():
         ready=[(p,m) for p in prefixes for m in months[:3] if applicable(cache,p,m) and ready_record(record(p,m)) and retry_allowed(cache,p,m) and record(p,m).get("rows")]
         if ready:refresh_queue=[min(ready,key=lambda x:(attempts.get(x[0]+"|"+x[1],0),months.index(x[1]),x[0]))]
+    refresh_queue=list(dict.fromkeys(lineage+refresh_queue))[:max(1,limit//4)]
     historical_first=[(p,m) for p,ms in sorted(missing.items()) for m in ms if historical_probe(cache,p,m)]
     backfill=list(dict.fromkeys(historical_first+round_robin(missing,limit-len(refresh_queue))))[:limit-len(refresh_queue)]
     extra=round_robin(refresh,limit)
@@ -146,6 +182,7 @@ def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=Non
         queue=list(dict.fromkeys(queue+extra))
     audit={"targetDistricts":len(targets(data)),"targetMonths":len(targets(data))*12,"uniqueDistricts":len(prefixes),"uniqueApplicableMonths":sum(applicable(cache,p,m) for p in prefixes for m in months),"attempted":[]}
     audit["before"]=coverage(cache,prefixes,months,today)
+    original_keys={(p,m) for p,d in cache["districts"].items() for m,r in d.get("months",{}).items() if ready_record(r)}
     audit["planned"]=len(queue);audit["stopReason"]="queue-complete" if key else "no-key"
     start=time.monotonic();failures=0;code_blocked=False
     if key:
@@ -180,12 +217,14 @@ def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=Non
                 probe=historical_probe(cache,p,m)
                 if probe and not items:raise ValueError("historical-scope-empty")
                 set_attempt(d,m,today,"ready")
-                if kind=="refresh" and fresh(old,today,m):cache["lastSampleRefresh"]=today.isoformat()
+                if kind=="refresh" and fresh(old,today,m):
+                    cache["lastSampleRefresh"]=today.isoformat()
+                    if m in months[:3]:cache["lastStage9Refresh"]=today.isoformat()
                 if kind=="refresh":cache["lastRefresh"]=today.isoformat()
                 d["months"][m]={"status":"ready","checked":today.isoformat(),"sourceUrl":api.SOURCE if detail else api.BASIC,"rows":rows,"counts":dict(counts),"refreshCount":(old or {}).get("refreshCount",0)+(kind=="refresh")}
                 probe=historical_probe(cache,p,m)
                 if probe:
-                    d["months"][m]["historyAudit"]={"previousProbeRows":probe["rows"],"rawRows":len(items),"mappedValid":sum(bool(historical_mapping(cache,p,m,r)) for r in rows),"unmappedValid":sum(not historical_mapping(cache,p,m,r) for r in rows),"mappedRaw":sum(bool(historical_mapping(cache,p,m,{"dong":api.text(item,"umdNm")})) for item in items),"unmappedRaw":sum(not historical_mapping(cache,p,m,{"dong":api.text(item,"umdNm")}) for item in items),"cancelled":counts.get("cancelled",0),"counts":dict(counts)}
+                    d["months"][m]["historyAudit"]=history_audit(cache,p,m,items,rows,counts,probe)
                 audit["attempted"].append({"district":p,"month":m,"kind":kind,"historyAudit":d["months"][m].get("historyAudit"),"counts":dict(counts),"previousValid":len(old.get("rows",[])) if ready_record(old) else None,"previousCancelled":old.get("counts",{}).get("cancelled",0) if ready_record(old) else None});failures=0
             except ValueError as e:
                 reason=str(e);set_attempt(d,m,today,"error",reason);audit["attempted"].append({"district":p,"month":m,"kind":kind,"error":reason});failures+=1
@@ -195,6 +234,9 @@ def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=Non
             time.sleep(.25)
     if checkpoint:checkpoint(cache)
     audit["after"]=coverage(cache,prefixes,months,today)
+    remaining_keys={(p,m) for p,d in cache["districts"].items() for m,r in d.get("months",{}).items() if ready_record(r)}
+    audit["cacheIntegrity"]={"previousReadyKeys":len(original_keys),"preservedReadyKeys":len(original_keys&remaining_keys),"missingReadyKeys":len(original_keys-remaining_keys)}
+    if original_keys-remaining_keys:raise ValueError("prior ready month lost")
     audit["freshMonths"]=sum(fresh(d.get("months",{}).get(m),today,m) for p,d in cache["districts"].items() if p in prefixes and p not in conflicts for m in months if applicable(cache,p,m))
     audit["completeDistricts"]=sum(all(fresh(d.get("months",{}).get(m),today,m) for m in months if applicable(cache,p,m)) for p,d in cache["districts"].items() if p in prefixes and p not in conflicts and any(applicable(cache,p,m) for m in months))
     return audit
@@ -303,10 +345,15 @@ def candidates(data,cache,today):
             priority=1 if int(r["area"]) in exact_groups[p,r["dong"]] else 2 if int(r["area"]) in groups[p] or r.get("historyStatus") else 4
             addresses[a]=min(addresses.get(a,4),priority)
     ordered=[sorted((a for a,v in addresses.items() if v==i),key=lambda a:(-weights[a],a)) for i in range(5)]
-    result=[]
-    while any(ordered):
-        for i in (0,1,1,1,2,3,4):
-            if ordered[i]:result.append(ordered[i].pop(0))
+    from collections import deque
+    ordered=[deque(a) for a in ordered]
+    volume=deque(sorted(weights,key=lambda a:(-weights[a],a)))
+    result=[];seen=set()
+    while any(ordered) or volume:
+        for queue in (ordered[0],volume,volume,ordered[1],volume,ordered[2],ordered[3],ordered[4]):
+            while queue and queue[0] in seen:queue.popleft()
+            if queue:
+                a=queue.popleft();seen.add(a);result.append(a)
     return result
 def point(registry,a):
     r=registry.get(a,{})
