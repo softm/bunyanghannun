@@ -567,3 +567,14 @@ body:has(#feedView.active[data-mode=full]) {overflow:hidden}
 .compare-table .analysis-track{grid-column:1/-1;grid-row:2}
 .compare-table .analysis-muted{margin:4px 0}
 .compare-analysis-note{margin:8px 0}
+
+.analysis-scope{margin:6px 0;font-size:.78rem;font-weight:600;color:var(--navy);overflow-wrap:anywhere}
+.price-position{grid-column:1/-1;display:block;padding:4px 7px;border-left:3px solid #d97706;background:#fff4dd;color:#794800;font-size:.76rem;line-height:1.45;overflow-wrap:anywhere;border-radius:3px}
+.price-positions-outside:empty{display:none}
+.price-positions-outside{display:grid;gap:4px}
+.price-outside{border-left-color:#9a3412}
+.price-percentiles,.price-rank{display:grid;gap:5px;min-width:0}
+.price-rank{padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface-soft);overflow-wrap:anywhere}
+.price-rank b,.price-rank strong{font-size:.82rem;color:var(--navy)}
+.price-rank small{font-size:.73rem;color:var(--muted)}
+.price-rank strong{font-variant-numeric:tabular-nums}

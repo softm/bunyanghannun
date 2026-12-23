@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {attachRadiusTrades,radiusComparison,validCoverage,coordinateLabel,validateBreakdown,reliabilityNotes} from "../public/js/trade-radius.js";
+import {attachRadiusTrades,radiusComparison,validCoverage,coordinateLabel,validateBreakdown,reliabilityNotes,validatePriceCells,priceAnalysis} from "../public/js/trade-radius.js";
 const n={id:"a",title:"분양",source:"applyhome",address:"서울특별시 서초구 반포동 10",areaBasis:"exclusive-v2",models:[{housingType:"84A",exclusiveArea:84.92,priceTenThousand:60000}]};
 const months=["202611","202610","202609","202608","202607","202606","202605","202604","202603","202602","202601","202512"];
 function envelope(){const t={apartment:"기존",address:"서울특별시 서초구 반포동 11",locationId:"a".repeat(24),distanceKm:2,area:84.2,price:50000,floor:7,contractDate:"2026-11-15",buildYear:2020,tradeType:"중개거래"};const r={count:3,medianPrice:50000,recent:[t,t,t],trend:[...months].reverse().map(month=>({month,count:month==="202611"?3:0,medianPrice:month==="202611"?50000:null}))};return {schemaVersion:1,scope:"verified-parcel-radius-sample",sourceUrl:"https://www.data.go.kr/data/15126468/openapi.do",generatedAt:"2026-12-23",months,notices:{a:{originAddress:n.address,groups:{"84":{"3":r,"5":structuredClone(r)}}}}};}
@@ -39,4 +39,15 @@ test("validated quartiles, histogram and mutually exclusive bins fail closed ind
 test("reliability flags are evidence-based, not investment ratings",()=>{
  const notes=reliabilityNotes({count:4,parcelCount:1,coordinateVerification:{"forward-reverse":0}}, {districtCoverage:{freshMonths:1,totalMonths:2},coverage:{freshMonths:1,totalMonths:2,locatedTrades:2,validTrades:10},originVerification:"forward-only"});
  assert.ok(notes.some(x=>x.includes("5건 미만")));assert.ok(notes.some(x=>x.includes("미수집")));assert.ok(notes.some(x=>x.includes("교차 검증")));
+});
+
+test("joint year and distance price frequencies give exact inclusive ranks and fail closed",()=>{
+ const r={count:7,medianPrice:40000,distribution:{minPrice:10000,q1:25000,q3:55000,maxPrice:70000,histogram:[{lower:10000,upper:20000,count:1},{lower:20000,upper:30000,count:1},{lower:30000,upper:40000,count:1},{lower:40000,upper:50000,count:1},{lower:50000,upper:60000,count:1},{lower:60000,upper:70000,count:1},{lower:70000,upper:80000,count:1}]},buildYears:[{year:2021,count:2,medianPrice:null},{year:2020,count:2,medianPrice:null},{year:2010,count:3,medianPrice:20000}],distanceBands:[{fromKm:0,toKm:1,count:3,medianPrice:20000},{fromKm:1,toKm:3,count:2,medianPrice:null},{fromKm:3,toKm:5,count:2,medianPrice:null}],priceCells:[{year:2010,band:1,prices:[[10000,1],[20000,1],[30000,1]]},{year:2020,band:3,prices:[[40000,1],[50000,1]]},{year:2021,band:5,prices:[[60000,1],[70000,1]]}]};
+ assert.ok(validatePriceCells(r,5,2026));
+ const a=priceAnalysis(r,[{price:40000},{price:9999},{price:70000}],"","",5);
+ assert.equal(a.models[0].atOrBelow,4);assert.equal(a.models[1].percentile,0);assert.equal(a.models[2].percentile,100);
+ const filtered=priceAnalysis(r,[{price:20000}],"2010","1",5);assert.equal(filtered.count,3);assert.equal(filtered.medianPrice,20000);assert.equal(filtered.models[0].percentile,null);assert.equal(filtered.distanceBands[1].count,0);
+ assert.equal(priceAnalysis(r,[],"2020","1",5).count,0);
+ const malformed=structuredClone(r);malformed.priceCells[0].prices[0][1]=2;assert.equal(validatePriceCells(malformed,5,2026),null);
+ const tie={priceCells:[{year:2020,band:1,prices:[[40000,5]]}]};assert.equal(priceAnalysis(tie,[{price:40000}],"","1",1).models[0].percentile,100);
 });

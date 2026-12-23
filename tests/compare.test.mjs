@@ -80,3 +80,9 @@ test("comparison links preserve nondefault radius and ignore invalid values",()=
  assert.deepEqual(comparisonFromUrl(comparisonUrl("https://example.com/",["a","b"],84,5)),{ids:["a","b"],area:"84",radius:"5"});
  assert.equal(comparisonFromUrl("https://example.com/?compare=a&compareRadius=9").radius,undefined);
 });
+
+test("comparison URL preserves selected construction year and valid exclusive distance band",()=>{
+ const url=comparisonUrl("https://example.com/",["a"],84,5,"2020","3");
+ assert.deepEqual(comparisonFromUrl(url),{ids:["a"],area:"84",radius:"5",year:"2020",band:"3"});
+ assert.equal(comparisonFromUrl("https://example.com/?compare=a&compareRadius=1&compareBand=5").band,undefined);
+});

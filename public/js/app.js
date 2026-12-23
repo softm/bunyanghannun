@@ -21,7 +21,7 @@ import {
 } from "./domain.js";
 import { unitPriceSummary, formatUnitPrice, selectCompared, COMPARE_LIMIT, comparableModels, sameAreaGroups, normaliseCompared, UNIT_SORT_MODES, unitSortValue, sameAreaPriceDifferences, comparisonFromUrl, comparisonUrl } from "./compare.js";
 import { attachTrades, tradeComparison } from "./trades.js";
-import { attachRadiusTrades, radiusComparison, coordinateLabel, reliabilityNotes } from "./trade-radius.js";
+import { attachRadiusTrades, radiusComparison, coordinateLabel, reliabilityNotes, priceAnalysis } from "./trade-radius.js";
 import { nearbyComparable } from "./nearby.js";
 import { comparisonImage } from "./compare-image.js";
 import { mountBottomAd } from "./adfit.js";
@@ -51,6 +51,8 @@ const state = {
   sharedCompare: comparisonFromUrl(location.href),
   compareArea: comparisonFromUrl(location.href)?.area||"",
   compareRadius: comparisonFromUrl(location.href)?.radius||"3",
+  compareYear: comparisonFromUrl(location.href)?.year||"",
+  compareBand: comparisonFromUrl(location.href)?.band||"",
   dataLoaded: false,
   seen: new Set(readJson(STORAGE.seen, [])),
   watch: sanitizeWatchProfile(readJson(STORAGE.watch, DEFAULT_WATCH_PROFILE)),
@@ -162,12 +164,13 @@ function bindEvents() {
     state.compared=[...selected];renderComparison();
     [...document.querySelectorAll("[data-compare-id]")].find(e=>e.dataset.compareId===input.dataset.compareId)?.focus();
   });
-  document.getElementById("compareArea").addEventListener("change",e=>{state.compareArea=e.target.value;renderComparison();document.getElementById("compareArea").focus();});
+  document.getElementById("compareArea").addEventListener("change",e=>{state.compareArea=e.target.value;state.compareYear="";state.compareBand="";renderComparison();document.getElementById("compareArea").focus();});
   document.getElementById("compareRadius").addEventListener("change",e=>{state.compareRadius=e.target.value;renderComparison();document.getElementById("compareRadius").focus();});
+  for(const key of ["compareYear","compareBand"])document.getElementById(key).addEventListener("change",e=>{state[key]=e.target.value;renderComparison();document.getElementById(key).focus();});
   document.getElementById("shareCompare").addEventListener("click",shareComparison);
   document.getElementById("exitSharedCompare").addEventListener("click",()=>{
-    state.sharedCompare=null;state.compareArea="";state.compareRadius="3";
-    const url=new URL(location.href);url.searchParams.delete("compare");url.searchParams.delete("compareArea");url.searchParams.delete("compareRadius");history.replaceState(history.state,"",url);
+    state.sharedCompare=null;state.compareArea="";state.compareRadius="3";state.compareYear="";state.compareBand="";
+    const url=new URL(location.href);url.searchParams.delete("compare");url.searchParams.delete("compareArea");url.searchParams.delete("compareRadius");url.searchParams.delete("compareYear");url.searchParams.delete("compareBand");history.replaceState(history.state,"",url);
     renderSaved();
   });
   document.getElementById("saveCompareImage").addEventListener("click",()=>exportCompareImage(false));
@@ -368,6 +371,7 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
   areaControl.innerHTML='<option value="">전체 주택형</option>'+groups.map(g=>'<option value="'+g+'">전용 '+g+'㎡급</option>').join("");
   areaControl.value=state.compareArea;areaControl.disabled=!groups.length;
   const radiusControl=document.getElementById("compareRadius");radiusControl.value=state.compareRadius;radiusControl.disabled=!state.compareArea;
+  const yc=document.getElementById("compareYear"),bc=document.getElementById("compareBand");yc.disabled=bc.disabled=true;
   choices.innerHTML=shared?"":saved.map(n=>`<label class="compare-choice"><input type="checkbox" data-compare-id="${escapeAttribute(n.id)}" ${state.compared.includes(n.id)?"checked":""}> <span>${escapeHtml(n.title)}</span></label>`).join("");
   document.getElementById("compareCount").textContent=selected.length+"/4개 선택";
   if(!selected.length){table.innerHTML='<p class="detail-caution">비교할 관심 단지를 선택하세요.</p>';return;}
@@ -385,13 +389,19 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
     const radiusRows=selected.map(n=>[n.id,radiusComparison(n,state.compareArea,state.compareRadius)]);
     const radiusMap=new Map(radiusRows),read=get=>v=>{const r=radiusMap.get(v.n.id);return r?get(r):"해당 면적급·반경 실거래 미확인";};
     const html=get=>v=>{const r=radiusMap.get(v.n.id);return r?get(r):"해당 면적급·반경 실거래 미확인";};
-    const scale=Math.max(1,...radiusRows.flatMap(([,r])=>[...(r?.trade.distanceBands||[]),...(r?.trade.buildYears||[])].map(x=>x.medianPrice||0)));
+    const years=[...new Set(radiusRows.flatMap(([,r])=>r?.trade.priceCells?.map(c=>c.year)||[]))].sort((a,b)=>b-a);
+    if(years.length&&!years.includes(+state.compareYear))state.compareYear="";
+    if(+state.compareBand>+state.compareRadius)state.compareBand="";
+    fillAnalysisOptions(yc,bc,years,state.compareRadius,state.compareYear,state.compareBand,radiusRows.some(([,r])=>!!r?.trade.priceCells));
+    const analyses=new Map(radiusRows.filter(([,r])=>r).map(([,r])=>[r,priceAnalysis(r.trade,r.models,state.compareYear,state.compareBand,state.compareRadius)]));
+    const scale=Math.max(1,...radiusRows.flatMap(([,r])=>[...(analyses.get(r)?.distanceBands||[]),...(r?.trade.buildYears||[])].map(x=>x.medianPrice||0)));
     fields.push(
       ["주변 실거래 중앙값 ("+state.compareRadius+"km)",read(r=>medianText(r.trade))],
       ["분양가 − 실거래 중앙값",read(r=>r.models.map(m=>m.housingType+" · "+signedDifference(m)).join(" / "))],
-      ["실거래 가격 분포 (25·75백분위)",html(r=>distributionView(r.trade)),true],
+      ["실거래 가격 분포 (25·75백분위)",html(r=>!analyses.get(r)&&(state.compareYear||state.compareBand)?'<p class="analysis-muted">선택 조건 자료 미확인</p>':distributionView(analyses.get(r)||r.trade,analyses.get(r),state.compareYear,state.compareBand)),true],
+      ["주택형별 분양가 백분위",html(r=>percentileView(analyses.get(r))),true],
       ["준공연도별 실거래 중앙값",html(r=>yearView(r.trade,scale)),true],
-      ["거리 구간별 실거래 중앙값",html(r=>distanceView(r.trade,scale)),true],
+      ["거리 구간별 실거래 중앙값",html(r=>!analyses.get(r)&&(state.compareYear||state.compareBand)?'<p class="analysis-muted">선택 조건 자료 미확인</p>':distanceView(analyses.get(r)||r.trade,scale,state.compareBand)),true],
       ["데이터 신뢰도 안내",html(r=>reliabilityView(r.trade,r.snapshot)),true],
       ["확인 표본 / 필지",read(r=>sampleText(r.trade))],
       ["표본 직선거리",read(r=>distanceText(r.trade))],
@@ -403,13 +413,13 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
       ["공식 자료 조회일",read(r=>r.snapshot.generatedAt)]
     );
   }else fields.push(["주변 실거래 비교",()=> "같은 전용면적급을 선택하면 중앙값·차액·표본·좌표 근거를 표시합니다."]);
-  table.innerHTML=`${state.compareArea?'<p class="analysis-muted compare-analysis-note">거리·준공연도 막대는 비교 단지 공통 가격 축입니다. 가격 분포 막대는 단지별 건수 축이며 중앙값 3건·분위수 5건 이상일 때 표시합니다.</p>':""}<table class="compare-table"><caption class="sr-only">관심 단지 면적·분양가 비교표</caption><thead><tr><th scope="col">항목</th>${values.map(({n})=>`<th scope="col"><button type="button" data-compare-open="${escapeAttribute(n.id)}">${escapeHtml(n.title)}</button></th>`).join("")}</tr></thead><tbody>${fields.map(([label,get,markup])=>`<tr><th scope="row">${escapeHtml(label)}</th>${values.map(v=>`<td>${markup?get(v):escapeHtml(get(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  table.innerHTML=`${state.compareArea?'<p class="analysis-muted compare-analysis-note">건축연도·거리 필터는 분포와 백분위에 적용됩니다. 거리 비교는 선택 건축연도의 모든 거리 구간, 나머지 요약·검증·추이는 반경 전체 기준입니다. 막대는 비교 단지 공통 가격 축(분포는 단지별 건수 축).</p>':""}<table class="compare-table"><caption class="sr-only">관심 단지 면적·분양가 비교표</caption><thead><tr><th scope="col">항목</th>${values.map(({n})=>`<th scope="col"><button type="button" data-compare-open="${escapeAttribute(n.id)}">${escapeHtml(n.title)}</button></th>`).join("")}</tr></thead><tbody>${fields.map(([label,get,markup])=>`<tr><th scope="row">${escapeHtml(label)}</th>${values.map(v=>`<td>${markup?get(v):escapeHtml(get(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
 
 
 async function shareComparison(){
  const b=document.getElementById("shareCompare");if(b.disabled)return;
- const ids=JSON.parse(b.dataset.ids||"[]"),url=comparisonUrl(location.href,ids,state.compareArea,state.compareRadius);
+ const ids=JSON.parse(b.dataset.ids||"[]"),url=comparisonUrl(location.href,ids,state.compareArea,state.compareRadius,state.compareYear,state.compareBand);
  const lines=[...document.querySelectorAll("#compareTable tr")].map(r=>[...r.querySelectorAll("th,td")].map(c=>c.textContent.trim()).join(" | "));
  const text=["분양한눈 관심 단지 비교표",...lines,"가격 기준·공고 시점에 따라 달라질 수 있습니다.",url].join("\n");
  try{if(navigator.share){await navigator.share({title:"분양한눈 비교표",text:lines.join("\n"),url});return;}}catch(e){if(e.name==="AbortError")return;}
@@ -561,7 +571,7 @@ function openDetail(id) {
   els.detailContent.querySelector("[data-calendar-download]")?.addEventListener("click", () => downloadCalendar(notice));
   const trade=els.detailContent.querySelector("#tradeGroup");
   if(trade){const render=()=>renderTrade(notice,trade.value);trade.addEventListener("change",render);render();}
-  for(const id of ["radiusGroup","tradeRadius"])els.detailContent.querySelector("#"+id)?.addEventListener("change",()=>renderRadius(notice));
+  for(const id of ["radiusGroup","tradeRadius","radiusYear","radiusBand"])els.detailContent.querySelector("#"+id)?.addEventListener("change",()=>renderRadius(notice));
   renderRadius(notice);
   const nearby=els.detailContent.querySelector("#nearbyGroup");
   if(nearby){
@@ -585,7 +595,7 @@ function tradeSection(n){
 }
 function renderTrade(n,group){
  const host=els.detailContent.querySelector("#tradeResults"),r=tradeComparison(n,group);
- if(!r){host.innerHTML='<p class="detail-caution">공식 실거래가 수집 범위 또는 동일 면적급의 거래가 아직 확인되지 않았습니다.</p>';return;}
+ if(!r){for(const id of ["radiusYear","radiusBand"])els.detailContent.querySelector("#"+id).disabled=true;host.innerHTML='<p class="detail-caution">공식 실거래가 수집 범위 또는 동일 면적급의 거래가 아직 확인되지 않았습니다.</p>';return;}
  const sign=v=>v===0?"0":(v>0?"+":"−")+formatPrice(Math.abs(v));
  host.innerHTML=`<p class="detail-caution">${escapeHtml(r.snapshot.locality)} · ${escapeHtml(r.snapshot.months.slice().sort().join(" / "))} · 조회 ${escapeHtml(r.snapshot.generatedAt)} · 유효 ${r.trade.count}건 · <a href="${escapeAttribute(r.snapshot.sourceUrl)}" target="_blank" rel="noopener">국토교통부 원문</a></p>
  <div class="detail-facts">${renderFact("실거래 중위가",r.median?formatPrice(r.median):"3건 미만 · 산출 보류")}${renderFact("실거래 범위",formatPrice(r.trade.minPrice)+" ~ "+formatPrice(r.trade.maxPrice))}</div>
@@ -595,7 +605,7 @@ function renderTrade(n,group){
 }
 function radiusSection(n){
  const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔"||/오피스텔|토지임대부/.test(n.title||""))return "";
- return `<section class="detail-section nearby-section"><h3>거리별 실거래가 · 최근 1년</h3><div class="radius-controls"><label>전용면적급 <select id="radiusGroup">${groups.map(g=>`<option value="${g}">${g}㎡급</option>`).join("")}</select></label><label>직선 반경 <select id="tradeRadius"><option value="1">1km</option><option value="3" selected>3km</option><option value="5">5km</option></select></label></div><p class="detail-caution">공식 신고 주소의 일치 좌표만 사용한 확인 표본입니다. 좌표 미확인, 미수집 지역·월의 거래는 제외되며 반경 전체 시장을 대표하지 않습니다.</p><div id="radiusResults" aria-live="polite"></div></section>`;
+ return `<section class="detail-section nearby-section"><h3>거리별 실거래가 · 최근 1년</h3><div class="radius-controls"><label>전용면적급 <select id="radiusGroup">${groups.map(g=>`<option value="${g}">${g}㎡급</option>`).join("")}</select></label><label>직선 반경 <select id="tradeRadius"><option value="1">1km</option><option value="3" selected>3km</option><option value="5">5km</option></select></label><label>건축연도 <select id="radiusYear" disabled><option value="">전체</option></select></label><label>분포 거리 구간 <select id="radiusBand" disabled><option value="">반경 전체</option></select></label></div><p class="detail-caution">공식 신고 주소의 일치 좌표만 사용한 확인 표본입니다. 좌표 미확인, 미수집 지역·월의 거래는 제외되며 반경 전체 시장을 대표하지 않습니다.</p><div id="radiusResults" aria-live="polite"></div></section>`;
 }
 const monthLabel=m=>m.slice(0,4)+"."+m.slice(4);
 const sampleText=t=>t.count.toLocaleString("ko-KR")+"건"+(t.parcelCount===null?" · 필지 수 미확인":" / "+t.parcelCount.toLocaleString("ko-KR")+"필지");
@@ -621,16 +631,37 @@ function verificationText(t){
 }
 const analysisPrice=v=>v===0?"0원":formatPrice(Math.round(v));
 const analysisMissing="분포 자료 미확인";
-function distributionView(t){
+const bandLabel=b=>+b===1?"0~1km":+b===3?"1km 초과~3km":+b===5?"3km 초과~5km":"반경 전체";
+function fillAnalysisOptions(yc,bc,years,radius,year,band,available){
+ yc.innerHTML='<option value="">전체</option>'+years.map(y=>`<option value="${y}">${y}년</option>`).join("");
+ bc.innerHTML='<option value="">반경 전체</option>'+[1,3,5].filter(b=>b<=+radius).map(b=>`<option value="${b}">${bandLabel(b)}</option>`).join("");
+ yc.value=year;bc.value=band;yc.disabled=!available;bc.disabled=!available;
+}
+function percentileView(a){
+ if(!a)return '<p class="analysis-muted">백분위 자료 미확인</p>';
+ return `<div class="price-percentiles"><p class="analysis-muted">선택 표본 ${a.count.toLocaleString("ko-KR")}건 · 분양가 이하 거래 비율 (동일 가격 포함)</p>${a.models.map(m=>`<div class="price-rank" data-model-price="${m.price}"><b>${escapeHtml(m.housingType)} · ${escapeHtml(analysisPrice(m.price))}</b><small>${escapeHtml(m.basis)}</small><strong>${m.percentile===null?"5건 미만 · 산출 보류":m.percentile.toFixed(1)+"백분위 · "+m.atOrBelow.toLocaleString("ko-KR")+"/"+a.count.toLocaleString("ko-KR")+"건"}</strong></div>`).join("")}<p class="analysis-muted">확인 표본의 비율이며 적정 분양가·수익률 판단이 아닙니다.</p></div>`;
+}
+function graphPosition(a,bin){
+ if(!a?.distribution)return "";
+ const d=a.distribution;
+ return a.models.filter(m=>m.price>=d.minPrice&&m.price<=d.maxPrice&&m.price>=bin.lower&&m.price<bin.upper).map(m=>`<span class="price-position" data-model-price="${m.price}">${escapeHtml(m.housingType)} · 분양 ${escapeHtml(analysisPrice(m.price))}</span>`).join("");
+}
+function outsidePositions(a){
+ if(!a?.distribution)return "";
+ const d=a.distribution;
+ return a.models.filter(m=>m.price<d.minPrice||m.price>d.maxPrice).map(m=>`<span class="price-position price-outside" data-model-price="${m.price}">${escapeHtml(m.housingType)} · ${escapeHtml(analysisPrice(m.price))} · 표본 ${m.price<d.minPrice?"최저가 미만":"최고가 초과"}</span>`).join("");
+}
+function distributionView(t,a=null,year="",band=""){
  const d=t.distribution;
- if(!d)return '<p class="analysis-muted">'+(t.count<5?"5건 미만 · 산출 보류":analysisMissing)+'</p>';
+ const scope=`<p class="analysis-scope">선택 표본 ${t.count.toLocaleString("ko-KR")}건 · ${year?escapeHtml(year)+"년 건축":"전체 건축연도"} · ${bandLabel(band)}</p>`;
+ if(!d)return scope+'<p class="analysis-muted">'+(t.count===0?"선택 조건 확인 표본 없음":t.count<5?"5건 미만 · 산출 보류":analysisMissing)+'</p>';
  const max=Math.max(1,...d.histogram.map(x=>x.count));
  const amount=v=>escapeHtml(analysisPrice(v));
- return `<div class="trade-distribution">
+ return `<div class="trade-distribution">${scope}
  <div class="analysis-quartiles"><div><small>하위 25% 경계 (Q1)</small><strong>${amount(d.q1)}</strong></div><div><small>중앙값</small><strong>${amount(t.medianPrice)}</strong></div><div><small>상위 25% 경계 (Q3)</small><strong>${amount(d.q3)}</strong></div></div>
  <p class="analysis-muted">최저 ${amount(d.minPrice)} · 최고 ${amount(d.maxPrice)}<br>가운데 50%: ${amount(d.q1)} ~ ${amount(d.q3)}</p>
- <div class="analysis-histogram" aria-label="가격 구간별 거래 건수">${d.histogram.map(x=>`<div class="analysis-bar-row"><small>${amount(x.lower)} 이상 ~ ${amount(x.upper)} 미만</small><div class="analysis-track" aria-hidden="true"><i style="width:${100*x.count/max}%"></i></div><b>${x.count.toLocaleString("ko-KR")}건</b></div>`).join("")}</div>
- <p class="analysis-muted">막대는 구간별 건수이며 단지별 최대 건수를 기준으로 표시합니다. 분위수는 만원 단위 반올림.</p></div>`;
+ <div class="analysis-histogram" aria-label="가격 구간별 거래 건수">${d.histogram.map(x=>`<div class="analysis-bar-row"><small>${amount(x.lower)} 이상 ~ ${amount(x.upper)} 미만</small><div class="analysis-track" aria-hidden="true"><i style="width:${100*x.count/max}%"></i></div><b>${x.count.toLocaleString("ko-KR")}건</b>${graphPosition(a,x)}</div>`).join("")}</div><div class="price-positions-outside">${outsidePositions(a)}</div>
+ <p class="analysis-muted">막대는 구간별 거래 건수, 분양가는 해당 가격 구간에 표시합니다. 표본 범위 밖은 별도 표시합니다. 분위수는 만원 단위 반올림.</p></div>`;
 }
 function segmentView(rows,label,scale,kind){
  if(!rows)return '<p class="analysis-muted">세부 자료 미확인</p>';
@@ -642,8 +673,8 @@ function yearView(t,scale){
  if(!t.buildYears.length)return '<p class="analysis-muted">확인 표본 없음</p>';
  return `<details class="analysis-years"><summary>준공연도별 ${t.buildYears.length}개 연도 펼치기</summary>${segmentView(t.buildYears,x=>x.year+"년 준공",scale,"year-segments")}</details>`;
 }
-function distanceView(t,scale){
- return segmentView(t.distanceBands,x=>x.fromKm===0?"0~"+x.toKm+"km":x.fromKm+"km 초과~"+x.toKm+"km",scale,"distance-segments");
+function distanceView(t,scale,selectedBand=""){
+ return segmentView(t.distanceBands,x=>bandLabel(x.toKm)+(selectedBand&&+selectedBand===x.toKm?" · 선택":""),scale,"distance-segments");
 }
 function reliabilityView(t,snapshot){
  return `<div class="analysis-reliability"><ul>${reliabilityNotes(t,snapshot).map(x=>"<li>"+escapeHtml(x)+"</li>").join("")}</ul><p class="analysis-muted">확인 표본의 기술통계로 시장 전수·적정 가격 또는 미래 가격 추정이 아닙니다. 반경 및 계약월·좌표 누락에 따라 결과가 달라집니다.</p></div>`;
@@ -653,7 +684,10 @@ function renderRadius(n){
  if(!host||!group||!radius)return;
  const r=radiusComparison(n,group.value,radius.value);
  if(!r){host.innerHTML='<p class="detail-caution">정확한 공급 주소·실거래 위치 또는 공식 수집 자료가 아직 확인되지 않았습니다. 동일 법정동 비교는 위에서 확인할 수 있습니다.</p>';return;}
- const t=r.trade,max=Math.max(1,...t.trend.map(x=>x.medianPrice||0)),analysisScale=Math.max(1,...[...(t.buildYears||[]),...(t.distanceBands||[])].map(x=>x.medianPrice||0));
+ const t=r.trade,max=Math.max(1,...t.trend.map(x=>x.medianPrice||0)),yc=els.detailContent.querySelector("#radiusYear"),bc=els.detailContent.querySelector("#radiusBand");
+ const years=[...new Set(t.priceCells?.map(c=>c.year)||[])].sort((a,b)=>b-a),year=years.includes(+yc.value)?yc.value:"",band=+bc.value<=+radius.value?bc.value:"";
+ fillAnalysisOptions(yc,bc,years,radius.value,year,band,!!t.priceCells);
+ const a=priceAnalysis(t,r.models,year,band,radius.value),analysisScale=Math.max(1,...[...(t.buildYears||[]),...(a?.distanceBands||t.distanceBands||[])].map(x=>x.medianPrice||0));
  host.innerHTML=`<p class="detail-caution">조회 ${escapeHtml(r.snapshot.generatedAt)} · 확인 표본 ${t.count}건 · 전용 ${escapeHtml(group.value)}㎡급 · 직선 ${escapeHtml(radius.value)}km 이내</p>
  <div class="radius-summary" aria-label="실거래 비교 요약">
  ${renderFact("최근 1년 표본 중앙값",medianText(t))}
@@ -664,10 +698,10 @@ function renderRadius(n){
  <h4>분양가와 실거래 중앙값 비교</h4>
  <div class="radius-models">${r.models.map(m=>`<article class="radius-model"><strong>${escapeHtml(m.housingType+" · "+m.area+"㎡")}</strong><small>${escapeHtml(m.basis)}</small><div><span>분양가</span><b>${escapeHtml(formatPrice(m.price))}</b></div><div><span>중앙값 대비 차액·차이율</span><b class="radius-difference">${escapeHtml(signedDifference(m))}</b></div></article>`).join("")}</div>
  <p class="detail-caution">차이율은 (공식 분양가 − 실거래 중앙값) ÷ 실거래 중앙값입니다. 옵션·취득비용 등은 제외하며 청약홈 최고 공급금액과 LH 평균분양가격을 구분합니다.</p>
- <section class="radius-analysis"><h4>실거래 가격 분포</h4>${distributionView(t)}
+ <section class="radius-analysis"><h4>실거래 가격 분포</h4>${distributionView(a||t,a,year,band)}<h4>주택형별 분양가 백분위</h4>${percentileView(a)}
  <h4>준공연도별 실거래 중앙값</h4>${yearView(t,analysisScale)}
- <h4>거리 구간별 실거래 중앙값</h4>${distanceView(t,analysisScale)}
- <p class="analysis-muted">거리 구간은 중복 없이 집계합니다. 준공연도·거리 막대는 같은 가격 축, 중앙값은 3건 이상일 때만 표시합니다.</p>
+ <h4>거리 구간별 실거래 중앙값</h4>${distanceView(a||t,analysisScale,band)}
+ <p class="analysis-muted">거리 비교는 선택 건축연도의 모든 거리 구간을 중복 없이 집계합니다. 중앙값은 3건 이상. 기존 요약·수집·좌표 근거·계약월 추이는 반경 전체 기준입니다.</p>
  <h4>데이터 신뢰도 안내</h4>${reliabilityView(t,r.snapshot)}</section>
  <div class="radius-evidence" aria-label="데이터 완전성 및 좌표 검증"><h4>데이터 완전성</h4><p><strong>해당 시군구</strong> ${escapeHtml(coverageText(r.snapshot.districtCoverage))}</p><p><strong>전체 대상지역</strong> ${escapeHtml(coverageText(r.snapshot.coverage))}</p><p><strong>표본 좌표 검증</strong> ${escapeHtml(verificationText(t))}</p><p class="detail-caution">수집률은 지역·계약월 기준이고 좌표 확인률은 유효 거래건 기준입니다. 반경 전체 거래의 완전성을 뜻하지 않습니다. 좌표는 필지 위치이며 건물 입구가 아닙니다.</p>${r.snapshot.sourceUrls.map(u=>`<a target="_blank" rel="noopener" href="${escapeAttribute(u)}">국토교통부 실거래 원문 (${u.includes("15126469")?"기본":"상세"})</a>`).join(" ")}</div>
  <h4>최근 12개월 실거래 중앙값</h4><p class="detail-caution">월별 확인 표본 3건 이상만 가격 표시. 빈 칸은 미수집 또는 표본 부족이며 0원이 아닙니다.</p>

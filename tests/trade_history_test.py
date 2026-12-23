@@ -19,6 +19,7 @@ class Test(unittest.TestCase):
     self.assertEqual((r["distribution"]["q1"],r["medianPrice"],r["distribution"]["q3"]),(25000,40000,55000))
     self.assertEqual(sum(b["count"] for b in r["distribution"]["histogram"]),7)
     self.assertEqual([x["count"] for x in r["distanceBands"]],[3,2,2])
+    self.assertEqual(r["priceCells"],[{"year":2010,"band":1,"prices":[[10000,1],[20000,1],[30000,1]]},{"year":2020,"band":3,"prices":[[40000,1],[50000,1]]},{"year":2021,"band":5,"prices":[[60000,1],[70000,1]]}])
     self.assertEqual([x["medianPrice"] for x in r["distanceBands"]],[20000,None,None])
     self.assertEqual([x["year"] for x in r["buildYears"]],[2021,2020,2010])
     self.assertEqual(r["buildYears"][-1]["medianPrice"],20000)

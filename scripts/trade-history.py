@@ -452,6 +452,13 @@ def breakdown(rows,radius):
         bands.append({"fromKm":previous,"toKm":upper,**segment_summary(group)})
         previous=upper
     return {"distribution":price_distribution(rows),"buildYears":[{"year":y,**segment_summary(ys)} for y,ys in sorted(years.items(),reverse=True)],"distanceBands":bands}
+def price_cells(rows):
+    # Joint buckets contain only public aggregate counts; no transaction identifiers.
+    cells=defaultdict(Counter)
+    for r in rows:
+        band=next(k for k in (1,3,5) if r["distanceKm"]<=k)
+        cells[(r["buildYear"],band)][r["price"]]+=1
+    return [{"year":year,"band":band,"prices":[[price,count] for price,count in sorted(freq.items())]} for (year,band),freq in sorted(cells.items())]
 def summarise(rows,months,radius=5):
     # Missing months and sparse samples are gaps, not zero-price observations.
     latest=sorted(rows,key=lambda r:r["contractDate"],reverse=True)
@@ -461,7 +468,7 @@ def summarise(rows,months,radius=5):
       "parcelCount":len({r["locationId"] for r in rows if "locationId" in r}),
       "distanceKm":{"min":min(distances),"median":statistics.median(distances),"max":max(distances)} if distances else None,
       "coordinateVerification":{k:validation[k] for k in ("forward-reverse","official-alias","forward-only","unverified")},
-      **breakdown(rows,radius),"recent":latest[:10],"trend":[{"month":m,"count":len(rs),"medianPrice":statistics.median(r["price"] for r in rs) if len(rs)>=3 else None} for m in reversed(months) for rs in [[r for r in rows if r["contractDate"][:7].replace("-","")==m]]]}
+      **breakdown(rows,radius),"priceCells":price_cells(rows),"recent":latest[:10],"trend":[{"month":m,"count":len(rs),"medianPrice":statistics.median(r["price"] for r in rs) if len(rs)>=3 else None} for m in reversed(months) for rs in [[r for r in rows if r["contractDate"][:7].replace("-","")==m]]]}
 def build(data,cache,registry,today):
     months=api.months_before(today,12);prefixes=scoped_targets(data,cache)
     index=defaultdict(list);all_count=0;located=0;district_counts=defaultdict(Counter)

@@ -1,12 +1,12 @@
 """Real official radius snapshot PC/mobile regression. Separate synthetic fixture not used."""
-import json,mimetypes,os,sys,math
+import json,mimetypes,os,sys,math,statistics
 from pathlib import Path
 from urllib.parse import urlparse,unquote,urlencode
 from playwright.sync_api import sync_playwright,expect
 root=Path(sys.argv[1]).resolve();out=Path(sys.argv[2]);base="https://softm.github.io/bunyanghannun/"
 notices=json.loads((root/"data/notices.json").read_text())["notices"];data=json.loads((root/"data/trade-radius.json").read_text())
 # Independently check all official generated samples, not merely a selected example.
-validated=0
+validated=0; validated_cells=0
 for notice in data.get("notices",{}).values():
  for group_rows in notice["groups"].values():
   previous=0
@@ -20,8 +20,17 @@ for notice in data.get("notices",{}).values():
     assert sum(x["count"] for x in d["histogram"])==t["count"]
     assert all(x["upper"]==y["lower"] for x,y in zip(d["histogram"],d["histogram"][1:]))
    else:assert d is None
-   validated+=1
-print("BREAKDOWN_AUDIT",json.dumps({"radiusSamples":validated}))
+   cells=t["priceCells"]
+   prices=[p for c in cells for p,n in c["prices"] for _ in range(n)]
+   assert len(prices)==t["count"]
+   assert len({(c["year"],c["band"]) for c in cells})==len(cells)
+   if len(prices)>=3:assert statistics.median(prices)==t["medianPrice"]
+   if len(prices)>=5:
+    q=statistics.quantiles(prices,n=4,method="inclusive");assert q[0]==d["q1"] and q[2]==d["q3"]
+   for row in ys:assert sum(n for c in cells if c["year"]==row["year"] for _,n in c["prices"])==row["count"]
+   for row in bands:assert sum(n for c in cells if c["band"]==row["toKm"] for _,n in c["prices"])==row["count"]
+   validated_cells+=len(cells);validated+=1
+print("BREAKDOWN_AUDIT",json.dumps({"radiusSamples":validated,"jointPriceCells":validated_cells}))
 def rendered_price(value):
  value=math.floor(value+0.5);eok,man=divmod(value,10000)
  return (f"{eok}억 {man:,}만원" if man else f"{eok}억원") if eok else f"{man:,}만원"
@@ -32,6 +41,19 @@ for n in unique:
     count=rs["5"]["count"];matches.append((count,n,g))
 matches.sort(key=lambda x:x[0],reverse=True)
 count,sample,group=matches[0] if matches else (0,unique[0],None)
+def sample_prices(t,year="",band=""):
+ return [p for c in t["priceCells"] if (not year or c["year"]==int(year)) and (not band or c["band"]==int(band)) for p,n in c["prices"] for _ in range(n)]
+def verify_rank(host,prices):
+ ranks=host.locator(".price-rank")
+ assert ranks.count()>0
+ for rank in ranks.all():
+  price=float(rank.get_attribute("data-model-price"))
+  if len(prices)<5:expect(rank).to_contain_text("산출 보류")
+  else:
+   below=sum(p<=price for p in prices)
+   expect(rank).to_contain_text(f"{below:,}/{len(prices):,}건")
+   expect(rank).to_contain_text("백분위")
+ return ranks.count()
 def route(r):
  u=urlparse(r.request.url)
  if u.hostname=="softm.github.io" and u.path.startswith("/bunyanghannun/"):
@@ -62,6 +84,19 @@ with sync_playwright() as p:
         expect(host.locator(".distance-segments .analysis-segment")).to_have_count(len(t["distanceBands"]))
         expect(host.locator(".analysis-reliability")).to_contain_text("시장 전수")
         expect(host.locator(".radius-summary")).to_be_visible();expect(host.locator(".radius-evidence")).to_contain_text("표본 좌표 검증");expect(host.locator(".radius-models")).to_contain_text("중앙값 대비 차액·차이율")
+      t=data["notices"][sample["id"]]["groups"][group]["5"];prices=sample_prices(t)
+      model_count=verify_rank(host,prices)
+      if count>=5:expect(host.locator(".price-position")).to_have_count(model_count)
+      host.locator(".price-percentiles").scroll_into_view_if_needed();page.screenshot(path=str(out/f"percentile-{width}.png"))
+      if t["priceCells"]:
+        cell=max(t["priceCells"],key=lambda c:sum(n for _,n in c["prices"]));year=str(cell["year"]);band=str(cell["band"])
+        page.locator("#radiusYear").select_option(year);page.locator("#radiusBand").select_option(band)
+        filtered=sample_prices(t,year,band)
+        expect(host.locator(".analysis-scope")).to_contain_text(f"{len(filtered):,}건")
+        verify_rank(host,filtered)
+        if len(filtered)>=5:expect(host.locator(".price-position")).to_have_count(model_count)
+        host.locator(".radius-analysis h4").first.scroll_into_view_if_needed();page.screenshot(path=str(out/f"filtered-{width}.png"))
+        page.locator("#radiusYear").select_option("");page.locator("#radiusBand").select_option("")
       host.locator(".radius-analysis").locator("h4").first.scroll_into_view_if_needed()
       page.screenshot(path=str(out/f"distribution-{width}.png"))
       if count:
@@ -94,6 +129,16 @@ with sync_playwright() as p:
         tr=data["notices"][sample["id"]]["groups"][group][rad]
         if tr["count"]>=5:expect(td.locator(".analysis-quartiles strong").first).to_have_text(rendered_price(tr["distribution"]["q1"]))
         expect(table.locator("tr").filter(has_text="거리 구간별 실거래 중앙값").locator("td").first.locator(".analysis-segment")).to_have_count(len(tr["distanceBands"]))
+      first_rank=table.locator("tr").filter(has_text="주택형별 분양가 백분위").locator("td").first
+      verify_rank(first_rank,prices)
+      if t["priceCells"]:
+        page.locator("#compareYear").select_option(year);page.locator("#compareBand").select_option(band)
+        verify_rank(first_rank,filtered);expect(table.locator(".analysis-scope").first).to_contain_text(f"{len(filtered):,}건")
+        with page.expect_response(lambda r:"/data/trade-radius.json" in r.url,timeout=30000):page.goto(base+"?"+urlencode(params+[("compareYear",year),("compareBand",band)]))
+        expect(page.locator("#bootSplash")).to_be_hidden(timeout=10000)
+        expect(page.locator("#compareYear")).to_have_value(year);expect(page.locator("#compareBand")).to_have_value(band)
+        verify_rank(first_rank,filtered)
+        page.locator("#compareYear").select_option("");page.locator("#compareBand").select_option("")
       expect(table).to_contain_text("분양가 − 실거래 중앙값");expect(table).to_contain_text("최근 3개월 계약월 추이");expect(table).to_contain_text("전체 대상지역 수집 완전성")
       expect(table.locator("tr").filter(has_text="데이터 신뢰도 안내")).to_contain_text("시장 전수")
       if count:
