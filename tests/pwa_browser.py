@@ -42,6 +42,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 for path in ["privacy.html","delete-account.html","data-status.html"]:
                     page.goto(base+path);expect(page.locator("html")).to_have_attribute("data-build",original)
                 page.goto(base+"?source=pwa")
+                expect(page.locator("#bootSplash")).to_be_hidden(timeout=15000)
                 page.evaluate("localStorage.setItem('bunyanghannun:saved:v1','[\"offline-sentinel\"]')")
                 c.set_offline(True)
                 for path,title in [("privacy.html","개인정보처리방침"),("delete-account.html","삭제"),("data-status.html","데이터 수집 현황"),("?source=pwa","분양한눈"),("index.html?phase=open","분양한눈")]:
@@ -56,11 +57,12 @@ with tempfile.TemporaryDirectory() as tmp:
                 html=project/"public/index.html";html.write_text(html.read_text()+f"\n<!-- upgrade {width} -->\n")
                 new=build();assert new!=original
                 shutil.copytree(project/"dist",web/"bunyanghannun",dirs_exist_ok=True)
-                page.evaluate("async()=>{await (await navigator.serviceWorker.getRegistration()).update()}")
+                page.evaluate("async()=>{window.previousController=navigator.serviceWorker.controller;await (await navigator.serviceWorker.getRegistration()).update()}")
+                page.wait_for_function("navigator.serviceWorker.controller && navigator.serviceWorker.controller!==window.previousController && navigator.serviceWorker.controller.state==='activated'",timeout=30000)
                 page.wait_for_function("async v=>(await caches.keys()).filter(k=>k.startsWith('bunyanghannun-shell-')).join(',')==='bunyanghannun-shell-'+v",arg=new,timeout=30000)
                 page.goto(base)
                 expect(page.locator("html")).to_have_attribute("data-build",new)
-                c.set_offline(True);page.reload(wait_until="domcontentloaded")
+                c.set_offline(True);page.goto(base+"?source=pwa&upgrade=1",wait_until="domcontentloaded");page.reload(wait_until="domcontentloaded")
                 expect(page.locator("html")).to_have_attribute("data-build",new)
                 expect(page.locator("#dataStatusCopy")).to_contain_text("오프라인")
                 results.append({"width":width,"old":original,"new":new,"offlinePages":5,"dataCached":False,"savedPreserved":True,"status":"passed"})
