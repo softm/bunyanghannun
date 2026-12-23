@@ -96,14 +96,20 @@
         </div>
 
         <section class="view active" id="feedView" data-view-panel="feed" role="tabpanel" aria-labelledby="feedTab">
+          <div class="browse-bar">
+            <div id="browseModes" role="group" aria-label="분양 탐색 모드">
+              <button type="button" data-mode-choice="list" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>목록</button>
+              <button type="button" data-mode-choice="split" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6ZM9 3v15M15 6v15"/></svg>지도</button>
+            </div>
+            <a class="service-switch" href="https://softm.github.io/cheongyakhannun/" target="_blank" rel="noopener">청약 일정 ↗</a>
+          </div>
           <section class="atlas" aria-label="지역별 분양 지도">
             <div id="estateMap"></div>
             <div id="mapTools"></div>
-            <div id="mapSheet" hidden></div>
+            <div id="mapSheet" role="region" aria-label="선택한 분양 정보" hidden></div>
             <button type="button" id="mapNote" aria-controls="mapSheet" disabled>단지 위치 확인 중</button>
           </section>
           <div class="listing">
-          <button id="returnMap" type="button" hidden>지도와 목록 함께 보기</button>
           <div class="feed-heading">
             <div><p class="eyebrow">공식 분양 공고</p><h2><span id="areaTitle">전국</span> 분양</h2></div>
             <label class="sort-control">정렬

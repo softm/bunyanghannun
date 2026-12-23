@@ -380,7 +380,15 @@ fieldset legend { padding:0 0 10px; color:var(--navy); font-size:14px; font-weig
   --plum:#12364b; --navy:#102f45; --ink:#122b40; --muted:#536979; --canvas:#eff4f6;
 }
 .app-header {background:#102f45; padding-inline:clamp(12px,2vw,32px); gap:6px}
-.app-header .brand strong,.app-header .header-actions .service-switch {color:white}
+.app-header .brand strong {color:white}
+.app-header .header-actions .service-switch,.browse-bar .service-switch {background:#f0fffb;color:#10344b;border-color:#a2d9cf;font-weight:800;min-height:48px}
+.browse-bar {grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fff;padding:4px 12px;border-bottom:1px solid #dce8ed}
+.browse-bar .service-switch {display:none}
+#browseModes {display:flex;padding:2px;border-radius:14px;background:#edf3f6}
+#browseModes button {display:flex;align-items:center;justify-content:center;gap:6px;background:none;border:0;border-radius:12px;color:#375365;font-size:14px;font-weight:750;min-height:48px;padding:0 14px;cursor:pointer}
+#browseModes button[aria-pressed=true] {background:#10344b;color:white}
+#browseModes svg {width:20px;height:20px;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.user-position {display:block;width:20px;height:20px;border:3px solid white;background:#1168dd;border-radius:50%;box-shadow:0 0 0 8px #1168dd30,0 1px 5px #10344b88}
 .app-header .brand small {color:#9adad3}
 .app-header .header-alert-button {background:#79ebcf;color:#10344b}
 .app-header .icon-button,.app-header .install-entry {background:white;color:#10344b}
@@ -415,23 +423,24 @@ fieldset legend { padding:0 0 10px; color:var(--navy); font-size:14px; font-weig
   .app-header .brand {flex-shrink:0}
   .app-header .header-actions {gap:4px}
   .app-header .service-switch {display:none}
+  .browse-bar .service-switch {display:inline-flex}
+  #browseModes button {padding-inline:10px}
   .atlas #mapNote {font-size:11px}
 }
 
-#feedView[data-mode=list] {display:block;max-width:980px;margin:auto}
+#feedView.active[data-mode=list] {display:block;max-width:980px;margin:auto}
+#feedView .atlas,#feedView .listing {grid-row:2}
 #feedView[data-mode=list] .atlas {display:none}
 #feedView[data-mode=full] .atlas {position:fixed;inset:0 0 var(--adfit-bottom-ad-space,0px);z-index:80;height:auto;min-height:0}
 body:has(#feedView.active[data-mode=full]) {overflow:hidden}
 #mapTools {position:absolute;inset:calc(10px + env(safe-area-inset-top)) 10px auto;display:flex;gap:6px;pointer-events:none}
-#mapTools button,.locate,#returnMap,#mapSheet button {pointer-events:auto;background:white;border:0;color:#173f6b;cursor:pointer;min-height:48px;font-weight:750}
+#mapTools button,.locate,#mapSheet button {pointer-events:auto;background:white;border:0;color:#173f6b;cursor:pointer;min-height:48px;font-weight:750}
 #mapTools button {width:48px;height:48px;display:grid;place-items:center;border-radius:50%;box-shadow:0 2px 9px #09263944}
 #mapTools svg {width:23px;height:23px;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;fill:none}
 #mapTools [aria-pressed=true] {background:#245888;color:white}
 #mapTools :is(.plus,.minus,.layers) {position:absolute;right:0}
 #mapTools .minus {top:53px}
 #mapTools .layers {top:106px}
-#mapTools .list {position:absolute;top:160px;right:0}
-#mapTools .list:after {content:attr(data-count);position:absolute;bottom:-6px;background:#10344b;color:white;border-radius:12px;padding:2px 6px;font-size:11px}
 #mapNote {position:absolute;bottom:35px;left:10px;max-width:calc(100% - 80px);background:white;color:#173f6b;padding:7px 10px;border-radius:10px;font-size:12px;border:0;min-height:48px}
 #mapNote:enabled {cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 #mapSheet:not([hidden]) + #mapNote {display:none}
@@ -447,7 +456,7 @@ body:has(#feedView.active[data-mode=full]) {overflow:hidden}
 .salePin span {position:absolute;bottom:46px;width:max-content;max-width:155px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:white;color:#173f6b;border-radius:8px;padding:6px;font:700 12px sans-serif}
 .salePin.bookmarked:after {content:"";position:absolute;right:1px;top:2px;width:12px;height:17px;background:#ffb739;clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%)}
 .locate {flex-shrink:0;padding:0 8px}
-#returnMap {width:100%;background:#10344b;color:white;border-radius:10px;margin-bottom:10px}
+#mapSheet .period {display:block;color:#075e60;margin-bottom:4px}
 #feedView {scroll-margin-top:70px}
 .salePin.approx i {background:#a34c12;font-size:11px}
 .salePin.approx.dot i {font-size:0}
