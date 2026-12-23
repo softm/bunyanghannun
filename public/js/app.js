@@ -97,7 +97,6 @@ function bindElements() {
 function bindEvents() {
   ["openWatchButton", "heroWatchButton", "sideWatchButton"].forEach((id) => document.getElementById(id)?.addEventListener("click", openWatchDialog));
   document.getElementById("heroCalendarButton")?.addEventListener("click", () => setView("calendar", { scroll: true }));
-  document.getElementById("dataStatusAction")?.addEventListener("click", openSourceDialog);
   document.getElementById("sourceButton")?.addEventListener("click", openSourceDialog);
   document.getElementById("footerSourceButton")?.addEventListener("click", openSourceDialog);
   document.getElementById("closeSourceButton")?.addEventListener("click", () => els.sourceDialog.close());
