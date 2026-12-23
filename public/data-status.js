@@ -97,7 +97,7 @@ loadStatus();
 
 let tradeReport = null;
 const codeLabels = {historical:"폐지 이전 공식 코드",both:"양 기관 일치",mois:"행정안전부 파일",molit:"국토교통부 파일",cached:"기존 확인 코드 · 파일 미검증",unverified:"미확인",conflict:"공식 코드 불일치"};
-const monthLabels = {"not-applicable":"구역 변경 · 조회 대상 아님",fresh:"최신",stale:"갱신 필요",missing:"미수집",conflict:"코드 충돌"};
+const monthLabels = {"not-applicable":"조회 범위 미확인 / 시행 범위 외",fresh:"최신",stale:"갱신 필요",missing:"미수집",conflict:"코드 충돌"};
 const pct=(a,b)=>b>0 ? (100*a/b).toFixed(1)+"%" : "—";
 function elem(tag,text,cls){
   const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;
@@ -122,6 +122,9 @@ function renderTradeDistricts(){
     for(const m of d.months){
       const card=elem("article",undefined,"month-card");card.dataset.state=m.state;
       card.append(elem("strong",m.month.slice(0,4)+"-"+m.month.slice(4)+" · "+(monthLabels[m.state]||"미확인")));
+      if(m.apiHistoricalVerified)card.append(elem("div","시행 전 계약월 · API 조회 범위 확인"));
+      if(m.historyAudit)card.append(elem("div","공식 이력 일치 "+formatCount(m.historyAudit.mappedRaw)+"/"+formatCount(m.historyAudit.rawRows)+"건 · 미확인 "+formatCount(m.historyAudit.unmappedRaw)+"건"));
+      if(m.excludedFromComparison)card.append(elem("div","중복·이력 미확인으로 비교 제외 "+formatCount(m.excludedFromComparison)+"건"));
       if(["fresh","stale"].includes(m.state)){
         card.append(elem("div","거래 "+formatCount(m.validTrades)+"건 · 위치 "+pct(m.locatedTrades,m.validTrades)),elem("div","취소 제외 "+formatCount(m.cancelledExcluded)+"건 · 취소여부 미확인 "+formatCount(m.cancellationUnknown)+"건"),elem("div","취소 포함 확인 "+(m.checked||"미확인")+" · 재조회 "+formatCount(m.refreshCount)+"회"));
       }
@@ -131,6 +134,8 @@ function renderTradeDistricts(){
       }
       list.append(card);
     }
+    if(d.scopeOnly)summary.append(elem("span","행정구역 이력 검증 대상","district-meta"));
+    if(d.legalPeriod?.from)summary.append(elem("span","법적 시행일: "+(tradeReport.historyCrosswalkSummary?.[d.canonicalName]?.effectiveDate||d.legalPeriod.from),"district-meta"));
     if(d.canonicalName && d.canonicalName!==d.name)summary.append(elem("span","공식 명칭: "+d.canonicalName,"district-meta"));
     details.append(summary,elem("p",missing.length?"미수집 월: "+missing.join(", "):"미수집 월 없음","trade-note"),list);host.append(details);
   }
@@ -163,7 +168,7 @@ async function loadTradeStatus(){
     const probes=data.scopeProbes||[];
     if(probes.length){
       const detail=elem("details",undefined,"trade-district");
-      detail.append(elem("summary","행정구역 변경 전후 API 응답 검증 ("+probes.length+"건)"),elem("p","시행일 외 응답은 검증 전용입니다. 월별 거래 합계에 합산하지 않습니다. 0건은 해당 코드의 응답이며 거래 부재를 확정하지 않습니다.","trade-note"));
+      detail.append(elem("summary","행정구역 변경 전후 API 응답 검증 ("+probes.length+"건)"),elem("p","법적 시행월과 API 조회 가능 계약월을 구분합니다. 시행 전 거래는 요청 코드·월 및 공식 법정동 이력 일치 건만 비교에 사용합니다. 0건 응답은 거래 부재를 확정하지 않습니다.","trade-note"));
       const list=elem("div",undefined,"month-list");
       for(const p of probes){
         const item=elem("article",undefined,"month-card");

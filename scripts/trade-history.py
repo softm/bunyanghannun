@@ -21,10 +21,58 @@ def targets(data):
 def scoped_targets(data,cache):
     result=defaultdict(list)
     for p,records in targets(data).items():result[cache.get("aliases",{}).get(p,p)].extend(records)
+    # Include verified sibling districts even without a notice, for complete coverage.
+    for p,h in cache.get("historyCrosswalk",{}).items():
+        if p in result or any(q in result for q in h["predecessors"]) or any(
+            x.split("|")[0]==p for x in cache.get("scopeProbes",{})):
+            result.setdefault(p,[])
+            for q in h["predecessors"]:
+                if q in cache.get("districts",{}):result.setdefault(q,[])
     return result
-def applicable(cache,p,m):
+def legal_applicable(cache,p,m):
     period=cache.get("periods",{}).get(p,{})
     return period.get("from","000000")<=m<=period.get("through","999999")
+def historical_probe(cache,p,m):
+    h=cache.get("historyCrosswalk",{}).get(p,{})
+    r=cache.get("scopeProbes",{}).get(p+"|"+m,{})
+    code=h.get("code")
+    return r if h.get("dongMap") and m<h["effectiveFrom"] and r.get("status")=="ready" and r.get("responseScope")=="matched" and r.get("rows",0)>0 and r.get("returnedCodes")=={code:r["rows"]} and r.get("returnedMonths")=={m:r["rows"]} else None
+def applicable(cache,p,m):
+    return legal_applicable(cache,p,m) or bool(historical_probe(cache,p,m))
+def historical_mapping(cache,p,m,row):
+    if legal_applicable(cache,p,m):return None
+    h=cache.get("historyCrosswalk",{}).get(p,{})
+    return h.get("dongMap",{}).get(" ".join(row["dong"].split())) if historical_probe(cache,p,m) else None
+def visible_rows(cache,p,m,record):
+    """Choose one source snapshot per predecessor dong/month, never collapse
+    identical-value legitimate contracts within a snapshot. Raw cache is immutable."""
+    if not ready_record(record):return
+    historical=not legal_applicable(cache,p,m)
+    related=defaultdict(list)
+    for successor,h in cache.get("historyCrosswalk",{}).items():
+        if m>=h["effectiveFrom"] or successor in cache.get("codeConflicts",{}):continue
+        for dong,link in h["dongMap"].items():
+            related[link["oldDistrict"],dong].append(successor)
+    from functools import lru_cache
+    @lru_cache(None)
+    def successor_ready(q):
+        r=cache.get("districts",{}).get(q,{}).get("months",{}).get(m,{})
+        return bool(historical_probe(cache,q,m) and ready_record(r) and r.get("historyAudit",{}).get("rawRows",0)>0 and r.get("historyAudit",{}).get("unmappedValid",1)==0)
+    @lru_cache(None)
+    def old_dongs(q):
+        r=cache.get("districts",{}).get(q,{}).get("months",{}).get(m,{})
+        return {" ".join(x["dong"].split()) for x in r.get("rows",[])} if ready_record(r) else set()
+    for row in record["rows"]:
+        dong=" ".join(row["dong"].split())
+        if historical:
+            link=historical_mapping(cache,p,m,row)
+            if not link:continue
+            old=link["oldDistrict"];siblings=related[old,dong]
+            prior=cache.get("districts",{}).get(old,{}).get("months",{}).get(m,{})
+            if dong in old_dongs(old) and not all(successor_ready(q) for q in siblings):continue
+            yield {**row,"reportedDistrict":p,"legalDistrictAtContract":old,"historicalLegalDongCode":link["oldCode"],"currentLegalDongCode":link["currentCode"],"historyStatus":"official-code-history"}
+        elif not (related[p,dong] and all(successor_ready(q) for q in related[p,dong])):
+            yield row
 def fresh(record,today,month):
     if not record or record.get("status")!="ready":return False
     try:age=(today-dt.date.fromisoformat(record["checked"])).days
@@ -71,13 +119,14 @@ def plan(cache,prefixes,months,today,limit):
     if not refresh_queue and limit>=4 and cache.get("lastSampleRefresh")!=today.isoformat():
         ready=[(p,m) for p in prefixes for m in months[:3] if applicable(cache,p,m) and ready_record(record(p,m)) and retry_allowed(cache,p,m) and record(p,m).get("rows")]
         if ready:refresh_queue=[min(ready,key=lambda x:(attempts.get(x[0]+"|"+x[1],0),months.index(x[1]),x[0]))]
-    backfill=round_robin(missing,limit-len(refresh_queue))
+    historical_first=[(p,m) for p,ms in sorted(missing.items()) for m in ms if historical_probe(cache,p,m)]
+    backfill=list(dict.fromkeys(historical_first+round_robin(missing,limit-len(refresh_queue))))[:limit-len(refresh_queue)]
     extra=round_robin(refresh,limit)
     return list(dict.fromkeys(refresh_queue+backfill+extra))[:limit]
 def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=None,conflicts=None,metadata=None,checkpoint=None):
     months=api.months_before(today,12);cache.setdefault("districts",{});cache.setdefault("attempts",{})
     if metadata:
-        for k in ("aliases","periods"):cache[k]=metadata.get(k,{})
+        for k in ("aliases","periods","historyCrosswalk"):cache[k]=metadata.get(k,{})
         official_codes={**(official_codes or {}),**metadata.get("historical",{})}
     prefixes=scoped_targets(data,cache)
     cache["sequence"]=cache.get("sequence",0);cache["version"]=1
@@ -127,12 +176,17 @@ def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=Non
                     row,reason=api.parse_trade(item,code,m,today);counts[reason]+=1
                     if row:rows.append(row)
                 # A wrong-code response is not an empty district. Do not replace an old snapshot.
-                if counts.get("district-mismatch") or any(api.text(item,"sggCd")!=code for item in items):raise ValueError("district-mismatch")
+                if counts.get("district-mismatch") or any(api.text(item,"sggCd")!=code or api.text(item,"dealYear")+api.text(item,"dealMonth").zfill(2)!=m for item in items):raise ValueError("district-mismatch")
+                probe=historical_probe(cache,p,m)
+                if probe and not items:raise ValueError("historical-scope-empty")
                 set_attempt(d,m,today,"ready")
                 if kind=="refresh" and fresh(old,today,m):cache["lastSampleRefresh"]=today.isoformat()
                 if kind=="refresh":cache["lastRefresh"]=today.isoformat()
                 d["months"][m]={"status":"ready","checked":today.isoformat(),"sourceUrl":api.SOURCE if detail else api.BASIC,"rows":rows,"counts":dict(counts),"refreshCount":(old or {}).get("refreshCount",0)+(kind=="refresh")}
-                audit["attempted"].append({"district":p,"month":m,"kind":kind,"counts":dict(counts),"previousValid":len(old.get("rows",[])) if ready_record(old) else None,"previousCancelled":old.get("counts",{}).get("cancelled",0) if ready_record(old) else None});failures=0
+                probe=historical_probe(cache,p,m)
+                if probe:
+                    d["months"][m]["historyAudit"]={"previousProbeRows":probe["rows"],"rawRows":len(items),"mappedValid":sum(bool(historical_mapping(cache,p,m,r)) for r in rows),"unmappedValid":sum(not historical_mapping(cache,p,m,r) for r in rows),"mappedRaw":sum(bool(historical_mapping(cache,p,m,{"dong":api.text(item,"umdNm")})) for item in items),"unmappedRaw":sum(not historical_mapping(cache,p,m,{"dong":api.text(item,"umdNm")}) for item in items),"cancelled":counts.get("cancelled",0),"counts":dict(counts)}
+                audit["attempted"].append({"district":p,"month":m,"kind":kind,"historyAudit":d["months"][m].get("historyAudit"),"counts":dict(counts),"previousValid":len(old.get("rows",[])) if ready_record(old) else None,"previousCancelled":old.get("counts",{}).get("cancelled",0) if ready_record(old) else None});failures=0
             except ValueError as e:
                 reason=str(e);set_attempt(d,m,today,"error",reason);audit["attempted"].append({"district":p,"month":m,"kind":kind,"error":reason});failures+=1
                 if reason in ("http-429","api-22","request-budget-exhausted","http-401","http-403","api-20","api-21","api-30","api-31","api-32"):audit["stopReason"]=reason;break
@@ -161,7 +215,7 @@ def preflight(cache,codes,today,key):
         return {"status":"ready","district":p,"month":month,"code":code,"rows":len(items),"sourceUrl":api.SOURCE if detail else api.BASIC}
     except ValueError as e:return {"status":"error","error":str(e),"district":p,"month":month,"code":code}
 def scope_probes(cache,codes,today,key,limit=24,seconds=150,checkpoint=None):
-    """Read-only before/after boundary samples. Never merge out-of-period data into monthly cache."""
+    """Exact month scope probes, independent of the legal effective period."""
     saved=cache.setdefault("scopeProbes",{})
     all_codes={**codes.get("codes",{}),**codes.get("historical",{})}
     requests=[]
@@ -169,7 +223,16 @@ def scope_probes(cache,codes,today,key,limit=24,seconds=150,checkpoint=None):
     for p,period in sorted(codes.get("periods",{}).items()):
         if p not in all_codes:continue
         before,after=("202606","202607") if p.startswith("인천광역시 ") else ("202601","202602")
-        for m in (before,after):
+        months_to_probe=[before,after]
+        # Expand one older month per run only once the boundary snapshot was audited.
+        if "from" in period and p in cache.get("historyCrosswalk",{}):
+            for m in sorted(x for x in api.months_before(today,12) if x<before)[::-1]:
+                later=before if len(months_to_probe)==2 else months_to_probe[-1]
+                record=cache.get("districts",{}).get(p,{}).get("months",{}).get(later,{})
+                if not record.get("historyAudit"):break
+                months_to_probe.append(m)
+                if not historical_probe(cache,p,m):break
+        for m in months_to_probe:
             if m>=today.strftime("%Y%m"):continue
             k=p+"|"+m
             old=saved.get(k,{})
@@ -182,7 +245,7 @@ def scope_probes(cache,codes,today,key,limit=24,seconds=150,checkpoint=None):
     for p,m,code in requests[:limit]:
         if time.monotonic()-start>=seconds:stop="probe-time-budget";break
         attempted+=1;k=p+"|"+m
-        result={"district":p,"month":m,"code":code,"withinEffectivePeriod":applicable(cache,p,m),"checked":today.isoformat()}
+        result={"district":p,"month":m,"code":code,"withinEffectivePeriod":legal_applicable(cache,p,m),"checked":today.isoformat()}
         try:
             detail=cache.get("endpoint")!="basic"
             try:items=api.fetch_month(code,m,key,detail)
@@ -220,7 +283,7 @@ def rows_ready(cache,today,prefixes=None):
         if (prefixes is not None and p not in prefixes) or p in cache.get("codeConflicts",{}):continue
         for m,r in d.get("months",{}).items():
             if m in api.months_before(today,12) and applicable(cache,p,m) and fresh(r,today,m):
-                for row in r["rows"]:yield p,m,row
+                for row in visible_rows(cache,p,m,r):yield p,m,row
 def candidates(data,cache,today):
     # Prioritize single-parcel origins then actual same-district trades of requested floor-area classes.
     groups=defaultdict(set);exact_groups=defaultdict(set);addresses={};weights=Counter();district_targets=scoped_targets(data,cache)
@@ -237,7 +300,7 @@ def candidates(data,cache,today):
         a=address(p,r)
         if a:
             weights[a]+=1
-            priority=1 if int(r["area"]) in exact_groups[p,r["dong"]] else 2 if int(r["area"]) in groups[p] else 4
+            priority=1 if int(r["area"]) in exact_groups[p,r["dong"]] else 2 if int(r["area"]) in groups[p] or r.get("historyStatus") else 4
             addresses[a]=min(addresses.get(a,4),priority)
     ordered=[sorted((a for a,v in addresses.items() if v==i),key=lambda a:(-weights[a],a)) for i in range(5)]
     result=[]
@@ -286,6 +349,8 @@ def build(data,cache,registry,today):
     return result
 def status_report(data,cache,registry,today,codes):
     months=api.months_before(today,12);prefixes=targets(data);districts=[]
+    for p in scoped_targets(data,cache):
+        if p not in {cache.get("aliases",{}).get(q,q) for q in prefixes}:prefixes[p]=[]
     code_map={**codes.get("codes",{}),**codes.get("historical",{})};provenance={**codes.get("provenance",{}),**{k:"historical" for k in codes.get("historical",{})}};conflicts=codes.get("conflicts",{})
     aliases=cache.get("aliases",{});seen=set()
     for label in sorted(prefixes):
@@ -298,18 +363,18 @@ def status_report(data,cache,registry,today,codes):
             state="missing" if not r or r.get("status")!="ready" else "fresh" if fresh(r,today,m) else "stale"
             if p in conflicts:state="conflict"
             if not applicable(cache,p,m):state="not-applicable"
-            rows=r.get("rows",[]) if state in ("fresh","stale") else []
+            rows=list(visible_rows(cache,p,m,r)) if state in ("fresh","stale") else []
             count=len(rows);located=sum(bool(point(registry,address(p,row))) for row in rows)
             counts=r.get("counts",{}) if r else {}
-            details.append({"month":m,"state":state,"checked":r.get("checked") if r else None,"validTrades":count,"locatedTrades":located,"cancelledExcluded":counts.get("cancelled",0) if state in ("fresh","stale") else None,"cancellationUnknown":counts.get("cancellation-unknown",0) if state in ("fresh","stale") else None,"lastAttempt":attempt.get("date"),"attemptStatus":attempt.get("status"),"error":attempt.get("reason"),"retryAfter":attempt.get("retryAfter"),"refreshCount":r.get("refreshCount",0) if r else 0})
-        districts.append({"name":label,"canonicalName":p,"duplicate":duplicate,"code":None if code_status=="conflict" else code,"codeStatus":code_status,"collectedMonths":sum(m["state"] in ("fresh","stale") for m in details),"freshMonths":sum(m["state"]=="fresh" for m in details),"validTrades":sum(m["validTrades"] for m in details),"locatedTrades":sum(m["locatedTrades"] for m in details),"months":details})
+            details.append({"month":m,"legalPeriod":legal_applicable(cache,p,m),"apiHistoricalVerified":bool(historical_probe(cache,p,m)),"historyAudit":r.get("historyAudit") if r else None,"excludedFromComparison":len(r.get("rows",[]))-count if r and state in ("fresh","stale") else 0,"state":state,"checked":r.get("checked") if r else None,"validTrades":count,"locatedTrades":located,"cancelledExcluded":counts.get("cancelled",0) if state in ("fresh","stale") else None,"cancellationUnknown":counts.get("cancellation-unknown",0) if state in ("fresh","stale") else None,"lastAttempt":attempt.get("date"),"attemptStatus":attempt.get("status"),"error":attempt.get("reason"),"retryAfter":attempt.get("retryAfter"),"refreshCount":r.get("refreshCount",0) if r else 0})
+        districts.append({"name":label,"legalPeriod":cache.get("periods",{}).get(p,{}),"scopeOnly":not bool(prefixes[label]),"canonicalName":p,"duplicate":duplicate,"code":None if code_status=="conflict" else code,"codeStatus":code_status,"collectedMonths":sum(m["state"] in ("fresh","stale") for m in details),"freshMonths":sum(m["state"]=="fresh" for m in details),"validTrades":sum(m["validTrades"] for m in details),"locatedTrades":sum(m["locatedTrades"] for m in details),"months":details})
     summary={"districts":len(districts),"targetMonths":len(districts)*12,"collectedMonths":sum(d["collectedMonths"] for d in districts),"freshMonths":sum(d["freshMonths"] for d in districts),"fileVerifiedDistricts":sum(d["codeStatus"] in ("both","mois","molit","historical") for d in districts),"dualVerifiedDistricts":sum(d["codeStatus"]=="both" for d in districts),"conflicts":sum(d["codeStatus"]=="conflict" for d in districts),"validTrades":sum(d["validTrades"] for d in districts if not d["duplicate"]),"locatedTrades":sum(d["locatedTrades"] for d in districts if not d["duplicate"]),"cancelledExcluded":sum(m["cancelledExcluded"] or 0 for d in districts if not d["duplicate"] for m in d["months"]),"cancellationUnknown":sum(m["cancellationUnknown"] or 0 for d in districts if not d["duplicate"] for m in d["months"])}
     summary.update({"historicalDistricts":sum(d["codeStatus"]=="historical" for d in districts),
        "uniqueDistricts":len(seen),"notApplicableMonths":sum(m["state"]=="not-applicable" for d in districts for m in d["months"]),
        "uniqueApplicableMonths":sum(m["state"]!="not-applicable" for d in districts if not d["duplicate"] for m in d["months"]),
        "uniqueCollectedMonths":sum(d["collectedMonths"] for d in districts if not d["duplicate"]),"refreshedMonths":sum(bool(m["refreshCount"]) for d in districts if not d["duplicate"] for m in d["months"] if m["state"] in ("fresh","stale")),"lastRefresh":cache.get("lastRefresh")})
     sources=[{"url":url,"checked":s.get("checked"),"sha256":s.get("sha256"),"codeCount":len(s.get("codes",{}))} for url,s in codes.get("sources",{}).items()]
-    return {"schemaVersion":1,"generatedAt":today.isoformat(),"months":months,"summary":summary,"districts":districts,"codeSources":sources,"codeErrors":codes.get("errors",{}),"scopeProbes":list(cache.get("scopeProbes",{}).values())}
+    return {"schemaVersion":1,"generatedAt":today.isoformat(),"months":months,"summary":summary,"districts":districts,"codeSources":sources,"codeErrors":codes.get("errors",{}),"scopeProbes":list(cache.get("scopeProbes",{}).values()),"historyCrosswalkSummary":{p:{"mapped":len(h["dongMap"]),"unresolved":len(h["unresolved"]),"effectiveFrom":h["effectiveFrom"],"effectiveDate":h.get("effectiveDate")} for p,h in cache.get("historyCrosswalk",{}).items()}}
 def main():
     p=argparse.ArgumentParser();p.add_argument("mode",choices=["collect","build","status"]);p.add_argument("notices");p.add_argument("cache");p.add_argument("registry");p.add_argument("out");p.add_argument("--district-codes");p.add_argument("--limit",type=int,default=48);p.add_argument("--seconds",type=int,default=240);p.add_argument("--probe-budget",type=int,default=36);p.add_argument("--minimum-cache",type=int,default=0);a=p.parse_args()
     if not 1<=a.limit<=120 or not 1<=a.seconds<=600 or not 0<=a.probe_budget<=36 or a.minimum_cache<0:raise SystemExit("invalid budget")
@@ -328,7 +393,7 @@ def main():
         official_codes=codes.get("codes",{}) if codes.get("sourceUrl")=="https://www.code.go.kr/stdcode/regCodeL.do" else {}
         key=os.getenv("RTMS_SERVICE_KEY") or os.getenv("DATA_GO_KR_SERVICE_KEY")
         if codes:
-            for k in ("aliases","periods"):cache[k]=codes.get(k,{})
+            for k in ("aliases","periods","historyCrosswalk"):cache[k]=codes.get(k,{})
         check=preflight(cache,codes,today,key)
         print("TRADE_PREFLIGHT",json.dumps(check,ensure_ascii=False),flush=True)
         probing=True

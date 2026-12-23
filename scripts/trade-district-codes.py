@@ -65,6 +65,34 @@ def transitions(codes,provenance,sources):
     # City-wide RTMS code is not interchangeable with newly introduced gu codes.
     if any(p.startswith("경기도 화성시 ") for p in periods):periods["경기도 화성시"]={"through":"202601"}
     return aliases,periods,historical
+def history_crosswalk(raw,codes,provenance,periods,historical):
+    """Exact official legal-dong lineage within documented predecessor districts.
+    Multiple retired codes for the same name are deliberately left unresolved.
+    """
+    rows=list(csv.DictReader(decode(raw).splitlines(),delimiter="\t"))
+    result={}
+    for p,period in periods.items():
+        if "from" not in period or provenance.get(p)!="both":continue
+        parents=(["경기도 화성시"] if p.startswith("경기도 화성시 ") else
+                 ["인천광역시 중구","인천광역시 동구"] if p.endswith(("제물포구","영종구")) else ["인천광역시 서구"])
+        old_codes={q:historical.get(q) or codes.get(q) for q in parents}
+        old=defaultdict(set);new=defaultdict(set)
+        for r in rows:
+            code=r["법정동코드"].strip();name=" ".join(r["법정동명"].split());state=r["폐지여부"].strip()
+            if not re.fullmatch(r"\d{10}",code) or code.endswith("00000"):continue
+            if code[:5]==codes[p] and name.startswith(p+" ") and state=="존재":
+                new[name[len(p)+1:]].add(code)
+            for q,oc in old_codes.items():
+                if oc and code[:5]==oc and name.startswith(q+" ") and state=="폐지":
+                    old[name[len(q)+1:]].add((q,code))
+        mapped={};unresolved=[]
+        for name,current in sorted(new.items()):
+            if len(current)==1 and len(old[name])==1:
+                q,previous=next(iter(old[name]))
+                mapped[name]={"currentCode":next(iter(current)),"oldCode":previous,"oldDistrict":q}
+            else:unresolved.append(name)
+        result[p]={"code":codes[p],"effectiveFrom":period["from"],"effectiveDate":period["from"][:4]+"-"+period["from"][4:]+"-01","predecessors":old_codes,"dongMap":mapped,"unresolved":unresolved}
+    return result
 def reconcile(sources):
     a=sources.get(SOURCE,{}).get("codes",{});raw_b=sources.get(MOLIT,{}).get("codes",{})
     compact=defaultdict(list)
@@ -144,7 +172,13 @@ def main():
         b.close()
     codes,provenance,conflicts=reconcile(sources)
     aliases,periods,historical=transitions(codes,provenance,sources)
-    result={"aliases":aliases,"periods":periods,"historical":historical,"sourceUrl":SOURCE,"checked":today.isoformat(),"sources":sources,"codes":codes,"provenance":provenance,"conflicts":conflicts,"errors":errors}
+    history={}
+    raw_path=path.parent/"code-source"/"mois-official-original.bin"
+    if raw_path.exists():
+        raw=raw_path.read_bytes()
+        if hashlib.sha256(raw).hexdigest()==sources.get(SOURCE,{}).get("sha256"):
+            history=history_crosswalk(raw,codes,provenance,periods,historical)
+    result={"historyCrosswalk":history,"aliases":aliases,"periods":periods,"historical":historical,"sourceUrl":SOURCE,"checked":today.isoformat(),"sources":sources,"codes":codes,"provenance":provenance,"conflicts":conflicts,"errors":errors}
     # Legacy cache is not overwritten on a total failure. New official snapshots
     # replace their own source only after complete validation.
     if sources or not path.exists():

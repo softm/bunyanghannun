@@ -79,6 +79,30 @@ class Test(unittest.TestCase):
     report=h.status_report(notices,cache,{},today,{"codes":matched,"provenance":prov,"historical":historical})
     self.assertEqual(report["summary"]["districts"],4);self.assertEqual(report["summary"]["uniqueDistricts"],3)
     self.assertEqual(report["summary"]["fileVerifiedDistricts"],4)
+ def test_historical_query_and_source_selection(self):
+    old="경기도 화성시";new="경기도 화성시 동탄구";sibling="경기도 화성시 병점구";month="202601"
+    raw=("법정동코드\t법정동명\t폐지여부\n4159010100\t경기도 화성시 능동\t폐지\n"
+         "4159710100\t경기도 화성시 동탄구 능동\t존재\n4159510300\t경기도 화성시 병점구 능동\t존재\n"
+         "4159711100\t경기도 화성시 동탄구 여울동\t존재\n").encode("cp949")
+    periods={old:{"through":month},new:{"from":"202602"},sibling:{"from":"202602"}}
+    cross=codes.history_crosswalk(raw,{old:"41590",new:"41597",sibling:"41595"},{new:"both",sibling:"both"},periods,{})
+    self.assertEqual(cross[new]["unresolved"],["여울동"])
+    self.assertEqual(cross[new]["dongMap"]["능동"]["oldCode"],"4159010100")
+    def probe(code):return {"status":"ready","responseScope":"matched","rows":2,"returnedCodes":{code:2},"returnedMonths":{month:2}}
+    r={**row(),"dong":"능동","contractDate":"2026-01-15"}
+    old_r=record([r,r]);new_r={**record([r,r]),"historyAudit":{"rawRows":2,"unmappedValid":0}}
+    cache={"periods":periods,"historyCrosswalk":cross,"scopeProbes":{new+"|"+month:probe("41597"),sibling+"|"+month:probe("41595")},"districts":{old:{"months":{month:old_r}},new:{"months":{month:new_r}}}}
+    self.assertFalse(h.legal_applicable(cache,new,month));self.assertTrue(h.applicable(cache,new,month));self.assertFalse(h.applicable(cache,new,"202512"))
+    self.assertEqual(len(list(h.visible_rows(cache,old,month,old_r))),2)
+    self.assertEqual(len(list(h.visible_rows(cache,new,month,new_r))),0)
+    cache["districts"][sibling]={"months":{month:new_r}}
+    self.assertEqual(len(list(h.visible_rows(cache,old,month,old_r))),0)
+    self.assertEqual(len(list(h.visible_rows(cache,new,month,new_r))),2)
+    self.assertEqual(list(h.visible_rows(cache,new,month,new_r))[0]["legalDistrictAtContract"],old)
+    self.assertEqual(len(old_r["rows"]),2)
+    self.assertEqual(list(h.visible_rows(cache,new,month,record([{**r,"dong":"여울동"}]))),[])
+    cache["scopeProbes"][new+"|"+month]["returnedMonths"]={"202602":2}
+    self.assertFalse(h.applicable(cache,new,month))
  def test_backfill_refresh_cooldown_and_checkpoint(self):
     cache={"districts":{prefix:{"code":"11650","months":{"202611":record([row()],checked="2026-12-01"),"202610":record([row()],checked="2026-12-01")}}}}
     months=h.api.months_before(today,12);queue=h.plan(cache,{prefix:[n]},months,today,8)
