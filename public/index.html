@@ -117,8 +117,10 @@
                 <option value="deadline">마감 임박순</option>
                 <option value="recent">최근 공고순</option>
                 <option value="title">이름순</option>
-                <option value="priceAsc">최저 분양가 낮은순</option>
-                <option value="priceDesc">최저 분양가 높은순</option>
+                <option value="priceAsc">청약홈 최고액 낮은순</option>
+                <option value="priceDesc">청약홈 최고액 높은순</option>
+                <option value="averagePriceAsc">LH 평균가격 낮은순</option>
+                <option value="averagePriceDesc">LH 평균가격 높은순</option>
                 <option value="areaAsc">전용면적 작은순</option>
                 <option value="areaDesc">전용면적 큰순</option>
                 <option value="moveInAsc">입주 예정 빠른순</option>
@@ -140,12 +142,13 @@
           <details class="moreFilters" id="conditionFilters">
             <summary>가격 · 전용면적 · 입주 예정</summary>
             <div class="condition-grid">
-              <label>최대 분양가 (만원)<input id="maxPrice" type="number" min="1" step="1" inputmode="numeric" placeholder="예: 50000"></label>
+              <label>청약홈 최고액 한도 (만원)<input id="maxPrice" type="number" min="1" step="1" inputmode="numeric" placeholder="예: 50000"></label>
+              <label>LH 평균가격 한도 (만원)<input id="maxAveragePrice" type="number" min="1" step="1" inputmode="numeric" placeholder="예: 50000"></label>
               <label>최소 전용면적 (㎡)<input id="minArea" type="number" min="1" step="any" inputmode="decimal" placeholder="예: 59"></label>
               <label>최대 전용면적 (㎡)<input id="maxArea" type="number" min="1" step="any" inputmode="decimal" placeholder="예: 85"></label>
               <label>입주 예정월까지<input id="moveInBy" type="month"></label>
             </div>
-            <p class="condition-help" id="conditionHelp">주택형별 최고 공급금액·전용면적 기준. 조건에 필요한 값이 없는 공고는 제외됩니다.</p>
+            <p class="condition-help" id="conditionHelp">가격 기준은 하나만 선택하세요. 청약홈은 주택형별 최고 공급금액, LH는 주택형별 평균분양가격입니다. 미확인값은 제외됩니다.</p>
             <button type="button" id="applyConditions">조건 적용</button>
           </details>
           <div class="filter-row phase-filters" id="phaseFilters" aria-label="접수 상태 필터"></div>

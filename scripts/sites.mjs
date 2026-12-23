@@ -17,15 +17,15 @@ export function supplySites(html) {
 import { readFile } from "node:fs/promises";
 import { setTimeout as pause } from "node:timers/promises";
 
-export async function attachSites(notices, previous) {
+export async function attachSites(notices, previous, htmlByUrl = new Map()) {
   const seed = JSON.parse(await readFile(new URL("./lh-sites.json",import.meta.url),"utf8"));
   const cache = new Map(previous.filter(n=>n.source === "lh").map(n=>[n.officialUrl,(n.sites || []).filter(site=>officialSite(site,n))]));
   for (const notice of notices) {
     if (notice.source !== "lh") continue;
     const url = notice.officialUrl;
     if (!/^https:\/\/apply\.lh\.or\.kr\/lhapply\/apply\/wt\/wrtanc\/selectWrtancInfo\.do\?/.test(url)) continue;
-    let sites = cache.get(url);
-    if (!sites?.length) sites = seed[url];
+    let sites = htmlByUrl.has(url) ? supplySites(htmlByUrl.get(url)) : cache.get(url);
+    if (!sites?.length) sites = cache.get(url) || seed[url];
     if (!sites?.length) {
       try {
         await pause(400);

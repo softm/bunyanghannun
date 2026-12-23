@@ -147,7 +147,7 @@ jobs:
 
   address-audit:
     # Reproduce the exact 591-row snapshot from successful run 88; no production reads/writes or collection.
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/bunyang-data-quality-and-explorer'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/bunyang-data-quality-and-explorer' && contains(github.event.pull_request.labels.*.name, 'address-audit')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

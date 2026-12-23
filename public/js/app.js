@@ -38,8 +38,8 @@ const state = {
   type: urlParams.get("type") || "전체",
   phase: allowedPhases.has(urlParams.get("phase")) ? urlParams.get("phase") : "active",
   query: urlParams.get("q") || "",
-  sort: ["deadline", "recent", "title", "priceAsc", "priceDesc", "areaAsc", "areaDesc", "moveInAsc", "moveInDesc"].includes(urlParams.get("sort")) ? urlParams.get("sort") : "deadline",
-  conditions: Object.fromEntries(["maxPrice","minArea","maxArea","moveInBy"].map(key => [key, key === "moveInBy" ? normaliseMoveIn(urlParams.get(key)) : positiveNumber(urlParams.get(key)) || ""])),
+  sort: ["deadline", "recent", "title", "priceAsc", "priceDesc", "averagePriceAsc", "averagePriceDesc", "areaAsc", "areaDesc", "moveInAsc", "moveInDesc"].includes(urlParams.get("sort")) ? urlParams.get("sort") : "deadline",
+  conditions: Object.fromEntries(["maxPrice","maxAveragePrice","minArea","maxArea","moveInBy"].map(key => [key, key === "moveInBy" ? normaliseMoveIn(urlParams.get(key)) : positiveNumber(urlParams.get(key)) || ""])),
   saved: new Set(readJson(STORAGE.saved, [])),
   seen: new Set(readJson(STORAGE.seen, [])),
   watch: sanitizeWatchProfile(readJson(STORAGE.watch, DEFAULT_WATCH_PROFILE)),
@@ -314,7 +314,7 @@ function renderNoticeCard(notice) {
         <p class="card-location">${escapeHtml([notice.region, notice.district, notice.type].filter(Boolean).join(" · "))}</p>
         <span class="card-schedule">
           <span class="schedule-cell"><small>접수 기간</small><strong>${escapeHtml(formatDateRange(notice.applyStart, notice.applyEnd))}</strong></span>
-          <span class="schedule-cell"><small>분양가 (주택형별 최고액)</small><strong>${escapeHtml(formatPriceRange(notice))}</strong></span>
+          <span class="schedule-cell"><small>${notice.priceBasis === "lh-average" ? "LH 평균분양가격" : "분양가 (주택형별 최고액)"}</small><strong>${escapeHtml(formatPriceRange(notice))}</strong></span>
         </span>
         <span class="tag-row">${tags.map((tag) => `<span>#${escapeHtml(tag)}</span>`).join("")}</span>
       </button>
@@ -383,17 +383,18 @@ function openDetail(id) {
       ${renderFact("공급 세대", notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : "원문 확인")}
       ${renderFact("전용면적", formatAreaRange(notice))}
       ${renderFact("공급면적", formatAreaRange({minAreaSquareMeter:notice.minSupplyAreaSquareMeter,maxAreaSquareMeter:notice.maxSupplyAreaSquareMeter}))}
-      ${renderFact("주택형별 최고 공급금액 범위", formatPriceRange(notice))}
+      ${renderFact(notice.priceBasis === "lh-average" ? "주택형별 평균분양가격 범위" : "주택형별 최고 공급금액 범위", formatPriceRange(notice))}
       ${renderFact("입주 예정", formatMoveIn(notice.moveIn))}
+      ${!notice.moveIn && notice.moveInMonths?.length ? renderFact("공고 기재 입주월 (복수 또는 과거)", notice.moveInMonths.map(formatMoveIn).join(" · ")) : ""}
       ${renderFact("시행·공급", notice.provider || "원문 확인")}
       ${renderFact("문의", notice.contact || "기관 원문 확인")}
     </div></section>
-    ${notice.models?.length ? `<section class="detail-section"><h3>주택형별 공급금액</h3><div class="detail-facts">${notice.models.map(model => renderFact(model.housingType || "주택형 원문 확인", [
+    ${notice.models?.length ? `<section class="detail-section"><h3>${notice.priceBasis === "lh-average" ? "주택형별 평균분양가격" : "주택형별 공급금액"}</h3><div class="detail-facts">${notice.models.map(model => renderFact(model.housingType || "주택형 원문 확인", [
       model.exclusiveArea ? "전용 "+model.exclusiveArea+"㎡" : "전용 원문 확인",
       model.supplyArea ? "공급 "+model.supplyArea+"㎡" : "공급 원문 확인",
-      formatPrice(model.priceTenThousand)
+      formatPrice(notice.priceBasis === "lh-average" ? model.averagePriceTenThousand : model.priceTenThousand)
     ].join(" · "))).join("")}</div></section>` : ""}
-    <p class="detail-caution">표시 분양가는 주택형별 최고 공급금액 기준이며 실제 계약금액과 다를 수 있습니다. 공급면적, 전매 조건과 일정 변경은 기관 원문이 최종 기준입니다.${notice.demo ? " 이 공고는 화면 검증용 예시입니다." : ""}</p>
+    <p class="detail-caution">청약홈은 주택형별 최고 공급금액, LH는 주택형별 평균분양가격으로 기준이 다르며 실제 계약금액과 다를 수 있습니다. 공급면적, 전매 조건과 일정 변경은 기관 원문이 최종 기준입니다.${notice.demo ? " 이 공고는 화면 검증용 예시입니다." : ""}</p>
     <div class="detail-actions"><button type="button" data-calendar-download="${escapeAttribute(notice.id)}">캘린더에 저장</button><a href="${escapeAttribute(safeOfficialUrl(notice.officialUrl))}" target="_blank" rel="noopener">기관 원문 확인</a></div>`;
   els.detailContent.querySelector("[data-calendar-download]")?.addEventListener("click", () => downloadCalendar(notice));
   showDialog(els.detailDialog);
@@ -632,6 +633,7 @@ function applyConditions() {
     if (!input.checkValidity()) { input.reportValidity(); return; }
     next[key] = key === "moveInBy" ? normaliseMoveIn(input.value) : positiveNumber(input.value) || "";
   }
+  if (next.maxPrice && next.maxAveragePrice) { showToast("가격 기준은 하나만 입력해 주세요."); return; }
   if (next.minArea && next.maxArea && next.minArea > next.maxArea) {
     showToast("최소 전용면적은 최대 전용면적 이하여야 합니다."); return;
   }
@@ -764,8 +766,8 @@ function formatAreaRange(notice) {
 }
 
 function formatPriceRange(notice) {
-  const min = Number(notice.minPriceTenThousand);
-  const max = Number(notice.maxPriceTenThousand);
+  const min = Number(notice.priceBasis === "lh-average" ? notice.minAveragePriceTenThousand : notice.minPriceTenThousand);
+  const max = Number(notice.priceBasis === "lh-average" ? notice.maxAveragePriceTenThousand : notice.maxPriceTenThousand);
   if (!Number.isFinite(max) || max <= 0) return formatPrice(max);
   if (!Number.isFinite(min) || min <= 0 || min === max) return formatPrice(max);
   return `${formatPrice(min)}~${formatPrice(max)}`;

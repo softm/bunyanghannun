@@ -1,4 +1,5 @@
 import { sanitiseNotice } from "../public/js/quality.js";
+import { enrichLhDetails } from "./lh-detail.mjs";
 import { attachSites } from "./sites.mjs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -65,7 +66,8 @@ const notices = dedupeNotices(results.flatMap((result) => {
   return (priorBySource.get(result.source.id) || []).map((notice) => ({ ...notice, stale: true }));
 }).filter(isBunyangNotice));
 
-await attachSites(notices, previous.notices || []);
+const { htmlByUrl } = await enrichLhDetails(notices);
+await attachSites(notices, previous.notices || [], htmlByUrl);
 for (let i = 0; i < notices.length; i++) notices[i] = sanitiseNotice(notices[i]);
 const readyCount = results.filter((result) => result.status === "ready").length;
 const awaitingCount = results.filter((result) => result.status === "awaiting_credentials").length;

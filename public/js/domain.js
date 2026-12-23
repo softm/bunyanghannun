@@ -95,6 +95,7 @@ export function matchesWatchProfile(notice, profile) {
 export function filterNotices(notices, filters = {}, now = new Date()) {
   const query = String(filters.query || "").trim().toLocaleLowerCase("ko-KR");
   const budget = positiveNumber(filters.maxPrice);
+  const averageBudget = positiveNumber(filters.maxAveragePrice);
   const minArea = positiveNumber(filters.minArea);
   const maxArea = positiveNumber(filters.maxArea);
   const moveInBy = normaliseMoveIn(filters.moveInBy);
@@ -106,18 +107,23 @@ export function filterNotices(notices, filters = {}, now = new Date()) {
     if (filters.phase && !["all", "active"].includes(filters.phase) && phase !== filters.phase) return false;
     if (filters.savedIds && !filters.savedIds.has(notice.id)) return false;
     if (moveInBy && (!normaliseMoveIn(notice.moveIn) || normaliseMoveIn(notice.moveIn) > moveInBy)) return false;
-    if (budget || minArea || maxArea) {
+    if (budget && averageBudget) return false;
+    if (budget && notice.priceBasis === "lh-average") return false;
+    if (averageBudget && notice.priceBasis !== "lh-average") return false;
+    if (budget || averageBudget || minArea || maxArea) {
       // Price + area must belong to the same observed model, never mix two types.
       const models = Array.isArray(notice.models) ? notice.models : [];
       if (models.length) {
         if (!models.some(model => {
           const price = positiveNumber(model.priceTenThousand), area = positiveNumber(model.exclusiveArea);
           return (!budget || (price && price <= budget)) &&
+            (!averageBudget || (positiveNumber(model.averagePriceTenThousand) && model.averagePriceTenThousand <= averageBudget)) &&
             (!minArea || (area && area >= minArea)) && (!maxArea || (area && area <= maxArea));
         })) return false;
       } else {
         const price = positiveNumber(notice.minPriceTenThousand);
         const lo = positiveNumber(notice.minAreaSquareMeter), hi = positiveNumber(notice.maxAreaSquareMeter);
+        if (averageBudget) return false; // require an observed LH model
         if (budget && (!price || price > budget)) return false;
         if (minArea || maxArea) {
           if (notice.exclusiveAreas?.length) {
@@ -150,6 +156,7 @@ export function sortNotices(notices, mode = "deadline", now = new Date()) {
   };
   return [...notices].sort((a, b) => {
     if (mode === "priceAsc" || mode === "priceDesc") return numeric(a,b,"minPriceTenThousand",mode === "priceDesc");
+    if (mode === "averagePriceAsc" || mode === "averagePriceDesc") return numeric(a,b,"minAveragePriceTenThousand",mode === "averagePriceDesc");
     if (mode === "areaAsc" || mode === "areaDesc") return numeric(a,b,"minAreaSquareMeter",mode === "areaDesc");
     if (mode === "moveInAsc" || mode === "moveInDesc") {
       const av = normaliseMoveIn(a.moveIn), bv = normaliseMoveIn(b.moveIn);

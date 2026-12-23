@@ -10,6 +10,7 @@ export function audit(old, fresh) {
   const matched = next.filter(n=>oldById.has(n.id));
   const fields = {
     price: n=>positiveNumber(n.minPriceTenThousand),
+    lhAveragePrice: n=>positiveNumber(n.minAveragePriceTenThousand),
     exclusive: n=>positiveNumber(n.minAreaSquareMeter),
     supply: n=>positiveNumber(n.minSupplyAreaSquareMeter),
     moveIn: n=>normaliseMoveIn(n.moveIn)||null,
@@ -21,7 +22,7 @@ export function audit(old, fresh) {
   };
   const issues = [];
   for(const n of next) {
-    for(const [min,max,modelKey] of [["minPriceTenThousand","maxPriceTenThousand","priceTenThousand"],["minAreaSquareMeter","maxAreaSquareMeter","exclusiveArea"],["minSupplyAreaSquareMeter","maxSupplyAreaSquareMeter","supplyArea"]]) {
+    for(const [min,max,modelKey] of [["minAveragePriceTenThousand","maxAveragePriceTenThousand","averagePriceTenThousand"],["minPriceTenThousand","maxPriceTenThousand","priceTenThousand"],["minAreaSquareMeter","maxAreaSquareMeter","exclusiveArea"],["minSupplyAreaSquareMeter","maxSupplyAreaSquareMeter","supplyArea"]]) {
       const values=(n.models||[]).map(m=>positiveNumber(m[modelKey])).filter(v=>v!==null);
       if (values.length && (Math.min(...values)!==n[min] || Math.max(...values)!==n[max])) issues.push({id:n.id,field:modelKey,reason:"model range mismatch"});
       if (positiveNumber(n[min]) && positiveNumber(n[max]) && n[min]>n[max]) issues.push({id:n.id,field:modelKey,reason:"reversed range"});
