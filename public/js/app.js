@@ -193,7 +193,17 @@ function bindEvents() {
   els.watchForm.addEventListener("submit", handleWatchSubmit);
   document.getElementById("disableWatchButton")?.addEventListener("click", disableWatch);
   els.prepareChecklist.addEventListener("change", persistChecklist);
-  window.addEventListener("popstate", () => {state.sharedCompare=comparisonFromUrl(location.href);if(state.sharedCompare)state.compareArea=state.sharedCompare.area;setView(state.sharedCompare?"saved":new URLSearchParams(location.search).get("view")||"feed",{history:false});});
+  window.addEventListener("popstate", () => {
+    const wasShared=Boolean(state.sharedCompare);
+    state.sharedCompare=comparisonFromUrl(location.href);
+    if(state.sharedCompare||wasShared){
+      state.compareArea=state.sharedCompare?.area||"";
+      state.compareRadius=state.sharedCompare?.radius||"3";
+      state.compareYear=state.sharedCompare?.year||"";
+      state.compareBand=state.sharedCompare?.band||"";
+    }
+    setView(new URLSearchParams(location.search).get("view")||(state.sharedCompare?"saved":"feed"),{history:false});
+  });
 }
 
 async function loadData() {
@@ -276,7 +286,7 @@ function renderDataStatus() {
   }
   els.dataBanner.classList.add("error");
   els.dataStatusTitle.textContent = "공식 공고를 불러오지 못했어요";
-  els.dataStatusCopy.textContent = "기관 원문은 계속 이용할 수 있습니다.";
+  els.dataStatusCopy.textContent = "인터넷 연결 후 다시 열어 주세요. 오프라인에서는 공식 공고·실거래·지도 정보를 확인할 수 없습니다.";
 }
 
 function dataAgeHours(value) {
@@ -878,7 +888,7 @@ function renderSourceStatus() {
 function openSourceDialog() { showDialog(els.sourceDialog); }
 
 function setInitialView() {
-  const requested = state.sharedCompare?"saved":new URLSearchParams(location.search).get("view");
+  const requested = new URLSearchParams(location.search).get("view")||(state.sharedCompare?"saved":null);
   setView(["feed", "calendar", "saved", "prepare"].includes(requested) ? requested : "feed", { history: false });
 }
 
@@ -901,7 +911,7 @@ function setView(view, options = {}) {
   if (view === "saved") renderSaved();
   if (options.history !== false) {
     const url = new URL(location.href);
-    if (view === "feed") url.searchParams.delete("view"); else url.searchParams.set("view", view);
+    if (view === "feed" && !state.sharedCompare) url.searchParams.delete("view"); else url.searchParams.set("view", view);
     history.pushState({ view }, "", url);
   }
   const workspaceTop = document.querySelector(".workspace")?.offsetTop || 0;

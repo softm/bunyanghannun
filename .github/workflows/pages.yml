@@ -68,6 +68,7 @@ jobs:
           fi
           python tests/trades_collector_test.py
           python tests/browser_smoke.py
+          python tests/pwa_browser.py
       - name: Save the official notice snapshot
         if: always() && github.event_name != 'pull_request'
         uses: actions/cache/save@v6
@@ -160,6 +161,7 @@ jobs:
             python -m playwright install --with-deps chromium
           fi
           python tests/live_preview.py dist ../evidence
+          python tests/official_explorer_preview.py dist ../evidence
       - name: Upload isolated evidence and preview (never Pages)
         if: always()
         uses: actions/upload-artifact@v4
