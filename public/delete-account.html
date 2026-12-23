@@ -18,7 +18,7 @@
   <script type="module">
     const confirm=document.querySelector('#deleteConfirm');const button=document.querySelector('#deleteLocalData');const result=document.querySelector('#deleteResult');
     confirm.addEventListener('change',()=>{button.disabled=!confirm.checked});
-    button.addEventListener('click',()=>{['bunyanghannun:map-address:v1','bunyanghannun:watch:v1','bunyanghannun:saved:v1','bunyanghannun:seen:v1','bunyanghannun:checklist:v1'].forEach(key=>localStorage.removeItem(key));confirm.checked=false;button.disabled=true;result.textContent='이 기기에 저장된 분양한눈 데이터를 삭제했습니다.';});
+    button.addEventListener('click',()=>{['bunyanghannun:map-address:v1','bunyanghannun:map-address:v2','bunyanghannun:map-address:v3','bunyanghannun:map-address:v4','bunyanghannun:watch:v1','bunyanghannun:saved:v1','bunyanghannun:seen:v1','bunyanghannun:checklist:v1'].forEach(key=>localStorage.removeItem(key));confirm.checked=false;button.disabled=true;result.textContent='이 기기에 저장된 분양한눈 데이터를 삭제했습니다.';});
   </script>
 </body>
 </html>

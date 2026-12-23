@@ -1,0 +1,255 @@
+"""Optional local UI regression: npm run build; python tests/browser_smoke.py
+Requires Python Playwright + Chromium (CHROMIUM_BIN can override the executable).
+Uses synthetic official-schema fixtures and a mock Naver SDK; no network/ads/production writes.
+"""
+import os, json, threading
+from datetime import datetime, timedelta, timezone
+from functools import partial
+from pathlib import Path
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = Path(__file__).resolve().parents[1]
+today = datetime.now(timezone(timedelta(hours=9))).date()
+def day(offset): return (today+timedelta(days=offset)).isoformat()
+def row(id, title, start, end, area, price, month):
+    return dict(id=id,title=title,source="applyhome",sourceName="청약홈",region="서울",district="서초구",
+                address="서울특별시 서초구 반포동 10",type="민간분양",subtype="분양주택",
+                areaBasis="exclusive-v2",provider="테스트 시행사",publishedAt=day(-10),applyStart=day(start),
+                applyEnd=day(end),moveIn=month,minAreaSquareMeter=area,maxAreaSquareMeter=area,
+                minSupplyAreaSquareMeter=area+25,maxSupplyAreaSquareMeter=area+25,
+                minPriceTenThousand=price,maxPriceTenThousand=price,
+                models=[dict(housingType="084.9200A",exclusiveArea=area,supplyArea=area+25,priceTenThousand=price)],
+                tags=["분양주택"],officialUrl="https://www.applyhome.co.kr/")
+rows=[row("a","검증 A",0,2,84.92,45000,"2029-03"),row("b","검증 B",3,4,59.92,30000,"2028-01"),row("c","마감 C",-10,-5,84.92,20000,"2027-01")]
+rows[1]["models"][0]["housingType"]="059.9200A"
+rows[2]["models"][0]["housingType"]="084.9200A"
+rows[0]["models"][0].update(commonArea=25,areaEvidence=dict(method="original-api",page=2,attachmentUrl="https://static.applyhome.co.kr/ai/aia/getAtchmnfl.do",originalUrl="https://www.applyhome.co.kr/"))
+lh=row("lh","LH 평균 검증",1,3,59.98,50200,"2029-07")
+lh.update(source="lh",sourceName="LH청약플러스",priceBasis="lh-average",minPriceTenThousand=None,maxPriceTenThousand=None,minAveragePriceTenThousand=50200,maxAveragePriceTenThousand=50200,models=[dict(housingType="59A",exclusiveArea=59.98,averagePriceTenThousand=50200)])
+lh.update(minDocumentPriceTenThousand=48000,maxDocumentPriceTenThousand=53000,documentPriceBasis="lh-listed-floor",documentPriceEvidence=dict(attachmentUrl="https://apply.lh.or.kr/lhapply/lhFile.do?fileid=123",min=dict(page=2),max=dict(page=3)))
+rows.append(lh)
+rows.append({**row("r","행복주택 임대 테스트",0,9,84.92,10000,"2027-01"),"source":"lh","type":"공공분양","tags":["행복주택(신혼희망)"]})
+# Real folio locations differ, geocoder returns the exact input.
+for i,n in enumerate(rows): n["address"]="서울특별시 서초구 반포동 "+str(10+i)
+fixture = dict(schemaVersion=1,status="ready",generatedAt=datetime.now(timezone.utc).isoformat(),sources=[],notices=rows)
+months=[(today.replace(day=1)-timedelta(days=i)).strftime("%Y%m") for i in (1,32,63)]
+trade_fixture=dict(schemaVersion=1,status="partial",generatedAt=today.isoformat(),months=months,districts={"서울특별시 서초구":dict(status="ready",sourceUrl="https://www.data.go.kr/data/15126468/openapi.do",cancelledCount=1,unknownCancellationCount=0)},notices={"a":dict(district="서울특별시 서초구",locality="서울특별시 서초구 반포동",groups={"84":"a|84"})},groups={"a|84":dict(count=3,medianPrice=40000,minPrice=38000,maxPrice=42000,recent=[dict(apartment="실거래 검증",dong="반포동",parcel="99",area=84.2,price=p,floor=7,contractDate=months[0][:4]+"-"+months[0][4:]+"-15",buildYear=2020,tradeType="중개거래") for p in (38000,40000,42000)])})
+sdk = r"""
+(()=>{const ev=new WeakMap();class Pt{constructor(x,y){this.x=x;this.y=y}}
+class Map{constructor(host,opts){this.host=host;this.zoom=opts.zoom;this.size={width:host.clientWidth,height:host.clientHeight}}
+getSize(){return this.size} setSize(s){this.size=s} setCenter(){} getZoom(){return this.zoom}
+setZoom(v){this.zoom=v;ev.get(this)?.idle?.()} setMapTypeId(){} getBounds(){return {hasLatLng:()=>true}}
+getProjection(){return {fromCoordToOffset:()=>({x:100,y:100})}}}
+class Marker{constructor(opts){this.el=document.createElement("div");this.el.innerHTML=opts.icon.content;opts.map.host.append(this.el);this.el.style.display="inline-block"}
+setMap(v){if(!v)this.el.remove()}}
+window.naver={maps:{Map,Marker,LatLng:Pt,Point:Pt,Size:class{constructor(width,height){this.width=width;this.height=height}},
+MapTypeId:{HYBRID:1,NORMAL:2},Event:{addListener(obj,name,fn){if(name==="click"&&obj.el)obj.el.onclick=fn;else {if(!ev.has(obj))ev.set(obj,{});ev.get(obj)[name]=fn}}},
+Service:{Status:{OK:"OK"},geocode({query},fn){fn("OK",{v2:{addresses:[{jibunAddress:query,y:37.5,x:127+Number(query.split(" ").at(-1))/1000}]}})}}}};
+})();
+"""
+class Handler(SimpleHTTPRequestHandler):
+    def log_message(self,*args): pass
+server=ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(ROOT/"dist")))
+threading.Thread(target=server.serve_forever,daemon=True).start()
+base=f"http://127.0.0.1:{server.server_port}/"
+try:
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_BIN"),args=["--no-sandbox","--no-proxy-server"])
+        for width,height in [(1440,900),(390,844)]:
+            context=browser.new_context(viewport={"width":width,"height":height},is_mobile=width<500,has_touch=width<500,service_workers="block")
+            page=context.new_page()
+            errors=[]
+            page.on("pageerror",lambda exc:errors.append(str(exc)))
+            page.route("**/data/notices.json?*",lambda route:route.fulfill(json=fixture))
+            page.route("**/data/trades.json?*",lambda route:route.fulfill(json=trade_fixture))
+            page.route("https://oapi.map.naver.com/**",lambda route:route.fulfill(content_type="application/javascript",body=sdk))
+            page.route("https://**",lambda route:route.abort() if "oapi.map.naver.com" not in route.request.url else route.fallback())
+            page.goto(base)
+            expect(page.locator("#resultSummary")).to_contain_text("3개")
+            expect(page.locator("#noticeGrid h3")).to_have_text(["검증 A","LH 평균 검증","검증 B"])
+            page.locator("#browseModes [data-mode-choice=list]").click()
+            page.locator("#conditionFilters summary").click()
+            page.locator("#maxPrice").fill("50000")
+            page.locator("#minArea").fill("84")
+            page.locator("#moveInBy").fill("2029-03")
+            page.locator("#applyConditions").click()
+            expect(page.locator("#noticeGrid h3")).to_have_text(["검증 A"])
+            page.locator("#noticeGrid .notice-open").click()
+            expect(page.locator("#detailDialog")).to_be_visible()
+            expect(page.locator("#detailContent")).to_contain_text("2029년 3월")
+            expect(page.locator("#detailContent")).to_contain_text("109.9㎡")
+            expect(page.locator("#detailContent")).to_contain_text("주거공용 25㎡ (공급−전용)")
+            expect(page.locator("#detailContent")).to_contain_text("최초 공고 참조")
+            expect(page.locator("#detailContent")).to_contain_text("공식 데이터 면적")
+            expect(page.locator("#tradeResults")).to_contain_text("실거래 검증")
+            expect(page.locator("#tradeResults")).to_contain_text("12.5%")
+            expect(page.locator("#tradeResults")).to_contain_text("7층")
+            expect(page.locator("#tradeResults")).to_contain_text("취소 제외 1건")
+            page.locator("#closeDetailButton").click()
+            page.locator("#noticeGrid .save-button").click()
+            page.locator("#savedTab" if width>=680 else ".bottom-nav [data-view-target=saved]").click()
+            expect(page.locator("#savedGrid h3")).to_have_text(["검증 A"])
+            expect(page.locator("#compareTable")).to_contain_text("전용 기준 평당가")
+            expect(page.locator("#compareTable")).to_contain_text("1,353만원/평")
+            expect(page.locator("#compareTable")).to_contain_text("주택형별 최고 공급금액")
+            with page.expect_download() as download:
+                page.locator("#saveCompareImage").click()
+            assert download.value.suggested_filename.endswith(".png")
+            assert download.value.path().read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+            page.evaluate("Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>true}); Object.defineProperty(navigator,'share',{configurable:true,value:async v=>{window.sharedImage=v.files[0].type}})")
+            page.locator("#shareCompareImage").click()
+            assert page.evaluate("window.sharedImage")== "image/png"
+            page.locator("#compareChoices input").uncheck()
+            expect(page.locator("#compareTable")).to_contain_text("비교할 관심 단지를 선택하세요")
+            page.locator("#compareChoices input").check()
+            page.locator("#compareTable [data-compare-open]").click()
+            expect(page.locator("#detailContent")).to_contain_text("공급 기준 평당가")
+            expect(page.locator("#nearbyResults")).to_contain_text("마감 C")
+            expect(page.locator("#nearbyResults")).to_contain_text("2억 5,000만원")
+            expect(page.locator("#nearbyResults")).not_to_contain_text("검증 B")
+            page.locator("#nearbyResults [data-nearby-add]").click()
+            expect(page.locator("#nearbyResults [data-nearby-add]")).to_have_text("비교함에 담김")
+            expect(page.locator("#compareCount")).to_have_text("2/4개 선택")
+            # Restore selection for the existing saved-state regression.
+            page.locator("#closeDetailButton").click()
+            page.locator('#savedGrid [data-card-id="c"] .save-button').click()
+            expect(page.locator("#compareCount")).to_have_text("1/4개 선택")
+            page.locator("#compareTable [data-compare-open]").click()
+            page.locator("#closeDetailButton").click()
+            page.locator("#calendarTab" if width>=680 else ".bottom-nav [data-view-target=calendar]").click()
+            expect(page.locator("#calendarGrid")).to_be_visible()
+            page.locator("#feedTab" if width>=680 else ".bottom-nav [data-view-target=feed]").click()
+            page.locator("#resetFiltersButton").click()
+            page.locator("#browseModes [data-mode-choice=list]").click()
+            page.locator('#noticeGrid [data-card-id="b"] .save-button').click()
+            page.locator("#savedTab" if width>=680 else ".bottom-nav [data-view-target=saved]").click()
+            page.locator('#compareChoices [data-compare-id="b"]').check()
+            expect(page.locator("#compareCount")).to_have_text("2/4개 선택")
+            page.locator("#compareArea").select_option("59")
+            expect(page.locator("#compareTable")).to_contain_text("동일 전용면적급 분양가")
+            expect(page.locator("#compareTable")).to_contain_text("해당 주택형 없음")
+            expect(page.locator("#compareTable")).to_contain_text("3억원")
+            expect(page.locator("#compareTable")).to_contain_text("동일 가격 기준 비교 대상 없음")
+            page.evaluate("""Object.defineProperty(navigator, 'share', {configurable:true,value:async x=>{window.sharedLink=x.url;window.sharedText=x.text;}})""")
+            page.locator("#shareCompare").click()
+            assert page.evaluate("window.sharedLink.includes('compare=a') && window.sharedLink.includes('compare=b') && window.sharedLink.includes('compareArea=59')")
+            assert "검증 B" in page.evaluate("window.sharedText")
+
+            page.reload()
+            expect(page.locator("#compareCount")).to_have_text("2/4개 선택")
+            expect(page.locator('#compareChoices [data-compare-id="b"]')).to_be_checked()
+            expect(page.locator("#compareTable [data-compare-open]")).to_have_text(["검증 A","검증 B"])
+            saved_before=page.evaluate("localStorage.getItem('bunyanghannun:saved:v1')")
+            compared_before=page.evaluate("localStorage.getItem('bunyanghannun:compared:v1')")
+            page.goto(base+"?view=saved&compare=a&compare=c&compareArea=84")
+            expect(page.locator("#sharedCompareStatus")).to_contain_text("공유받은 비교표")
+            expect(page.locator("#compareTable")).to_contain_text("+2억 5,000만원")
+            expect(page.locator("#compareTable")).to_contain_text("기준 최저액")
+            assert saved_before==page.evaluate("localStorage.getItem('bunyanghannun:saved:v1')")
+            assert compared_before==page.evaluate("localStorage.getItem('bunyanghannun:compared:v1')")
+            page.locator("#exitSharedCompare").click()
+            expect(page.locator("#compareTable [data-compare-open]")).to_have_text(["검증 A","검증 B"])
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+            page.locator('#savedGrid [data-card-id="b"] .save-button').click()
+            expect(page.locator("#compareCount")).to_have_text("1/4개 선택")
+            page.locator("#feedTab" if width>=680 else ".bottom-nav [data-view-target=feed]").click()
+            page.locator("#browseModes [data-mode-choice=list]").click()
+            page.locator("#sortSelect").select_option("applyhomeUnitSupplyAsc")
+            expect(page.locator("#noticeGrid h3")).to_have_text(["검증 B","검증 A","LH 평균 검증"])
+            expect(page.locator("#noticeGrid")).to_contain_text("공급 기준 최저 평당가")
+            page.locator("#sortSelect").select_option("priceAsc")
+            expect(page.locator("#noticeGrid h3")).to_have_text(["검증 B","검증 A","LH 평균 검증"])
+            page.locator("#phaseFilters [data-phase=all]").click()
+            expect(page.locator("#noticeGrid h3")).to_have_text(["마감 C","검증 B","검증 A","LH 평균 검증"])
+            page.locator("#searchInput").fill("테스트 시행사")
+            expect(page.locator("#noticeGrid h3")).to_have_count(4)
+            page.locator("#resetFiltersButton").click()
+            page.locator("#browseModes [data-mode-choice=list]").click()
+            if not page.locator("#maxAveragePrice").is_visible(): page.locator("#conditionFilters summary").click()
+            page.locator("#maxAveragePrice").fill("55000")
+            page.locator("#applyConditions").click()
+            expect(page.locator("#noticeGrid h3")).to_have_text(["LH 평균 검증"])
+            page.locator("#noticeGrid .notice-open").click()
+            expect(page.locator("#detailContent")).to_contain_text("주택형별 평균분양가격")
+            expect(page.locator("#detailContent")).to_contain_text("공고문 기재 공급가격")
+            expect(page.locator("#detailContent")).to_contain_text("PDF 2쪽")
+            expect(page.locator("#detailContent")).to_contain_text("공급면적 미확인")
+            expect(page.locator("#detailContent")).to_contain_text("공식 원문 확인")
+            page.locator("#closeDetailButton").click()
+            page.locator("#resetFiltersButton").click()
+            page.locator("#browseModes [data-mode-choice=split]").click()
+            # Geocoding and full map marker render use mock SDK, not live Naver.
+            expect(page.locator("#mapNote")).to_contain_text("3/3건",timeout=12000)
+            page.locator("#mapTools .plus").click()
+            for _ in range(4): page.locator("#mapTools .plus").click()
+            expect(page.locator(".salePin.price i").first).to_be_visible()
+            assert "억" in page.locator(".salePin.price i").first.inner_text()
+            assert "SUIT Variable" in page.locator(".salePin.price i").first.evaluate("(el)=>getComputedStyle(el).fontFamily")
+            page.locator("#mapPriceMode").select_option("exclusive")
+            expect(page.locator(".salePin.price i").first).to_contain_text("만/평")
+            page.locator("#mapPriceMode").select_option("supply")
+            expect(page.locator(".salePin.price i").first).to_contain_text("만/평")
+            page.locator("#mapPriceMode").select_option("trade")
+            page.locator("#tradeMapGroup").select_option("84")
+            expect(page.locator(".salePin.price i").first).to_contain_text("실거래")
+            page.locator("#mapPriceMode").select_option("total")
+            expect(page.locator(".salePin.price i").first).to_contain_text("억")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+            # Independently verify SH building price and monthly rent without mixing the two.
+            sh=row("sh","SH 토지임대부 검증",0,2,59.98,0,"2029-07")
+            sh.update(source="sh",sourceName="SH",minPriceTenThousand=None,maxPriceTenThousand=None,models=[],documentPriceBasis="sh-building",minDocumentPriceTenThousand=35000,maxDocumentPriceTenThousand=39000,minMonthlyLandRentWon=620000,maxMonthlyLandRentWon=680000)
+            sh.update(houseIdentity=dict(number="2026000373"),relatedOfficialNotices=[dict(id="a",sourceName="청약홈",officialUrl="https://www.applyhome.co.kr/")],linkedOfficialEvidence=dict(fields=["supply","moveIn"]))
+            fixture["notices"].append(sh)
+            page.reload()
+            page.locator("#browseModes [data-mode-choice=list]").click()
+            page.locator("#searchInput").fill("SH 토지임대부 검증")
+            page.locator("#noticeGrid .notice-open").click()
+            expect(page.locator("#detailContent")).to_contain_text("SH 건물 분양가격")
+            expect(page.locator("#detailContent")).to_contain_text("620,000~680,000원")
+            expect(page.locator("#detailContent")).to_contain_text("동일 주택관리번호 2026000373")
+            expect(page.locator("#detailContent")).to_contain_text("청약홈 동일 공고에서 보완: 공급면적 · 입주 예정")
+            fixture["notices"].remove(sh)
+            office=row("office","오피스텔 면적 검증",0,2,34.993,58000,"2029-07")
+            office.update(type="오피스텔",subtype="오피스텔",minSupplyAreaSquareMeter=None,maxSupplyAreaSquareMeter=None,models=[dict(housingType="34A",exclusiveArea=34.993,buildingCommonArea=15.2004,buildingSubtotalArea=50.1934,contractArea=80.4604)])
+            fixture["notices"].append(office)
+            page.reload()
+            page.locator("#browseModes [data-mode-choice=list]").click()
+            page.locator("#searchInput").fill("오피스텔 면적 검증")
+            page.locator("#noticeGrid .notice-open").click()
+            expect(page.locator("#detailContent")).to_contain_text("전용+공용 소계 (오피스텔)")
+            expect(page.locator("#detailContent")).to_contain_text("공용 15.2004㎡")
+            expect(page.locator("#detailContent")).to_contain_text("계약 80.4604㎡")
+            fixture["notices"].remove(office)
+            changed=row("changed","사업계획 변경 검증",0,2,84.7762,40000,"2029-07")
+            changed.update(minSupplyAreaSquareMeter=109.7439,maxSupplyAreaSquareMeter=109.7439,models=[dict(housingType="084.7762A",exclusiveArea=84.7762,applicationHousingType="084.9200A",applicationExclusiveArea=84.92,commonArea=24.9677,supplyArea=109.7439,areaEvidence=dict(method="original-pdf",page=2,attachmentUrl="https://static.applyhome.co.kr/ai/aia/getAtchmnfl.do",originalUrl="https://www.applyhome.co.kr/",originalPosition=dict(page=7),planChange=dict(page=3)))])
+            fixture["notices"].append(changed)
+            page.reload()
+            page.locator("#browseModes [data-mode-choice=list]").click()
+            page.locator("#searchInput").fill("사업계획 변경 검증")
+            expect(page.locator("#noticeGrid .area-status")).to_have_text("사업계획 변경 확인")
+            page.locator("#noticeGrid .notice-open").click()
+            expect(page.locator("#detailContent")).to_contain_text("청약 신청형 084.9200A")
+            expect(page.locator("#detailContent")).to_contain_text("사업계획 변경표 · PDF 3쪽")
+            expect(page.locator("#detailContent")).to_contain_text("최초 공고 참조 · PDF 7쪽")
+            fixture["notices"].remove(changed)
+            variant=row("variant","세부 타입 면적 검증",0,2,98.99,40000,"2029-07")
+            def av(label,common,supply):
+                return dict(subtype=label,exclusiveArea=98.99,commonArea=common,supplyArea=supply,areaEvidence=dict(method="official-table-variant",page=3,attachmentUrl="https://static.applyhome.co.kr/ai/aia/getAtchmnfl.do"))
+            variant.update(minSupplyAreaSquareMeter=133.75,maxSupplyAreaSquareMeter=134.02,models=[dict(housingType="098.9900B",exclusiveArea=98.99,areaVariants=[av("98B",35.03,134.02),av("98B1",34.76,133.75)])])
+            fixture["notices"].append(variant)
+            page.reload()
+            page.locator("#browseModes [data-mode-choice=list]").click()
+            page.locator("#searchInput").fill("세부 타입 면적 검증")
+            expect(page.locator("#noticeGrid .area-status")).to_have_text("세부 타입 면적 원문 검증")
+            page.locator("#noticeGrid .notice-open").click()
+            expect(page.locator("#detailContent")).to_contain_text("133.75~134.02㎡")
+            expect(page.locator("#detailContent")).to_contain_text("98B1")
+            expect(page.locator("#detailContent")).to_contain_text("현재 공식 공고문 · PDF 3쪽")
+            fixture["notices"].remove(variant)
+            assert not errors, errors
+            print(f"PASS Chromium {width}x{height}: filters, detail, saved, calendar, sorting, search, map markers")
+            context.close()
+        browser.close()
+finally:
+    server.shutdown()

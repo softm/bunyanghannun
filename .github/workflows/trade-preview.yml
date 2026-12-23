@@ -1,0 +1,58 @@
+name: Isolated MOLIT apartment trade preview
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  official-trade-replay:
+    # Successful initial response is immutable. No live API call, no production publish.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/bunyang-data-quality-and-explorer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: bunyang-isolated-audit-preview
+          run-id: 51350918187
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/trade-replay-notices
+      - uses: actions/download-artifact@v4
+        with:
+          name: bunyang-trade-evidence
+          run-id: 51353493310
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/trade-replay-source
+      - name: Replay complete official trade groups and actual PC mobile map
+        run: |
+          SNAP=$(find "$RUNNER_TEMP/trade-replay-notices" -path '*/public/data/notices.json' | head -1)
+          test -n "$SNAP"
+          cp "$SNAP" public/data/notices.json
+          mkdir -p "$RUNNER_TEMP/trade-replay-evidence"
+          python scripts/replay-trades.py "$SNAP" "$RUNNER_TEMP/trade-replay-source/trades.json" "$RUNNER_TEMP/trade-replay-source/audit.json" public/data/trades.json
+          cp public/data/trades.json "$RUNNER_TEMP/trade-replay-evidence/replay.json"
+          npm run verify
+          python -m pip install playwright
+          export CHROMIUM_BIN="$(command -v google-chrome || command -v chromium || true)"
+          if [ -z "$CHROMIUM_BIN" ]; then
+            unset CHROMIUM_BIN
+            python -m playwright install --with-deps chromium
+          fi
+          python tests/trade_live_preview.py dist "$RUNNER_TEMP/trade-replay-evidence"
+          python -c 'import json,sys; r=json.load(open(sys.argv[1])); assert len(r)==2 and all(x["status"]=="actual-trade-tested" for x in r)' "$RUNNER_TEMP/trade-replay-evidence/trade-browser.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bunyang-official-trade-replay-evidence
+          path: ${{ runner.temp }}/trade-replay-evidence
+          retention-days: 7

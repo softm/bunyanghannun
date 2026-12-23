@@ -1,0 +1,182 @@
+name: Production RTMS owner (explicit activation only)
+on:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: 'Approved encrypted handoff source run ID (bootstrap only)'
+        required: false
+        type: string
+      source_sha256:
+        description: 'Approved encrypted artifact SHA256 (bootstrap only)'
+        required: false
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: bunyang-rtms-owner
+  cancel-in-progress: false
+jobs:
+  bootstrap:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && vars.BUNYANG_COLLECTION_OWNER == 'bootstrap'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        id: existing
+        with:
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-production-state-v1-bootstrap-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: trade-production-state-v1-
+          lookup-only: true
+      - name: Refuse repeated bootstrap even if production cache was evicted
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/verify-production-checkpoint.py bootstrap-empty production
+      - name: Reject repeat import and validate approved source run
+        env:
+          SOURCE_RUN: ${{ inputs.source_run }}
+          SOURCE_SHA: ${{ inputs.source_sha256 }}
+          EXISTING_KEY: ${{ steps.existing.outputs.cache-matched-key }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -z "$EXISTING_KEY"
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ && "$SOURCE_SHA" =~ ^[a-f0-9]{64}$ ]]
+          python scripts/verify-handoff-source.py "$SOURCE_RUN"
+      - uses: actions/download-artifact@v4
+        with:
+          name: bunyang-encrypted-handoff
+          run-id: ${{ inputs.source_run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/handoff
+      - name: Import immutable checkpoint (no collection)
+        env:
+          BUNYANG_HANDOFF_KEY: ${{ secrets.BUNYANG_HANDOFF_KEY }}
+          SOURCE_SHA: ${{ inputs.source_sha256 }}
+        run: |
+          python -m pip install cryptography==50.0.0
+          python scripts/release-state.py import .cache "$RUNNER_TEMP/handoff/handoff.enc" --sha "$SOURCE_SHA"
+      - name: Save exact bootstrap state
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-production-state-v1-bootstrap-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/cache/restore@v4
+        id: saved
+        with:
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-production-state-v1-bootstrap-${{ github.run_id }}-${{ github.run_attempt }}
+          lookup-only: true
+          fail-on-cache-miss: true
+      - run: test "${{ steps.saved.outputs.cache-hit }}" = true
+
+  collect:
+    if: github.ref == 'refs/heads/main' && vars.BUNYANG_COLLECTION_OWNER == 'production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Resolve exact latest production checkpoint
+        id: checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/verify-production-checkpoint.py resolve production --expected "$RUNNER_TEMP/expected-state.json"
+      - uses: actions/cache/restore@v4
+        id: restored
+        with:
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: ${{ steps.checkpoint.outputs.key }}
+          fail-on-cache-miss: true
+      - name: Refuse rollback to an older checkpoint
+        env:
+          RESTORED_KEY: ${{ steps.restored.outputs.cache-matched-key }}
+        run: python scripts/verify-production-checkpoint.py verify production --expected "$RUNNER_TEMP/expected-state.json" --combined "$RESTORED_KEY"
+      - name: Validate transferred state and current production notices (read-only)
+        run: |
+          python scripts/release-state.py check .cache
+          curl --fail --silent --show-error --location --max-time 60 https://softm.github.io/bunyanghannun/data/notices.json -o public/data/notices.json
+          python -c 'import json; d=json.load(open("public/data/notices.json")); assert d["notices"] and d["status"] in ("ready","partial")'
+      - name: Resolve official district codes
+        run: |
+          python -m pip install playwright
+          export CHROMIUM_BIN="$(command -v google-chrome || command -v chromium || true)"
+          if [ -z "$CHROMIUM_BIN" ]; then unset CHROMIUM_BIN; python -m playwright install --with-deps chromium; fi
+          python scripts/trade-district-codes.py .cache/trade-history/district-codes.json --evidence "$RUNNER_TEMP/production-evidence/codes"
+      - name: Reserve before collection
+        id: quota
+        run: python scripts/trade-automation.py reserve --cache .cache/trade-history/months.json --ledger .cache/trade-quota/ledger.json --evidence "$RUNNER_TEMP/production-evidence" --single-batch
+      - name: Save exact reservation
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-production-state-v1-reservation-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/cache/restore@v4
+        id: persisted
+        with:
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-production-state-v1-reservation-${{ github.run_id }}-${{ github.run_attempt }}
+          lookup-only: true
+          fail-on-cache-miss: true
+      - run: test "${{ steps.persisted.outputs.cache-hit }}" = true
+      - name: Collect bounded batch (one per production execution)
+        id: batch
+        if: fromJSON(steps.quota.outputs.batches) >= 1
+        env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+          RTMS_SERVICE_KEY: ${{ secrets.RTMS_SERVICE_KEY }}
+          MOIS_SERVICE_KEY: ${{ secrets.MOIS_SERVICE_KEY }}
+          QUOTA_DAY: ${{ steps.quota.outputs.day }}
+        run: |
+          python -u scripts/trade-history.py collect public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/production-evidence/audit.json" --district-codes .cache/trade-history/district-codes.json --limit 80 --seconds 480 --minimum-cache 533 --refresh-sweep "$QUOTA_DAY-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-1" --quota-day "$QUOTA_DAY"
+          python scripts/trade-automation.py finish --cache .cache/trade-history/months.json --ledger .cache/trade-quota/ledger.json --evidence "$RUNNER_TEMP/production-evidence" --batch 1
+      - name: Save exact batch state
+        if: always() && (steps.batch.outcome == 'success' || steps.batch.outcome == 'failure')
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-production-state-v1-batch-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Refresh official parcel mappings (no RTMS)
+        run: |
+          python scripts/trade-history.py locations public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/production-evidence/location-candidates.json" --district-codes .cache/trade-history/district-codes.json --code-evidence "$RUNNER_TEMP/production-evidence/codes"
+          export CHROMIUM_BIN="$(command -v google-chrome || command -v chromium || true)"
+          if [ -z "$CHROMIUM_BIN" ]; then unset CHROMIUM_BIN; fi
+          python scripts/trade-geocode.py "$RUNNER_TEMP/production-evidence/location-candidates.json" .cache/trade-history/locations.json --index "$RUNNER_TEMP/production-evidence/location-candidates.json.index.json" --evidence "$RUNNER_TEMP/production-evidence/geocode-validation.json" --limit 60
+      - name: Validate and persist final checkpoint
+        run: python scripts/release-state.py check .cache
+      - name: Save exact final state
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-production-state-v1-final-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/cache/restore@v4
+        id: final
+        with:
+          path: |
+            .cache/trade-history
+            .cache/trade-quota
+          key: trade-production-state-v1-final-${{ github.run_id }}-${{ github.run_attempt }}
+          lookup-only: true
+          fail-on-cache-miss: true
+      - run: test "${{ steps.final.outputs.cache-hit }}" = true

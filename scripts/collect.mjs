@@ -1,4 +1,8 @@
-import { resolveBlocks } from "../public/js/block-sites.js";
+import { sanitiseNotice } from "../public/js/quality.js";
+import { enrichApplyhomeAreas } from "./applyhome-areas.mjs";
+import { enrichLhDetails } from "./lh-detail.mjs";
+import { enrichAttachments, markEarlierRevisions } from "./attachments.mjs";
+import { officialIdentity, linkOfficialNotices, quarantinePriceUnits } from "./notice-identity.mjs";
 import { attachSites } from "./sites.mjs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -48,7 +52,7 @@ for (const source of sourceJobs) {
   }
   try {
     const rows = await source.run();
-    results.push({ source, status: "ready", rows, message: `${rows.length.toLocaleString("ko-KR")}건 수집` });
+    results.push({ source, status: "ready", rows, message: `${rows.length.toLocaleString("ko-KR")}건 수집${rows.some(n=>n.collectionMethod==="official-board")?" (LH API 장애 · 공식 게시판 대체)":""}` });
   } catch (error) {
     results.push({ source, status: "error", rows: [], message: error instanceof Error ? error.message : "수집 실패" });
   }
@@ -65,8 +69,15 @@ const notices = dedupeNotices(results.flatMap((result) => {
   return (priorBySource.get(result.source.id) || []).map((notice) => ({ ...notice, stale: true }));
 }).filter(isBunyangNotice));
 
-await attachSites(notices, previous.notices || []);
-resolveBlocks(notices);
+const { htmlByUrl } = await enrichLhDetails(notices);
+await enrichAttachments(notices,{htmlByUrl});
+await enrichApplyhomeAreas(notices,{serviceKey:key});
+markEarlierRevisions(notices);
+for(const n of notices){const h=htmlByUrl.get(n.officialUrl);if(h&&!n.stale){const identity=officialIdentity(n,h);if(identity)n.houseIdentity=identity;}}
+quarantinePriceUnits(notices);
+linkOfficialNotices(notices);
+await attachSites(notices, previous.notices || [], htmlByUrl);
+for (let i = 0; i < notices.length; i++) notices[i] = sanitiseNotice(notices[i]);
 const readyCount = results.filter((result) => result.status === "ready").length;
 const awaitingCount = results.filter((result) => result.status === "awaiting_credentials").length;
 const status = readyCount === results.length

@@ -1,3 +1,4 @@
+import { isRentalNotice, normaliseMoveIn, positiveNumber, exclusiveAreaFromHouseType } from "../public/js/quality.js";
 const APPLYHOME_BASE = "https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1";
 const LH_URL = "https://apis.data.go.kr/B552555/lhLeaseNoticeInfo1/lhLeaseNoticeInfo1";
 const SH_ORIGIN = "https://www.i-sh.co.kr";
@@ -62,13 +63,14 @@ function unique(values) {
 }
 
 export function normaliseApplyhomeRow(row, category) {
-  const address = text(row.HSSPLY_ADRES || row.HSSPLY_ZIP || row.CNSTRCT_ENTRPS_ADRES);
+  const address = text(row.HSSPLY_ADRES);
   const idParts = [category, row.HOUSE_MANAGE_NO, row.PBLANC_NO, row.HOUSE_NM].map(text).filter(Boolean);
   const type = category === "민간분양" && /공공/.test(text(row.HOUSE_SECD_NM)) ? "공공분양" : category;
   const specialStart = minDate(row.SPSPLY_RCEPT_BGNDE);
   const specialEnd = maxDate(row.SPSPLY_RCEPT_ENDDE);
   const applyStart = minDate(
     row.SUBSCRPT_RCEPT_BGNDE,
+    row.GNRL_RCEPT_BGNDE,
     row.GNRL_RNK1_CRSPAREA_RCPTDE,
     row.GNRL_RNK1_ETC_GG_RCPTDE,
     row.GNRL_RNK1_ETC_AREA_RCPTDE,
@@ -77,6 +79,7 @@ export function normaliseApplyhomeRow(row, category) {
   );
   const applyEnd = maxDate(
     row.SUBSCRPT_RCEPT_ENDDE,
+    row.GNRL_RCEPT_ENDDE,
     row.GNRL_RNK2_ETC_AREA_RCPTDE,
     row.GNRL_RNK2_ETC_GG_RCPTDE,
     row.GNRL_RNK2_CRSPAREA_RCPTDE,
@@ -107,7 +110,8 @@ export function normaliseApplyhomeRow(row, category) {
     winnerDate: normaliseDate(row.PRZWNER_PRESNATN_DE),
     contractStart: normaliseDate(row.CNTRCT_CNCLS_BGNDE),
     contractEnd: normaliseDate(row.CNTRCT_CNCLS_ENDDE),
-    moveIn: text(row.MVN_PREARNGE_YM),
+    moveIn: normaliseMoveIn(row.MVN_PREARNGE_YM),
+    areaBasis: "exclusive-v2",
     officialUrl: text(row.PBLANC_URL || row.HMPG_ADRES),
     homepageUrl: text(row.HMPG_ADRES),
     contact: text(row.MDHS_TELNO),
@@ -123,16 +127,29 @@ export function normaliseApplyhomeRow(row, category) {
   };
 }
 
-export function summariseModels(rows = []) {
-  const prices = rows.map((row) => Number(row.LTTOT_TOP_AMOUNT || row.SUPLY_AMOUNT || 0)).filter((value) => Number.isFinite(value) && value > 0);
-  const areas = rows.map((row) => Number(row.SUPLY_AR || 0)).filter((value) => Number.isFinite(value) && value > 0);
-  return {
-    minAreaSquareMeter: areas.length ? Math.min(...areas) : null,
-    maxAreaSquareMeter: areas.length ? Math.max(...areas) : null,
-    minPriceTenThousand: prices.length ? Math.min(...prices) : null,
-    maxPriceTenThousand: prices.length ? Math.max(...prices) : null,
-    housingTypes: unique(rows.map((row) => text(row.HOUSE_TY || row.TP)))
+export function summariseModels(rows = [], endpoint = "getAPTLttotPblancMdl") {
+  const models = rows.map(row => {
+    const housingType = text(row.HOUSE_TY || row.TP);
+    // HOUSE_TY is an exclusive area code on APT models; a bare TP can be an arbitrary label.
+    const codedArea = endpoint !== "getUrbtyOfctlLttotPblancMdl"
+      ? exclusiveAreaFromHouseType(row.HOUSE_TY) : null;
+    return {
+      housingType,
+      exclusiveArea: endpoint === "getUrbtyOfctlLttotPblancMdl" ? positiveNumber(row.EXCLUSE_AR) : positiveNumber(codedArea),
+      supplyArea: ["getAPTLttotPblancMdl","getRemndrLttotPblancMdl"].includes(endpoint) ? positiveNumber(row.SUPLY_AR) : null,
+      priceTenThousand: positiveNumber(endpoint === "getUrbtyOfctlLttotPblancMdl" ? row.SUPLY_AMOUNT : row.LTTOT_TOP_AMOUNT)
+    };
+  }).filter(model => model.housingType || model.exclusiveArea || model.supplyArea || model.priceTenThousand);
+  const range = key => {
+    const values = models.map(model => model[key]).filter(value => value != null);
+    return values.length ? [Math.min(...values), Math.max(...values)] : [null, null];
   };
+  const [minAreaSquareMeter, maxAreaSquareMeter] = range("exclusiveArea");
+  const [minSupplyAreaSquareMeter, maxSupplyAreaSquareMeter] = range("supplyArea");
+  const [minPriceTenThousand, maxPriceTenThousand] = range("priceTenThousand");
+  return { areaBasis: "exclusive-v2", minAreaSquareMeter, maxAreaSquareMeter,
+    minSupplyAreaSquareMeter, maxSupplyAreaSquareMeter, minPriceTenThousand, maxPriceTenThousand,
+    housingTypes: unique(models.map(model => model.housingType)), models };
 }
 
 export function extractLhRows(payload) {
@@ -167,7 +184,7 @@ export function normaliseLhRow(row) {
     region,
     district: "",
     address: text(row.DTL_ADR || row.ADDRESS),
-    type: /분양|신혼희망/.test(`${category} ${subtype}`) ? "공공분양" : "공공임대",
+    type: !isRentalNotice({title, subtype, tags:[category]}) && /분양|일반매각/.test(`${category} ${subtype} ${title}`) ? "공공분양" : "공공임대",
     subtype: subtype || category,
     totalUnits: null,
     publishedAt,
@@ -245,13 +262,25 @@ export function parseShBoard(html, board) {
   });
 }
 
-async function fetchJson(url, options = {}) {
-  const response = await fetch(url, {
-    ...options,
-    headers: { Accept: "application/json", "User-Agent": "BunyangHannun/1.0 (+https://softm.github.io/bunyanghannun/)", ...(options.headers || {}) }
-  });
-  if (!response.ok) throw new Error(`HTTP ${response.status} ${url.origin}${url.pathname}`);
-  return response.json();
+export async function fetchJson(url, options = {}) {
+  // Retry transient network and upstream failures only; never retry invalid credentials.
+  const { timeoutMs = 15000, retryDelayMs = 500, ...request } = options;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let response;
+    try {
+      response = await fetch(url, {
+        ...request,
+        signal: request.signal || AbortSignal.timeout(timeoutMs),
+        headers: { Accept: "application/json", "User-Agent": "BunyangHannun/1.0 (+https://softm.github.io/bunyanghannun/)", ...(request.headers || {}) }
+      });
+    } catch {
+      if (attempt === 2 || request.signal?.aborted) throw new Error("Official API connection failed: " + url.origin + url.pathname);
+    }
+    if (response?.ok) return response.json();
+    if (response && (attempt === 2 || (response.status !== 429 && response.status < 500)))
+      throw new Error(`HTTP ${response.status} ${url.origin}${url.pathname}`);
+    await new Promise(resolve => setTimeout(resolve, retryDelayMs * (attempt + 1)));
+  }
 }
 
 export async function fetchApplyhome(serviceKey, options = {}) {
@@ -269,7 +298,8 @@ export async function fetchApplyhome(serviceKey, options = {}) {
       url.searchParams.set("serviceKey", serviceKey);
       url.searchParams.set("cond[RCRIT_PBLANC_DE::GTE]", startDate);
       const payload = await fetchJson(url);
-      const data = Array.isArray(payload.data) ? payload.data : [];
+      if (!Array.isArray(payload.data)) throw new Error("Invalid ApplyHome notice response");
+      const data = payload.data;
       total = Number(payload.matchCount ?? payload.totalCount ?? data.length);
       rows.push(...data.map((row) => ({ ...normaliseApplyhomeRow(row, category), __endpoint: endpoint })));
       if (!data.length || data.length < 100) break;
@@ -278,36 +308,48 @@ export async function fetchApplyhome(serviceKey, options = {}) {
   }
   const enriched = [];
   for (let index = 0; index < rows.length; index += 8) {
-    const batch = rows.slice(index, index + 8);
+    const batch = rows.slice(index, index + 8).filter(isBunyangNotice);
     enriched.push(...await Promise.all(batch.map((notice) => enrichApplyhomeNotice(notice, serviceKey))));
   }
   return enriched.map(({ __endpoint, __houseManageNo, __pblancNo, ...notice }) => notice).filter(isBunyangNotice);
 }
 
-async function enrichApplyhomeNotice(notice, serviceKey) {
-  const modelEndpoint = notice.__endpoint === "getAPTLttotPblancDetail"
-    ? "getAPTLttotPblancMdl"
-    : notice.__endpoint === "getUrbtyOfctlLttotPblancDetail"
-      ? "getUrbtyOfctlLttotPblancMdl"
-      : "";
+export async function enrichApplyhomeNotice(notice, serviceKey) {
+  const modelEndpoint = {
+    getAPTLttotPblancDetail: "getAPTLttotPblancMdl",
+    getUrbtyOfctlLttotPblancDetail: "getUrbtyOfctlLttotPblancMdl",
+    getRemndrLttotPblancDetail: "getRemndrLttotPblancMdl",
+    getOPTLttotPblancDetail: "getOPTLttotPblancMdl"
+  }[notice.__endpoint];
   if (!modelEndpoint || !notice.__houseManageNo || !notice.__pblancNo) return notice;
   try {
-    const url = new URL(`${APPLYHOME_BASE}/${modelEndpoint}`);
-    url.searchParams.set("page", "1");
-    url.searchParams.set("perPage", "100");
-    url.searchParams.set("returnType", "JSON");
-    url.searchParams.set("serviceKey", serviceKey);
-    url.searchParams.set("cond[HOUSE_MANAGE_NO::EQ]", notice.__houseManageNo);
-    url.searchParams.set("cond[PBLANC_NO::EQ]", notice.__pblancNo);
-    const payload = await fetchJson(url);
-    const summary = summariseModels(Array.isArray(payload.data) ? payload.data : []);
-    return { ...notice, ...summary, tags: unique([...(notice.tags || []), ...summary.housingTypes]) };
+    const rows = [];
+    for (let page = 1; page <= 20; page++) {
+      const url = new URL(`${APPLYHOME_BASE}/${modelEndpoint}`);
+      url.searchParams.set("page", String(page));
+      url.searchParams.set("perPage", "100");
+      url.searchParams.set("returnType", "JSON");
+      url.searchParams.set("serviceKey", serviceKey);
+      url.searchParams.set("cond[HOUSE_MANAGE_NO::EQ]", notice.__houseManageNo);
+      url.searchParams.set("cond[PBLANC_NO::EQ]", notice.__pblancNo);
+      const payload = await fetchJson(url, {timeoutMs: 15000});
+      if (!Array.isArray(payload.data)) throw new Error("Missing model data");
+      const data = payload.data;
+      // Never combine prices for a different notice even if a remote filter is ignored.
+      rows.push(...data.filter(row => text(row.HOUSE_MANAGE_NO) === notice.__houseManageNo &&
+        text(row.PBLANC_NO) === notice.__pblancNo));
+      if (data.length < 100 || page * 100 >= Number(payload.matchCount ?? Infinity)) break;
+      if (page === 20) throw new Error("Model page limit");
+    }
+    const summary = summariseModels(rows, modelEndpoint);
+    return { ...notice, ...summary, modelStatus: rows.length ? "ready" : "unavailable",
+      tags: unique([...(notice.tags || []), ...summary.housingTypes]) };
   } catch {
-    return notice;
+    return {...notice, modelStatus: "error"};
   }
 }
 
-export async function fetchLh(serviceKey, options = {}) {
+async function fetchLhApi(serviceKey, options = {}) {
   if (!serviceKey) throw new Error("DATA_GO_KR_SERVICE_KEY is required for LH");
   const start = options.startDate || new Date(Date.now() - 120 * 86_400_000).toISOString().slice(0, 10);
   const end = options.endDate || new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10);
@@ -323,11 +365,68 @@ export async function fetchLh(serviceKey, options = {}) {
       url.searchParams.set("CLSG_DT", end.replaceAll("-", "."));
       const payload = await fetchJson(url);
       const rows = extractLhRows(payload).filter((row) => text(row.PAN_NM || row.panNm));
+      if (!rows.length && !JSON.stringify(payload).includes('"dsList"')) throw new Error("Invalid LH API response");
       all.push(...rows.map(normaliseLhRow));
       if (rows.length < 100) break;
     }
   }
   return all.filter(isBunyangNotice);
+}
+
+// Public LH board is a separately identified fallback, not a successful API call.
+export function parseLhBoard(html, typeCode) {
+  const count=html.match(/class="bbs_total"[^>]*>\s*전체\s*<strong>\s*([\d,]+)\s*<\/strong>건\s*&nbsp;\s*<strong>\s*(\d+)\s*<\/strong>\s*\/\s*(\d+)페이지/);
+  if(!count||!html.includes('name="srchUppAisTpCd" value="'+typeCode+'"')||!html.includes('name="panSs" value=""')) throw Error("Invalid LH board/count");
+  const rows=[];
+  for(const [row] of html.matchAll(/<tr\b[\s\S]*?<\/tr>/gi)){
+    const a=row.match(/<a\b[^>]*class="wrtancInfoBtn"[^>]*>[\s\S]*?<\/a>/i)?.[0];
+    if(!a)continue;
+    const ids=[1,2,3,4].map(i=>a.match(new RegExp('data-id'+i+'="(\\d+)"'))?.[1]);
+    const c=[...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(m=>decodeHtml(m[1]));
+    const title=decodeHtml(a.replace(/<em\b[^>]*>[\s\S]*?<\/em>/gi,""));
+    if(ids.some(x=>!x)||ids[2]!==typeCode||c.length!==9||!title||!normaliseDate(c[5]))throw Error("Unexpected LH board row");
+    const u=new URL("https://apply.lh.or.kr/lhapply/apply/wt/wrtanc/selectWrtancInfo.do");
+    ["panId","ccrCnntSysDsCd","uppAisTpCd","aisTpCd"].forEach((k,i)=>u.searchParams.set(k,ids[i]));u.searchParams.set("mi","1027");
+    rows.push(normaliseLhRow({PAN_ID:ids[0],PAN_NM:title,UPP_AIS_TP_NM:c[1],CNP_CD_NM:c[3],PAN_NT_ST_DT:c[5],CLSG_DT:c[6],PAN_SS:c[7],DTL_URL:u.href}));
+  }
+  return {rows,total:Number(count[1].replaceAll(",","")),page:+count[2],pages:+count[3]};
+}
+export async function fetchLhBoard({startDate,endDate,fetcher=fetch,retryDelayMs=1200}={}){
+  const start=startDate||new Date(Date.now()-120*86400000).toISOString().slice(0,10);
+  const end=endDate||new Date().toISOString().slice(0,10);
+  const rows=[];
+  for(const code of ["05","39"]){
+    let count=0,total=null,pages=1;const seen=new Set();
+    for(let page=1;page<=pages;page++){
+      const url=new URL("https://apply.lh.or.kr/lhapply/apply/wt/wrtanc/selectWrtancList.do");
+      url.search=new URLSearchParams({mi:"1027",srchUppAisTpCd:code,startDt:start,endDt:end,listCo:"100",panSs:"",srchY:"Y",schTy:"0",currPage:String(page)}).toString();
+      let parsed;
+      for(let attempt=0;attempt<3;attempt++){
+        let res;
+        try{res=await fetcher(url,{signal:AbortSignal.timeout(20000),redirect:"error",headers:{"User-Agent":"Mozilla/5.0",Accept:"text/html"}});}
+        catch{if(attempt===2)throw Error("LH official board connection failed after 3 attempts");}
+        if(res?.ok){parsed=parseLhBoard(await res.text(),code);break;}
+        if(res){await res.body?.cancel();if(attempt===2||res.status!==429&&res.status<500)throw Error("LH board HTTP "+res.status);}
+        await new Promise(resolve=>setTimeout(resolve,retryDelayMs*(attempt+1)));
+      }
+      if(!parsed)throw Error("LH official board unavailable");
+      if(parsed.page!==page||parsed.pages>20||parsed.pages<1||total!==null&&total!==parsed.total)throw Error("LH board pagination mismatch");
+      total=parsed.total;pages=parsed.pages;count+=parsed.rows.length;
+      for(const row of parsed.rows){if(seen.has(row.id))throw Error("Duplicate LH board row");seen.add(row.id);if(row.publishedAt>=start&&row.publishedAt<=end&&isBunyangNotice(row))rows.push({...row,collectionMethod:"official-board"});}
+    }
+    if(count!==total)throw Error("Incomplete LH board");
+  }
+  return dedupeNotices(rows);
+}
+export async function fetchLh(serviceKey,options={}){
+  try{return await fetchLhApi(serviceKey,options);}
+  catch(error){
+    if(!/Official API connection failed|HTTP (?:429|5\d\d) /.test(error.message))throw error;
+    console.warn("LH API temporarily unavailable; using official LH board");
+    const rows=await fetchLhBoard({startDate:options.startDate});
+    if(!rows.length)throw Error("LH API unavailable and official board returned no sale notices");
+    return rows;
+  }
 }
 
 export async function fetchSh(options = {}) {
@@ -387,6 +486,6 @@ export function dedupeNotices(notices) {
 }
 
 export function isBunyangNotice(notice) {
-  return Boolean(notice && BUNYANG_TYPES.has(notice.type));
+  return Boolean(notice && BUNYANG_TYPES.has(notice.type) && !isRentalNotice(notice));
 }
 

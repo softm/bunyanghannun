@@ -37,7 +37,10 @@ test("서비스 워커는 앱 셸만 캐시하고 운영 데이터는 제외한�
   assert.match(worker, /BUILD_ASSETS/);
   assert.match(worker, /url\.pathname\.includes\('\/data\/'\)/);
   assert.doesNotMatch(worker, /data\/notices\.json['"]/);
-  assert.match(worker, /caches\.match\('\.\/'\)/);
+  assert.match(worker, /cache\.match\(new URL\(page,scope\)\)/);
+  assert.match(worker, /'\.\/data-status\.html'/);
+  assert.doesNotMatch(worker, /cache\.put\('\.\/'/);
+  assert.match(build, /"sw.js", "manifest.webmanifest", "index.html"/);
 });
 
 test("공식 공고와 데모 데이터를 명확히 분리한다", async () => {

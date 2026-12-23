@@ -12,9 +12,9 @@ await mkdir(distRoot, { recursive: true });
 await cp(publicRoot, distRoot, { recursive: true });
 
 const hash = createHash("sha256");
-const immutablePaths = ["js", "adfit-config.js", "styles.css", "assets/fonts/SUIT-Variable.woff2"];
+const immutablePaths = ["js", "data-status.js", "data-status.css", "data-status-font.css", "adfit-config.js", "styles.css", "assets/fonts/SUIT-Variable.woff2"];
 hash.update("bunyanghannun-v1\0");
-for (const path of immutablePaths) await hashPath(resolve(distRoot, path), path);
+for (const path of [...immutablePaths, "sw.js", "manifest.webmanifest", "index.html", "privacy.html", "delete-account.html", "data-status.html", "assets"]) await hashPath(resolve(distRoot, path), path);
 const revision = hash.digest("hex").slice(0, 12);
 const versionRoot = resolve(distRoot, "_app", revision);
 await mkdir(versionRoot, { recursive: true });
@@ -28,7 +28,7 @@ for (const name of (await readdir(distRoot)).filter((entry) => entry.endsWith(".
   const path = resolve(distRoot, name);
   let html = await readFile(path, "utf8");
   html = html
-    .replace(/(href|src)="\.\/(styles\.css|js\/[^"]+\.(?:js|css))"/g, (_, attribute, asset) => `${attribute}="./_app/${revision}/${asset}"`)
+    .replace(/(href|src)="\.\/(styles\.css|data-status\.js|data-status\.css|data-status-font\.css|js\/[^"]+\.(?:js|css))"/g, (_, attribute, asset) => `${attribute}="./_app/${revision}/${asset}"`)
     .replace("<html lang=\"ko\">", `<html lang="ko" data-build="${revision}">`);
   await writeFile(path, html);
 }
