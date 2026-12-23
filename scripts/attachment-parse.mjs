@@ -7,10 +7,10 @@ const locator=(p,i)=>p.page?{page:p.page,line:i+1}:{section:p.section,line:i+1};
 const validPrice = won => Number.isSafeInteger(won)&&won>=10000000&&won<=10000000000;
 const near = (a,b)=>Math.abs(a-b)<0.015;
 export function parseAttachment(doc,notice) {
-  const listed=[], land=[], months=[], floorAreas=[]; let continuation=null;
+  const listed=[], land=[], months=[], floorAreas=[], supply=[]; let continuation=null;
   for(const p of doc.pages) {
     const lines=p.text.split(/\r?\n/);
-    let table=null, modelArea=null, lastData=-100, shColumns=null;
+    let areaTable=-100, table=null, modelArea=null, lastData=-100, shColumns=null;
     for(let i=0;i<lines.length;i++){
       const line=lines[i], c=compact(line), context=compact(lines.slice(Math.max(0,i-6),i+9).join(" "));
       const loc=locator(p,i);
@@ -38,6 +38,16 @@ export function parseAttachment(doc,notice) {
         if(m){const won=money(m[2])*(m[3]==="만원"?10000:1);if(m[1].startsWith("건물")&&validPrice(won))listed.push({won,...loc});else if(m[1].includes("임대료")&&won>0&&won<=10000000)land.push({won,...loc});}
       }
       if(notice.source!=="lh")continue;
+      // Explicit residential-exclusive/common columns, never contract/common parking area.
+      if(/주거전용\s+주거공용/.test(line)&&/기타공용|지하주차장/.test(line)||/전용\s+공용\s+공용\s+주차장/.test(line)&&/주거\s+주거/.test(lines.slice(Math.max(0,i-5),i).join(" ")))areaTable=i;
+      if(i>areaTable&&i-areaTable<35){
+        if(/^[※■❚]/.test(c))areaTable=-100;
+        const row=line.match(/^\s*(?:\d+\s+)?(\d{2,3}\.\d{2,4})[A-Z0-9]*\s+(?:\d{2,3}[A-Z][A-Z0-9]*\s+)?(?:확장\s+)?(\d{2,3}\.\d{1,4})\s+(\d{1,3}\.\d{1,4})(?=\s)/);
+        if(row&&near(Number(row[1]),Number(row[2]))&&Number(row[3])>0&&Number(row[3])<Number(row[2])){
+          const exclusiveArea=Number(row[2]),commonArea=Number(row[3]);
+          supply.push({value:Number((exclusiveArea+commonArea).toFixed(4)),exclusiveArea,commonArea,basis:"exclusive-plus-residential-common",...loc});
+        }
+      }
       // General-sale table: explicit price unit, exclusive/common/supply columns, payment components.
       if(/(?:분양|공급)가격\(원\)/.test(c)&&/주거전용|주거공용/.test(context)&&/계약금/.test(context)&&/잔금/.test(context)) table={kind:"resale",scale:1};
       // Floor price table: require housing price and payment columns, explicit currency unit.
@@ -57,7 +67,7 @@ export function parseAttachment(doc,notice) {
       if(table.kind==="resale" && nums.length>=3 && nums.length<=4 && validPrice(nums[0].value) && nums.slice(1).reduce((s,n)=>s+n.value,0)===nums[0].value){
         const a=decimals(line.slice(0,nums[0].index));
         if(a.length>=3&&a.length<=7&&a[0]>=10&&a[0]<=300&&near(a[0]+a[1],a[2])){
-          listed.push({won:nums[0].value,exclusiveArea:a[0],supplyArea:a[2],...loc});lastData=i;
+          listed.push({won:nums[0].value,exclusiveArea:a[0],supplyArea:a[2],...loc});supply.push({value:a[2],exclusiveArea:a[0],commonArea:a[1],basis:"official-subtotal",...loc});lastData=i;
         }
       }
       if(table.kind==="floor"&&/층/.test(line)&&nums.length>=4){
@@ -76,5 +86,5 @@ export function parseAttachment(doc,notice) {
   const uniqueMonths=[...new Map(months.map(m=>[m.value,m])).values()];
   // Do not guess a move-in month for already-completed resale properties.
   return {price:range(listed),landRent:range(land),moveIn:uniqueMonths.length===1&&!/일반매각/.test(notice.title)?uniqueMonths[0]:null,
-    months:uniqueMonths,areaEvidence:[...floorAreas,...listed.filter(r=>r.exclusiveArea).map(r=>({value:r.exclusiveArea,...(r.page?{page:r.page}:{section:r.section}),line:r.line}))],areas:[...new Set([...floorAreas.map(r=>r.value),...listed.map(r=>r.exclusiveArea)].filter(Boolean))],supplyAreas:[...new Set(listed.map(r=>r.supplyArea).filter(Boolean))]};
+    months:uniqueMonths,areaEvidence:[...floorAreas,...listed.filter(r=>r.exclusiveArea).map(r=>({value:r.exclusiveArea,...(r.page?{page:r.page}:{section:r.section}),line:r.line}))],areas:[...new Set([...floorAreas.map(r=>r.value),...listed.map(r=>r.exclusiveArea)].filter(Boolean))],supplyEvidence:supply,supplyAreas:[...new Set(supply.map(r=>r.value))]};
 }

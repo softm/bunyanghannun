@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { setTimeout as pause } from "node:timers/promises";
 import { officialLhUrl } from "./lh-detail.mjs";
 import { isRentalNotice } from "../public/js/quality.js";
+import { officialIdentity } from "./notice-identity.mjs";
 import { parseAttachment } from "./attachment-parse.mjs";
 const exec=promisify(execFile), MAX=32*1024*1024;
 const officialSH=n=>{
@@ -65,6 +66,12 @@ export function applyAttachment(n,analysis,evidence){
     n.landRentEvidence={...evidence,...analysis.landRent};
   }
   if(!n.moveIn&&analysis.moveIn){n.moveIn=analysis.moveIn.value;n.moveInEvidence={...evidence,...analysis.moveIn};}
+  if(!n.minSupplyAreaSquareMeter&&!n.maxSupplyAreaSquareMeter&&analysis.supplyEvidence?.length&&!n.models?.some(m=>m.supplyArea)){
+    const rows=analysis.supplyEvidence;
+    const min=rows.reduce((a,b)=>a.value<=b.value?a:b),max=rows.reduce((a,b)=>a.value>=b.value?a:b);
+    n.minSupplyAreaSquareMeter=min.value;n.maxSupplyAreaSquareMeter=max.value;
+    n.documentSupplyEvidence={...evidence,min,max,count:rows.length};
+  }
   // Do not overwrite or broaden existing structured model ranges with partial document extraction.
   if(!n.minAreaSquareMeter&&!n.models?.length&&analysis.areas.length){
     n.minAreaSquareMeter=Math.min(...analysis.areas);n.maxAreaSquareMeter=Math.max(...analysis.areas);
@@ -83,7 +90,7 @@ export function markEarlierRevisions(notices){
   }
 }
 export async function enrichAttachments(notices,{htmlByUrl=new Map(),fetcher=fetch,extractor=extract,delay=400,concurrency=2}={}){
-  const rows=notices.filter(n=>!n.stale&&!isRentalNotice(n)&&(officialSH(n)||officialLhUrl(n)&&(!n.minAveragePriceTenThousand||!n.moveIn)));
+  const rows=notices.filter(n=>!n.stale&&!isRentalNotice(n)&&(officialSH(n)||officialLhUrl(n)&&(!n.minAveragePriceTenThousand||!n.moveIn||!n.minSupplyAreaSquareMeter)));
   // Corrected notices are evaluated first, without copying values between notice IDs.
   rows.sort((a,b)=>Number(correction(b.title))-Number(correction(a.title))||String(b.publishedAt).localeCompare(String(a.publishedAt)));
   const evidence=[];let cursor=0;
@@ -93,7 +100,9 @@ export async function enrichAttachments(notices,{htmlByUrl=new Map(),fetcher=fet
       try{
         const url=officialLhUrl(n)||officialSH(n);
         const html=htmlByUrl.get(n.officialUrl)||String(await bytes(url,fetcher,4*1024*1024));
+        const identity=officialIdentity(n,html);if(identity)n.houseIdentity=identity;
         const files=selectAttachments(n,html);
+        if(n.source==="sh"&&files.length)n.officialAttachment={filename:files[0].name,viewerUrl:files[0].url,status:"unverified"};
         for(const f of files){
           try{
             await pause(delay);
@@ -103,10 +112,11 @@ export async function enrichAttachments(notices,{htmlByUrl=new Map(),fetcher=fet
             const source={noticeId:n.id,noticeUrl:n.officialUrl,attachmentUrl:f.url,filename:f.name,sha256,format:doc.format,corrected:correction(n.title)||correction(f.name)};
             attempts.push({name:f.name,status:"parsed",format:doc.format});
             status="parsed-no-verified-values";
-            if(parsed.price||parsed.landRent||parsed.moveIn){applyAttachment(n,parsed,source);status="verified";break;}
+            if(parsed.price||parsed.landRent||parsed.moveIn||parsed.supplyAreas.length){applyAttachment(n,parsed,source);status="verified";break;}
           }catch(e){status="attachment-unavailable";attempts.push({name:f.name,status:/^http-\d+|^size-limit$/.test(e.message)?e.message:"download-or-extraction-failed"});}
         }
       }catch{status="notice-unavailable";}
+      if(n.officialAttachment)n.officialAttachment.status=status;
       evidence.push({id:n.id,status,attempts,price:n.minDocumentPriceTenThousand??null,moveIn:n.moveInEvidence?.value??null,landRent:n.minMonthlyLandRentWon??null});
     }
   }));

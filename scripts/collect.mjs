@@ -1,6 +1,7 @@
 import { sanitiseNotice } from "../public/js/quality.js";
 import { enrichLhDetails } from "./lh-detail.mjs";
 import { enrichAttachments, markEarlierRevisions } from "./attachments.mjs";
+import { officialIdentity, linkOfficialNotices, quarantinePriceUnits } from "./notice-identity.mjs";
 import { attachSites } from "./sites.mjs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -70,6 +71,9 @@ const notices = dedupeNotices(results.flatMap((result) => {
 const { htmlByUrl } = await enrichLhDetails(notices);
 await enrichAttachments(notices,{htmlByUrl});
 markEarlierRevisions(notices);
+for(const n of notices){const h=htmlByUrl.get(n.officialUrl);if(h&&!n.stale){const identity=officialIdentity(n,h);if(identity)n.houseIdentity=identity;}}
+quarantinePriceUnits(notices);
+linkOfficialNotices(notices);
 await attachSites(notices, previous.notices || [], htmlByUrl);
 for (let i = 0; i < notices.length; i++) notices[i] = sanitiseNotice(notices[i]);
 const readyCount = results.filter((result) => result.status === "ready").length;

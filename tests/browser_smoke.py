@@ -111,6 +111,7 @@ try:
             # Independently verify SH building price and monthly rent without mixing the two.
             sh=row("sh","SH 토지임대부 검증",0,2,59.98,0,"2029-07")
             sh.update(source="sh",sourceName="SH",minPriceTenThousand=None,maxPriceTenThousand=None,models=[],documentPriceBasis="sh-building",minDocumentPriceTenThousand=35000,maxDocumentPriceTenThousand=39000,minMonthlyLandRentWon=620000,maxMonthlyLandRentWon=680000)
+            sh.update(houseIdentity=dict(number="2026000373"),relatedOfficialNotices=[dict(id="a",sourceName="청약홈",officialUrl="https://www.applyhome.co.kr/")],linkedOfficialEvidence=dict(fields=["supply","moveIn"]))
             fixture["notices"].append(sh)
             page.reload()
             page.locator("#browseModes [data-mode-choice=list]").click()
@@ -118,6 +119,8 @@ try:
             page.locator("#noticeGrid .notice-open").click()
             expect(page.locator("#detailContent")).to_contain_text("SH 건물 분양가격")
             expect(page.locator("#detailContent")).to_contain_text("620,000~680,000원")
+            expect(page.locator("#detailContent")).to_contain_text("동일 주택관리번호 2026000373")
+            expect(page.locator("#detailContent")).to_contain_text("청약홈 동일 공고에서 보완: 공급면적 · 입주 예정")
             fixture["notices"].remove(sh)
             assert not errors, errors
             print(f"PASS Chromium {width}x{height}: filters, detail, saved, calendar, sorting, search, map markers")

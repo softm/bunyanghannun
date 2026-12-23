@@ -24,6 +24,7 @@ export function audit(old, fresh) {
     return {total:rows.length,present,missing:rows.length-present,missingPct:rows.length?+(100*(rows.length-present)/rows.length).toFixed(2):null};
   };
   const issues = [];
+  const byId=new Map(next.map(n=>[n.id,n]));
   for(const n of next) {
     for(const [min,max,modelKey] of [["minAveragePriceTenThousand","maxAveragePriceTenThousand","averagePriceTenThousand"],["minPriceTenThousand","maxPriceTenThousand","priceTenThousand"],["minAreaSquareMeter","maxAreaSquareMeter","exclusiveArea"],["minSupplyAreaSquareMeter","maxSupplyAreaSquareMeter","supplyArea"]]) {
       const values=(n.models||[]).map(m=>positiveNumber(m[modelKey])).filter(v=>v!==null);
@@ -38,6 +39,24 @@ export function audit(old, fresh) {
         if(!official||e.noticeId!==n.id||e.noticeUrl!==n.officialUrl||!/^[a-f0-9]{64}$/.test(e.sha256)||!located(e.min)||!located(e.max)||e.min.won!==Math.round(n[min]*scale)||e.max.won!==Math.round(n[max]*scale)||n[min]>n[max]||!positiveNumber(n[min]))issues.push({id:n.id,field,reason:"invalid attachment provenance/range"});
         if(field==="landRentEvidence"&&(n.source!=="sh"||!/토지임대부/.test(n.title)))issues.push({id:n.id,field,reason:"not land lease"});
       }
+    }
+    if(n.documentSupplyEvidence){
+      const e=n.documentSupplyEvidence;
+      const valid=v=>v&&(Number.isInteger(v.page)&&v.page>0||Number.isInteger(v.section)&&v.section>=0)&&["official-subtotal","exclusive-plus-residential-common"].includes(v.basis)&&positiveNumber(v.exclusiveArea)&&positiveNumber(v.commonArea)&&Math.abs(v.value-v.exclusiveArea-v.commonArea)<0.015;
+      if(e.noticeId!==n.id||e.noticeUrl!==n.officialUrl||!/^https:\/\/apply\.lh\.or\.kr\/lhapply\/lhFile\.do\?fileid=\d+$/.test(e.attachmentUrl)||!/^[a-f0-9]{64}$/.test(e.sha256)||!valid(e.min)||!valid(e.max)||e.min.value!==n.minSupplyAreaSquareMeter||e.max.value!==n.maxSupplyAreaSquareMeter||e.min.value>e.max.value)issues.push({id:n.id,field:"documentSupplyEvidence",reason:"invalid supply evidence"});
+    }
+    for(const link of n.relatedOfficialNotices||[]){
+      const other=byId.get(link.id);
+      if(!other||other.source===n.source||other.houseIdentity?.number!==n.houseIdentity?.number||link.houseManageNo!==n.houseIdentity?.number||other.officialUrl!==link.officialUrl||!other.relatedOfficialNotices?.some(x=>x.id===n.id))issues.push({id:n.id,field:"relatedOfficialNotices",reason:"invalid reciprocal official identity"});
+    }
+    if(n.linkedOfficialEvidence){
+      const e=n.linkedOfficialEvidence, other=byId.get(e.id);
+      const fields={supply:["minSupplyAreaSquareMeter","maxSupplyAreaSquareMeter"],exclusive:["minAreaSquareMeter","maxAreaSquareMeter"],moveIn:["moveIn"]};
+      if(!other||other.source!=="applyhome"||other.houseIdentity?.number!==e.houseManageNo||other.officialUrl!==e.officialUrl||!n.relatedOfficialNotices?.some(x=>x.id===e.id)||!e.fields.every(f=>fields[f]?.every(k=>n[k]===other[k])))issues.push({id:n.id,field:"linkedOfficialEvidence",reason:"invalid linked values"});
+    }
+    if(n.priceUnitIssue){
+      const e=n.priceUnitIssue,other=byId.get(e.referenceNoticeId);
+      if(!other||n.supersededBy!==other.id||other.houseIdentity?.number!==n.houseIdentity?.number||e.referenceUrl!==other.officialUrl||n.minAveragePriceTenThousand!=null||n.models?.some(m=>m.averagePriceTenThousand!=null)||!e.rawModels?.every(m=>other.models?.some(o=>o.housingType===m.housingType&&Math.abs(o.averagePriceTenThousand/m.averagePriceTenThousand-1000)<0.001)))issues.push({id:n.id,field:"priceUnitIssue",reason:"invalid correction evidence"});
     }
     if(n.moveInEvidence&&(n.moveInEvidence.value!==n.moveIn||n.moveInEvidence.noticeId!==n.id))issues.push({id:n.id,field:"moveInEvidence",reason:"invalid attachment move-in"});
     if(n.moveIn && normaliseMoveIn(n.moveIn)!==n.moveIn) issues.push({id:n.id,field:"moveIn",reason:"invalid month"});
