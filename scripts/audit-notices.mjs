@@ -17,7 +17,7 @@ export function audit(old, fresh) {
     landRent: n=>positiveNumber(n.minMonthlyLandRentWon),
     exclusive: n=>positiveNumber(n.minAreaSquareMeter),
     supply: n=>positiveNumber(n.minSupplyAreaSquareMeter),
-    residentialCommon: n=>n.models?.length&&n.models.every(m=>positiveNumber(m.commonArea))?true:null,
+    residentialCommon: n=>n.models?.length>0&&n.models.every(m=>positiveNumber(m.commonArea))?true:null,
     moveIn: n=>normaliseMoveIn(n.moveIn)||null,
     coordinates: n=>n.sites?.some(s=>officialSite(s,n)) ? true : null
   };
