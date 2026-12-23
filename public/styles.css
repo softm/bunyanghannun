@@ -432,7 +432,9 @@ body:has(#feedView.active[data-mode=full]) {overflow:hidden}
 #mapTools .layers {top:106px}
 #mapTools .list {position:absolute;top:160px;right:0}
 #mapTools .list:after {content:attr(data-count);position:absolute;bottom:-6px;background:#10344b;color:white;border-radius:12px;padding:2px 6px;font-size:11px}
-#mapNote {position:absolute;bottom:35px;left:10px;max-width:calc(100% - 80px);background:white;color:#173f6b;padding:7px 10px;border-radius:10px;font-size:12px;pointer-events:none}
+#mapNote {position:absolute;bottom:35px;left:10px;max-width:calc(100% - 80px);background:white;color:#173f6b;padding:7px 10px;border-radius:10px;font-size:12px;border:0;min-height:48px}
+#mapNote:enabled {cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+#mapSheet:not([hidden]) + #mapNote {display:none}
 #mapSheet {position:absolute;bottom:calc(34px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(420px,95%);background:white;box-shadow:0 4px 18px #1235;border-radius:16px;max-height:40%;overflow:auto;padding:8px}
 #mapSheet button:first-child {float:right;width:48px;font-size:24px}
 #mapSheet button+button {text-align:left;width:calc(100% - 50px);font-size:13px;padding:8px}
