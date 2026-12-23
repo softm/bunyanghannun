@@ -212,6 +212,7 @@ async function loadTradeData(){
  try{
   const r=await fetch("./data/trades.json?t="+Date.now(),{cache:"no-store"});
   if(!r.ok)return;attachTrades(state.notices,await r.json(),todayKey());renderFeed();
+  if(els.detailDialog.open){const n=state.notices.find(n=>n.id===els.detailDialog.dataset.noticeId),g=els.detailContent.querySelector("#tradeGroup");if(n&&g)renderTrade(n,g.value);}
  }catch{} // Independent data is optional; notice list must remain usable.
 }
 function renderAll() {
@@ -461,6 +462,7 @@ function toggleSaved(id) {
 function openDetail(id) {
   const notice = state.notices.find((item) => item.id === id);
   if (!notice) return;
+  els.detailDialog.dataset.noticeId=notice.id;
   const phase = getNoticePhase(notice);
   const date = notice.applyEnd || notice.applyStart || notice.publishedAt;
   const unitPrice=unitPriceSummary(notice);

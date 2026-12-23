@@ -109,6 +109,7 @@ def collect(data,key,codekey,today,limit=12):
                 break
             time.sleep(.25)
         if not complete:continue
+        network_failures=0
         info["status"]="ready";out["districts"][prefix]={"code":code,"sourceUrl":source,"status":"ready","cancelledCount":sum(m["counts"].get("cancelled",0) for m in info["months"].values()),"unknownCancellationCount":sum(m["counts"].get("cancellation-unknown",0) for m in info["months"].values())}
         groups=defaultdict(list)
         for row in all_rows:groups[(row["dong"],int(row["area"]))].append(row)
