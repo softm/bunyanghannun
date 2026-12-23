@@ -12,7 +12,7 @@ jobs:
   radius-preview:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/bunyang-data-quality-and-explorer'
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,6 +34,11 @@ jobs:
           key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             trade-history-v1-
+      - name: Require previous monthly cache
+        id: previous-cache
+        run: |
+          python -c 'import json; d=json.load(open(".cache/trade-history/months.json")); n=sum(r.get("status")=="ready" for x in d.get("districts",{}).values() for r in x.get("months",{}).values()); print("RESTORED_READY_MONTHS", n); assert n>=159, "Refusing cache reset"'
+
       - name: Download official active district code file
         run: |
           python -m pip install playwright
@@ -52,7 +57,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/history-evidence" .cache/trade-history
           SNAP=$(find "$RUNNER_TEMP/history-snapshot" -path '*/public/data/notices.json' 2>/dev/null | head -1 || true)
           if [ -n "$SNAP" ]; then cp "$SNAP" public/data/notices.json; else echo "Using checked-in notice snapshot; isolated artifact unavailable"; fi
-          python scripts/trade-history.py collect public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/audit.json" --district-codes .cache/trade-history/district-codes.json
+          python scripts/trade-history.py collect public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/audit.json" --district-codes .cache/trade-history/district-codes.json --limit 72 --seconds 480 --minimum-cache 159
       - name: Resolve exact reported parcel addresses under geocoder quota
         run: |
           python -m pip install playwright
@@ -63,7 +68,7 @@ jobs:
           fi
           python scripts/trade-geocode.py "$RUNNER_TEMP/history-evidence/audit.json.addresses.json" .cache/trade-history/locations.json
       - uses: actions/cache/save@v4
-        if: always()
+        if: always() && steps.previous-cache.outcome == 'success'
         with:
           path: .cache/trade-history
           key: trade-history-v1-${{ github.run_id }}-${{ github.run_attempt }}

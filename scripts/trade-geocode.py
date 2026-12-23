@@ -27,15 +27,18 @@ def main():
     p=argparse.ArgumentParser();p.add_argument("addresses");p.add_argument("registry");p.add_argument("--limit",type=int,default=60);a=p.parse_args()
     if not 0<=a.limit<=60:raise SystemExit("geocode budget")
     path=Path(a.registry);cache=json.loads(path.read_text()) if path.exists() else {};today=dt.date.today().isoformat()
-    addresses=json.loads(Path(a.addresses).read_text());pending=[]
+    addresses=json.loads(Path(a.addresses).read_text());pending=[];attempted=0;new_matched=0
     for q in addresses:
         r=cache.get(q,{})
         try:age=(dt.date.fromisoformat(today)-dt.date.fromisoformat(r.get("checked",""))).days
         except ValueError:age=999
         if age< (90 if r.get("status")=="matched" else 2):continue
         pending.append(q)
-    # Old retries cannot starve new addresses.
-    pending.sort(key=lambda q:q in cache)
+    # Preserve collector's transaction-weighted ordering; expired negatives get
+    # a bounded retry allowance, while existing verified locations are reused.
+    new=[q for q in pending if q not in cache];retry=[q for q in pending if q in cache]
+    reserve=min(len(retry),max(1,a.limit//10)) if new else a.limit
+    pending=new[:max(0,a.limit-reserve)]+retry[:reserve]+new[max(0,a.limit-reserve):]+retry[reserve:]
     failures=0
     def route(r):
         u=urlparse(r.request.url)
@@ -50,10 +53,14 @@ def main():
             except Exception: pending=[]
             for q in pending[:a.limit]:
                 if failures>=3:break
+                attempted+=1
                 data=page.evaluate("""q=>new Promise(resolve=>{let timer=setTimeout(()=>resolve(null),10000);naver.maps.Service.geocode({query:q},(s,r)=>{clearTimeout(timer);resolve(s===naver.maps.Service.Status.OK?r.v2?.addresses||[]:null)})})""",q)
                 if data is None:failures+=1;continue
-                failures=0;cache[q]={**result(q,data),"checked":today};page.wait_for_timeout(500)
+                failures=0;previous=cache.get(q,{});found=result(q,data)
+                if found["status"]=="matched" and previous.get("status")!="matched":new_matched+=1
+                # Never treat a vanished/ambiguous geocode as a verified point.
+                cache[q]={**found,"checked":today};page.wait_for_timeout(500)
             b.close()
     path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(cache,ensure_ascii=False,separators=(",",":"))+"\n")
-    print("GEOCODE",json.dumps({"candidateCount":len(addresses),"matched":sum(r.get("status")=="matched" for r in cache.values()),"cached":len(cache),"consecutiveErrors":failures}))
+    print("GEOCODE",json.dumps({"candidateCount":len(addresses),"matched":sum(r.get("status")=="matched" for r in cache.values()),"cached":len(cache),"consecutiveErrors":failures,"attempted":attempted,"newMatched":new_matched}))
 if __name__=="__main__":main()

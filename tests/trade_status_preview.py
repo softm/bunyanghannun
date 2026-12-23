@@ -12,6 +12,8 @@ assert sum(d["freshMonths"] for d in data["districts"])==summary["freshMonths"]
 assert sum(d["validTrades"] for d in data["districts"] if not d.get("duplicate"))==summary["validTrades"]
 assert sum(d["locatedTrades"] for d in data["districts"] if not d.get("duplicate"))==summary["locatedTrades"]
 assert summary["locatedTrades"]<=summary["validTrades"]
+assert summary["uniqueCollectedMonths"]<=summary["uniqueApplicableMonths"]
+assert sum(d["collectedMonths"] for d in data["districts"] if not d.get("duplicate"))==summary["uniqueCollectedMonths"]
 def route(r):
     u=urlparse(r.request.url)
     if u.hostname=="softm.github.io" and u.path.startswith("/bunyanghannun/"):
@@ -27,6 +29,10 @@ with sync_playwright() as p:
         expect(page.locator("#trade-districts details")).to_have_count(summary["districts"])
         expect(page.locator("#trade-months")).to_contain_text(f"{summary['collectedMonths']:,} / {summary['targetMonths']:,}")
         expect(page.locator("#trade-cancelled")).to_contain_text(f"{summary['cancelledExcluded']:,}")
+        if data.get("scopeProbes"):
+            expect(page.locator("#trade-scope summary")).to_contain_text("행정구역 변경 전후")
+            page.locator("#trade-scope summary").click()
+            expect(page.locator("#trade-scope .month-card")).to_have_count(len(data["scopeProbes"]))
         d=next((d for d in data["districts"] if d["collectedMonths"]),data["districts"][0])
         page.locator("#trade-search").fill(d["name"])
         expect(page.locator("#trade-districts details")).to_have_count(1)

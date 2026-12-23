@@ -79,6 +79,51 @@ class Test(unittest.TestCase):
     report=h.status_report(notices,cache,{},today,{"codes":matched,"provenance":prov,"historical":historical})
     self.assertEqual(report["summary"]["districts"],4);self.assertEqual(report["summary"]["uniqueDistricts"],3)
     self.assertEqual(report["summary"]["fileVerifiedDistricts"],4)
+ def test_backfill_refresh_cooldown_and_checkpoint(self):
+    cache={"districts":{prefix:{"code":"11650","months":{"202611":record([row()],checked="2026-12-01"),"202610":record([row()],checked="2026-12-01")}}}}
+    months=h.api.months_before(today,12);queue=h.plan(cache,{prefix:[n]},months,today,8)
+    self.assertEqual(sum(m in ("202611","202610") for p,m in queue),2)
+    self.assertEqual(len(queue),8)
+    d=cache["districts"][prefix];h.set_attempt(d,"202609",today,"error","network-or-format")
+    self.assertFalse(h.retry_allowed(cache,prefix,"202609"))
+    self.assertNotIn((prefix,"202609"),h.plan(cache,{prefix:[n]},months,today,12))
+    self.assertTrue(h.retry_allowed(cache,prefix,"202609",d["attemptStatus"]["202609"]["retryAfter"]))
+    checkpoint=[]
+    with patch.object(h.api,"fetch_month",return_value=[]),patch.object(h.time,"sleep"):
+      audit=h.collect({"notices":[n]},cache,today,"key","",8,checkpoint=lambda c:checkpoint.append(c["sequence"]))
+    self.assertEqual(audit["before"]["collected"],2);self.assertEqual(audit["after"]["collected"],8)
+    self.assertEqual(sum(a["kind"]=="refresh" for a in audit["attempted"]),2)
+    self.assertEqual(d["months"]["202611"]["refreshCount"],1);self.assertEqual(cache["lastRefresh"],today.isoformat())
+    self.assertTrue(checkpoint)
+ def test_wrong_code_response_and_auth_preserve_snapshot(self):
+    import xml.etree.ElementTree as ET
+    cache={"districts":{prefix:{"code":"11650","months":{"202611":record([row()],checked="2026-12-01")}}}}
+    item=ET.fromstring("<item><sggCd>11110</sggCd><cdealType>O</cdealType></item>")
+    with patch.object(h,"plan",return_value=[(prefix,"202611")]),patch.object(h.api,"fetch_month",return_value=[item]),patch.object(h.time,"sleep"):
+      audit=h.collect({"notices":[n]},cache,today,"key","",1)
+    self.assertEqual(audit["attempted"][0]["error"],"district-mismatch")
+    self.assertEqual(cache["districts"][prefix]["months"]["202611"]["rows"],[row()])
+    cache["districts"][prefix]["attemptStatus"].clear()
+    with patch.object(h,"plan",return_value=[(prefix,"202611"),(prefix,"202610")]),patch.object(h.api,"fetch_month",side_effect=ValueError("http-429")),patch.object(h.time,"sleep"):
+      audit=h.collect({"notices":[n]},cache,today,"key","",2)
+    self.assertEqual(audit["stopReason"],"http-429");self.assertEqual(len(audit["attempted"]),1)
+ def test_probe_isolation_and_cache(self):
+    import xml.etree.ElementTree as ET
+    old="인천광역시 서구";new="인천광역시 검단구"
+    meta={"codes":{new:"28290"},"historical":{old:"28260"},"periods":{old:{"through":"202606"},new:{"from":"202607"}}}
+    cache={"periods":meta["periods"],"districts":{old:{"months":{"202606":record([row()])}}}}
+    def fetch(code,m,key,detail):
+      return [ET.fromstring(f"<item><sggCd>{code}</sggCd><dealYear>{m[:4]}</dealYear><dealMonth>{m[4:]}</dealMonth><cdealType>O</cdealType></item>")]
+    with patch.object(h.api,"fetch_month",side_effect=fetch) as call:
+      probe=h.scope_probes(cache,meta,today,"key")
+      self.assertEqual(probe["attempted"],4);self.assertEqual(call.call_count,4)
+      self.assertEqual(sum(not r["withinEffectivePeriod"] and r["responseScope"]=="matched" for r in probe["results"]),2)
+      self.assertEqual(h.scope_probes(cache,meta,today,"key")["attempted"],0)
+    self.assertNotIn(new,cache["districts"]);self.assertEqual(len(cache["districts"][old]["months"]),1)
+ def test_coordinate_priority_weights(self):
+    cache={"districts":{prefix:{"months":{"202611":record([{**row(),"parcel":"12"}]*5+[{**row(),"parcel":"11"}])}}}}
+    candidates=h.candidates({"notices":[n]},cache,today)
+    self.assertLess(candidates.index(prefix+" 반포동 12"),candidates.index(b))
  def test_rotation(self):
     p={prefix:[1],"경기도 광명시":[1]}
     cache={"attempts":{prefix+"|202611":1}}
