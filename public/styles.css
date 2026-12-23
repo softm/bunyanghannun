@@ -482,3 +482,21 @@ body:has(#feedView.active[data-mode=full]) {overflow:hidden}
 .price-map-legend {position:absolute;left:10px;bottom:7px;background:#fff;color:#173f6b;border-radius:5px;padding:3px 6px;font-size:10px;max-width:calc(100% - 20px)}
 .salePin.representative i {background:#855219;color:white;border:2px dashed white}
 .salePin.representative.price i {min-width:64px}
+
+/* Saved-notice comparison: contained horizontal scrolling, stable row labels on mobile. */
+.comparison-panel { margin: 0 0 20px; padding: 16px; border: 1px solid #e7dee2; border-radius: 14px; background:#fff; min-width:0; }
+.compare-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.compare-heading h3 { margin:0; font-size:17px; }
+.compare-heading span { font-size:12px; color:var(--muted); }
+.compare-choices { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+.compare-choice { display:flex; align-items:center; gap:6px; padding:7px 10px; border:1px solid #e7dee2; border-radius:8px; font-size:13px; cursor:pointer; max-width:100%; }
+.compare-choice input { flex:none; }
+.compare-scroll { overflow-x:auto; max-width:100%; border:1px solid #e7dee2; border-radius:8px; }
+.compare-table { width:100%; border-collapse:separate; border-spacing:0; font-size:13px; }
+.compare-table th,.compare-table td { text-align:left; padding:10px; border-bottom:1px solid #f0e7eb; min-width:145px; vertical-align:top; }
+.compare-table th:first-child { position:sticky; left:0; z-index:1; background:#faf7f8; min-width:104px; }
+.compare-table thead th { background:#faf7f8; }
+.compare-table th button { text-align:left; font-weight:700; color:inherit; background:none; border:0; padding:0; cursor:pointer; }
+@media(max-width:560px){.comparison-panel{padding:12px}.compare-table th,.compare-table td{min-width:132px}.compare-table th:first-child{min-width:96px}}
+
+.compare-table caption { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }

@@ -19,6 +19,7 @@ import {
   todayKey,
   toDateKey
 } from "./domain.js";
+import { unitPriceSummary, formatUnitPrice, selectCompared, COMPARE_LIMIT } from "./compare.js";
 import { mountBottomAd } from "./adfit.js";
 
 const STORAGE = {
@@ -41,6 +42,7 @@ const state = {
   sort: ["deadline", "recent", "title", "priceAsc", "priceDesc", "averagePriceAsc", "averagePriceDesc", "areaAsc", "areaDesc", "moveInAsc", "moveInDesc"].includes(urlParams.get("sort")) ? urlParams.get("sort") : "deadline",
   conditions: Object.fromEntries(["maxPrice","maxAveragePrice","minArea","maxArea","moveInBy"].map(key => [key, key === "moveInBy" ? normaliseMoveIn(urlParams.get(key)) : positiveNumber(urlParams.get(key)) || ""])),
   saved: new Set(readJson(STORAGE.saved, [])),
+  compared: null,
   seen: new Set(readJson(STORAGE.seen, [])),
   watch: sanitizeWatchProfile(readJson(STORAGE.watch, DEFAULT_WATCH_PROFILE)),
   calendarEvents: [],
@@ -142,6 +144,17 @@ function bindEvents() {
   document.getElementById("resetFiltersButton")?.addEventListener("click", resetFilters);
   document.getElementById("emptyResetButton")?.addEventListener("click", resetFilters);
 
+  document.getElementById("compareChoices").addEventListener("change", event=>{
+    const input=event.target.closest("[data-compare-id]");if(!input)return;
+    const selected=new Set(state.compared||[]);
+    if(input.checked&&selected.size>=COMPARE_LIMIT){input.checked=false;showToast("비교는 최대 4개 단지까지 가능합니다.");return;}
+    if(input.checked)selected.add(input.dataset.compareId);else selected.delete(input.dataset.compareId);
+    state.compared=[...selected];renderComparison();
+    [...document.querySelectorAll("[data-compare-id]")].find(e=>e.dataset.compareId===input.dataset.compareId)?.focus();
+  });
+  document.getElementById("compareTable").addEventListener("click", event=>{
+    const button=event.target.closest("[data-compare-open]");if(button)openDetail(button.dataset.compareOpen);
+  });
   [els.noticeGrid, els.savedGrid].forEach((grid) => grid.addEventListener("click", handleNoticeGridClick));
   els.deadlineList.addEventListener("click", (event) => {
     const button = event.target.closest("[data-notice-id]");
@@ -296,7 +309,30 @@ function renderSaved() {
   els.savedEmpty.hidden = saved.length > 0;
   els.savedCountBadge.textContent = String(saved.length);
   persistJson(STORAGE.saved, [...state.saved]);
+  if(state.compared===null&&saved.length)state.compared=saved.slice(0,COMPARE_LIMIT).map(n=>n.id);
+  renderComparison(saved);
 }
+function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.has(n.id)))){
+  const panel=document.getElementById("comparisonPanel"),choices=document.getElementById("compareChoices"),table=document.getElementById("compareTable");
+  panel.hidden=!saved.length;
+  if(!saved.length){choices.innerHTML="";table.innerHTML="";state.compared=null;return;}
+  state.compared=selectCompared(saved,state.compared);
+  const selected=saved.filter(n=>state.compared.includes(n.id));
+  choices.innerHTML=saved.map(n=>`<label class="compare-choice"><input type="checkbox" data-compare-id="${escapeAttribute(n.id)}" ${state.compared.includes(n.id)?"checked":""}> <span>${escapeHtml(n.title)}</span></label>`).join("");
+  document.getElementById("compareCount").textContent=selected.length+"/4개 선택";
+  if(!selected.length){table.innerHTML='<p class="detail-caution">비교할 관심 단지를 선택하세요.</p>';return;}
+  const values=selected.map(n=>({n,price:unitPriceSummary(n)}));
+  const fields=[
+    ["분양가",v=>formatPriceRange(v.n)],["가격 기준",v=>priceLabel(v.n)],
+    ["전용면적",v=>formatAreaRange(v.n)],["공급면적",v=>formatAreaRange({minAreaSquareMeter:v.n.minSupplyAreaSquareMeter,maxAreaSquareMeter:v.n.maxSupplyAreaSquareMeter})],
+    ["전용 기준 평당가",v=>formatUnitPrice(v.price.exclusive)],["공급 기준 평당가",v=>formatUnitPrice(v.price.supply)],
+    ["평당가 산출 기준",v=>v.price.basis||"산출 근거 미확인"],
+    ["월 토지임대료",v=>v.n.minMonthlyLandRentWon?formatWonRange(v.n.minMonthlyLandRentWon,v.n.maxMonthlyLandRentWon):"—"],
+    ["입주 예정",v=>formatMoveIn(v.n.moveIn)],["접수 기간",v=>formatDateRange(v.n.applyStart,v.n.applyEnd)],["면적 검증",v=>areaVerification(v.n).label]
+  ];
+  table.innerHTML=`<table class="compare-table"><caption class="sr-only">관심 단지 면적·분양가 비교표</caption><thead><tr><th scope="col">항목</th>${values.map(({n})=>`<th scope="col"><button type="button" data-compare-open="${escapeAttribute(n.id)}">${escapeHtml(n.title)}</button></th>`).join("")}</tr></thead><tbody>${fields.map(([label,get])=>`<tr><th scope="row">${escapeHtml(label)}</th>${values.map(v=>`<td>${escapeHtml(get(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+
 
 function renderNoticeCard(notice) {
   const phase = getNoticePhase(notice);
@@ -360,6 +396,7 @@ function openDetail(id) {
   if (!notice) return;
   const phase = getNoticePhase(notice);
   const date = notice.applyEnd || notice.applyStart || notice.publishedAt;
+  const unitPrice=unitPriceSummary(notice);
   els.detailSource.textContent = `${notice.sourceName || "공식기관"} · ${notice.region || "전국"}`;
   els.detailDialogTitle.textContent = notice.title;
   els.detailContent.innerHTML = `
@@ -385,6 +422,9 @@ function openDetail(id) {
       ${renderFact("전용면적", formatAreaRange(notice))}
       ${notice.models?.length&&notice.models.every(m=>m.buildingSubtotalArea)?renderFact("전용+공용 소계 (오피스텔)",formatAreaRange({minAreaSquareMeter:Math.min(...notice.models.map(m=>m.buildingSubtotalArea)),maxAreaSquareMeter:Math.max(...notice.models.map(m=>m.buildingSubtotalArea))})):renderFact("공급면적", formatAreaRange({minAreaSquareMeter:notice.minSupplyAreaSquareMeter,maxAreaSquareMeter:notice.maxSupplyAreaSquareMeter}))}
       ${renderFact(priceLabel(notice) + " 범위", formatPriceRange(notice))}
+      ${renderFact("전용 기준 평당가",formatUnitPrice(unitPrice.exclusive))}
+      ${renderFact("공급 기준 평당가",formatUnitPrice(unitPrice.supply))}
+      ${unitPrice.basis?renderFact("평당가 산출 기준",unitPrice.basis):""}
       ${notice.minMonthlyLandRentWon ? renderFact("월 토지임대료 (건물가격 별도)", formatWonRange(notice.minMonthlyLandRentWon,notice.maxMonthlyLandRentWon)) : /토지임대부/.test(notice.title) ? renderFact("월 토지임대료","기관 원문 확인") : ""}
       ${notice.minDocumentPriceTenThousand && notice.minAveragePriceTenThousand ? renderFact("공고문 기재 공급가격",formatPriceRange({...notice,minAveragePriceTenThousand:null})) : ""}
       ${renderFact("입주 예정", formatMoveIn(notice.moveIn))}

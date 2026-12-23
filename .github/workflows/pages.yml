@@ -127,6 +127,9 @@ jobs:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
         working-directory: ${{ runner.temp }}/bunyang-audit/repo
         run: node scripts/building-register-review.mjs public/data/notices.json ../evidence/building-register-review.json
+      - name: Verify official notice completion statements
+        working-directory: ${{ runner.temp }}/bunyang-audit/repo
+        run: node scripts/completion-review.mjs public/data/notices.json ../evidence/completion-review.json
       - name: Audit coverage and model consistency
         working-directory: ${{ runner.temp }}/bunyang-audit/repo
         run: |
