@@ -22,10 +22,10 @@ export function selectAttachments(n,html){
     // The official LH fileDownLoad() routes these exact attachment IDs to lhFile.do.
     list=[...html.matchAll(/<a\b[^>]*href=["']javascript:fileDownLoad\('([0-9]+)'\);?["'][^>]*>([^<]+)<\/a>/gi)].map(m=>({name:m[2].trim(),url:"https://apply.lh.or.kr/lhapply/lhFile.do?fileid="+m[1]}));
   } else if(officialSH(n)){
-    // Board-page metadata identifies the exact official viewer and file sequence.
+    // Official sh_innorix.js / innorix.config.js builds innoFD.do from the board metadata. The viewer returns converted HTML, not the original PDF.
     try {
       const rows=JSON.parse(html.match(/initParam\.downList\s*=\s*(\[[^\n]*?\]);/)?.[1]||"[]");
-      list=rows.filter(r=>r.brdId==="GS0401"&&r.seq===n.id.split(":")[1]&&r.fileTp==="A"&&/^\d+$/.test(r.fileSeq)).map(r=>({name:r.oriFileNm,url:"https://www.i-sh.co.kr/app/com/util/htmlConverter.do?brd_id=GS0401&seq="+r.seq+"&data_tp=A&file_seq="+r.fileSeq}));
+      list=rows.filter(r=>r.brdId==="GS0401"&&r.seq===n.id.split(":")[1]&&r.fileTp==="A"&&/^\d+$/.test(r.fileSeq)).map(r=>({name:r.oriFileNm,url:"https://www.i-sh.co.kr/app/com/file/innoFD.do?brdId=GS0401&seq="+r.seq+"&fileTp=A&fileSeq="+r.fileSeq,viewerUrl:"https://www.i-sh.co.kr/app/com/util/htmlConverter.do?brd_id=GS0401&seq="+r.seq+"&data_tp=A&file_seq="+r.fileSeq}));
     }catch{}
   }
   list=list.filter(x=>noticeFile(x.name));
@@ -102,7 +102,7 @@ export async function enrichAttachments(notices,{htmlByUrl=new Map(),fetcher=fet
         const html=htmlByUrl.get(n.officialUrl)||String(await bytes(url,fetcher,4*1024*1024));
         const identity=officialIdentity(n,html);if(identity)n.houseIdentity=identity;
         const files=selectAttachments(n,html);
-        if(n.source==="sh"&&files.length)n.officialAttachment={filename:files[0].name,viewerUrl:files[0].url,status:"unverified"};
+        if(n.source==="sh"&&files.length)n.officialAttachment={filename:files[0].name,viewerUrl:files[0].viewerUrl,downloadUrl:files[0].url,status:"unverified"};
         for(const f of files){
           try{
             await pause(delay);

@@ -29,7 +29,7 @@ test("resale payment total, area arithmetic, no first occupancy substituted",()=
 test("SH building and monthly rent separated and true section locator",()=>{
  const sh={id:"sh:312005",source:"sh",title:"토지임대부 분양주택",officialUrl:"https://www.i-sh.co.kr/app/lay2/program/S1T294C296/www/brd/m_244/view.do?seq=312005",publishedAt:"2026-10-16"};
  const h='initParam.downList = [{"brdId":"GS0401","seq":"312005","fileSeq":"1","oriFileNm":"입주자모집공고문.pdf","fileTp":"A"}];';
- const f=selectAttachments(sh,h)[0];assert.ok(f.url.includes("seq=312005"));
+ const f=selectAttachments(sh,h)[0];assert.equal(f.url,"https://www.i-sh.co.kr/app/com/file/innoFD.do?brdId=GS0401&seq=312005&fileTp=A&fileSeq=1");assert.match(f.viewerUrl,/htmlConverter\.do/);
  const a=parseAttachment({format:"hwpx",pages:[{section:0,text:"건물분양가격: 350,000,000원\n월 토지임대료: 620,000원\n토지임대료 보증금 전환: 90,000,000원"}]},sh);
  applyAttachment(sh,a,{noticeId:sh.id,noticeUrl:sh.officialUrl,attachmentUrl:f.url,sha256:"b".repeat(64),format:"hwpx"});
  assert.equal(sh.minDocumentPriceTenThousand,35000);assert.equal(sh.minMonthlyLandRentWon,620000);assert.equal(sh.landRentEvidence.min.section,0);assert.equal(sh.landRentEvidence.min.page,undefined);

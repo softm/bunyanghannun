@@ -34,7 +34,7 @@ export function audit(old, fresh) {
     for(const [min,max,field,scale] of [["minDocumentPriceTenThousand","maxDocumentPriceTenThousand","documentPriceEvidence",10000],["minMonthlyLandRentWon","maxMonthlyLandRentWon","landRentEvidence",1]]){
       if(n[min]!=null||n[max]!=null){
         const e=n[field];let official=false;
-        try{const u=new URL(e.attachmentUrl);official=u.protocol==="https:"&&((n.source==="lh"&&u.hostname==="apply.lh.or.kr"&&u.pathname==="/lhapply/lhFile.do")||(n.source==="sh"&&u.hostname==="www.i-sh.co.kr"&&u.pathname==="/app/com/util/htmlConverter.do"));}catch{}
+        try{const u=new URL(e.attachmentUrl);official=u.protocol==="https:"&&((n.source==="lh"&&u.hostname==="apply.lh.or.kr"&&u.pathname==="/lhapply/lhFile.do")||(n.source==="sh"&&u.hostname==="www.i-sh.co.kr"&&u.pathname==="/app/com/file/innoFD.do"&&u.searchParams.get("brdId")==="GS0401"&&u.searchParams.get("seq")===n.id.split(":")[1]&&u.searchParams.get("fileTp")==="A"&&/^\d+$/.test(u.searchParams.get("fileSeq"))));}catch{}
         const located=v=>Number.isInteger(v?.page)&&v.page>0||Number.isInteger(v?.section)&&v.section>=0;
         if(!official||e.noticeId!==n.id||e.noticeUrl!==n.officialUrl||!/^[a-f0-9]{64}$/.test(e.sha256)||!located(e.min)||!located(e.max)||e.min.won!==Math.round(n[min]*scale)||e.max.won!==Math.round(n[max]*scale)||n[min]>n[max]||!positiveNumber(n[min]))issues.push({id:n.id,field,reason:"invalid attachment provenance/range"});
         if(field==="landRentEvidence"&&(n.source!=="sh"||!/토지임대부/.test(n.title)))issues.push({id:n.id,field,reason:"not land lease"});
