@@ -122,6 +122,11 @@ jobs:
         run: |
           test -n "$DATA_GO_KR_SERVICE_KEY" || { echo "Official API secret unavailable"; exit 1; }
           npm run collect
+      - name: Read-only building register availability probe
+        env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+        working-directory: ${{ runner.temp }}/bunyang-audit/repo
+        run: node scripts/building-register-review.mjs public/data/notices.json ../evidence/building-register-review.json
       - name: Audit coverage and model consistency
         working-directory: ${{ runner.temp }}/bunyang-audit/repo
         run: |

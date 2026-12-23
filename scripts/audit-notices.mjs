@@ -19,7 +19,7 @@ export function audit(old, fresh) {
     exclusive: n=>positiveNumber(n.minAreaSquareMeter),
     supply: n=>positiveNumber(n.minSupplyAreaSquareMeter),
     officeSubtotal: n=>isOffice(n)&&n.models?.length>0&&n.models.every(m=>positiveNumber(m.buildingSubtotalArea))?true:null,
-    residentialCommon: n=>n.models?.length>0&&n.models.every(m=>positiveNumber(m.commonArea))?true:null,
+    residentialCommon: n=>n.models?.length>0&&n.models.every(m=>positiveNumber(m.commonArea)||m.areaVariants?.length>1&&m.areaVariants.every(v=>positiveNumber(v.commonArea)))?true:null,
     moveIn: n=>normaliseMoveIn(n.moveIn)||null,
     coordinates: n=>n.sites?.some(s=>officialSite(s,n)) ? true : null
   };
@@ -31,7 +31,7 @@ export function audit(old, fresh) {
   const byId=new Map(next.map(n=>[n.id,n]));
   for(const n of next) {
     for(const [min,max,modelKey] of [["minAveragePriceTenThousand","maxAveragePriceTenThousand","averagePriceTenThousand"],["minPriceTenThousand","maxPriceTenThousand","priceTenThousand"],["minAreaSquareMeter","maxAreaSquareMeter","exclusiveArea"],["minSupplyAreaSquareMeter","maxSupplyAreaSquareMeter","supplyArea"]]) {
-      const values=(n.models||[]).map(m=>positiveNumber(m[modelKey])).filter(v=>v!==null);
+      const values=(n.models||[]).flatMap(m=>m.areaVariants?.length&&["exclusiveArea","supplyArea"].includes(modelKey)?m.areaVariants.map(v=>positiveNumber(v[modelKey])):[positiveNumber(m[modelKey])]).filter(v=>v!==null);
       if (values.length && (Math.min(...values)!==n[min] || Math.max(...values)!==n[max])) issues.push({id:n.id,field:modelKey,reason:"model range mismatch"});
       if (positiveNumber(n[min]) && positiveNumber(n[max]) && n[min]>n[max]) issues.push({id:n.id,field:modelKey,reason:"reversed range"});
     }
@@ -45,6 +45,12 @@ export function audit(old, fresh) {
       }
     }
     for(const m of n.models||[]){
+      if(!m.areaVariants)continue;
+      const v=m.areaVariants;
+      const nominal=Math.floor(parseFloat(m.housingType))+String(m.housingType).slice(-1), label=new RegExp("^"+nominal+"[0-9]*$");
+      if(!Array.isArray(v)||v.length<2||m.supplyArea!=null||m.commonArea!=null||new Set(v.map(r=>r.subtype)).size!==v.length||new Set(v.map(r=>r.areaEvidence?.variantGroup)).size!==1||!v.some(r=>Math.abs(r.exclusiveArea-m.exclusiveArea)<0.00015)||v.some(r=>!label.test(r.subtype)||r.areaEvidence?.method!=="official-table-variant"||r.areaEvidence?.subtype!==r.subtype||!r.areaEvidence?.variantGroup||typeKey(r.areaEvidence?.housingType)!==typeKey(m.housingType)))issues.push({id:n.id,field:"areaVariants",reason:"invalid variant group"});
+    }
+    for(const m of (n.models||[]).flatMap(m=>Array.isArray(m.areaVariants)&&m.areaVariants.length?m.areaVariants.map(v=>({...m,...v})): [m])){
       const e=m.areaEvidence;if(!e)continue;
       const loc=Number.isInteger(e.page)&&e.page>0||Number.isInteger(e.section)&&e.section>=0;
       const original=e.method==="original-api", other=byId.get(e.originalNoticeId);
@@ -57,7 +63,7 @@ export function audit(old, fresh) {
       const lhOffice=e.method==="lh-office-table", office=e.method==="office-table"||lhOffice, urban=e.method==="urban-table", lh=e.method==="lh-table";
       const validSource=lh||lhOffice?n.source==="lh"&&Boolean(/오피스텔/.test(n.title))===lhOffice&&/^https:\/\/apply\.lh\.or\.kr\/lhapply\/lhFile\.do\?fileid=\d+$/.test(e.attachmentUrl):validAttachment(n,e.attachmentUrl);
       const common=office?m.buildingCommonArea:m.commonArea, supply=office?m.buildingSubtotalArea:m.supplyArea;
-      const methodOk=office?(lhOffice?n.source==="lh"&&/오피스텔/.test(n.title):n.type==="오피스텔"&&n.subtype==="오피스텔")&&m.supplyArea==null&&m.commonArea==null&&m.contractArea===e.contractArea&&m.contractArea>supply:urban?n.subtype==="도시형생활주택"&&m.contractArea===e.contractArea&&m.contractArea>supply:lh||e.method==="official-table"||validOriginal||validPdf;
+      const methodOk=office?(lhOffice?n.source==="lh"&&/오피스텔/.test(n.title):n.type==="오피스텔"&&n.subtype==="오피스텔")&&m.supplyArea==null&&m.commonArea==null&&m.contractArea===e.contractArea&&m.contractArea>supply:urban?n.subtype==="도시형생활주택"&&m.contractArea===e.contractArea&&m.contractArea>supply:lh||e.method==="official-table"||e.method==="official-table-variant"&&m.areaVariants?.length>1||validOriginal||validPdf;
       if(!validSource||e.noticeId!==n.id||e.noticeUrl!==n.officialUrl||!/^[a-f0-9]{64}$/.test(e.sha256)||!loc||!e.line||!Number.isFinite(e.exclusiveArea)||Math.abs(e.exclusiveArea-m.exclusiveArea)>=0.00015||e.commonArea!==common||e.supplyArea!==supply||!(common>0)||Math.abs(m.exclusiveArea+common-supply)>0.00015||!methodOk||!planOk)issues.push({id:n.id,field:"areaEvidence",reason:"invalid model area evidence"});
 
     }

@@ -56,3 +56,16 @@ test("official plan change table preserves application code and uses exact actua
  const wrong=n();wrong.models=[{housingType:"084.9200A",exclusiveArea:84.92}];
  assert.equal(applyAreas(wrong,parsed,source,null,{...pdf,rows:[{...pdf.rows[0],exclusiveArea:84.7772}]}),false);
 });
+
+test("current official merged subtypes preserve all areas and never fabricate a scalar",()=>{
+ const notice=n();notice.models=[{housingType:"103.0590A",exclusiveArea:103.059,priceTenThousand:82300}];
+ const current={pages:[{page:3,text:"주택관리번호는 "+id+"입니다.\n주택형 주거전용 주거공용 소계 기타공용 계약면적\n103A1 103.0590 36.1646 139.2236 68.0079 207.2315\n03 103.0590A 103A2 103.4096 35.4513 138.8609 68.2393 207.1002\n103A3 103.7610 35.1443 138.9053 68.4712 207.3765"}]};
+ const parsed=parseAreaDocument(current,notice);
+ assert.equal(applyAreas(notice,parsed,source,null),true);
+ assert.equal(notice.models[0].supplyArea,null);
+ assert.equal(notice.models[0].areaVariants.length,3);
+ assert.equal(notice.models[0].priceTenThousand,82300);
+ assert.deepEqual([notice.minAreaSquareMeter,notice.maxAreaSquareMeter],[103.059,103.761]);
+ assert.deepEqual([notice.minSupplyAreaSquareMeter,notice.maxSupplyAreaSquareMeter],[138.8609,139.2236]);
+ assert.equal(notice.models[0].areaVariants[0].areaEvidence.method,"official-table-variant");
+});

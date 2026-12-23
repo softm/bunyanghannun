@@ -393,14 +393,15 @@ function openDetail(id) {
       ${renderFact("문의", notice.contact || "기관 원문 확인")}
     </div></section>
     ${notice.models?.length ? `<section class="detail-section"><h3>${notice.priceBasis === "lh-average" ? "주택형별 평균분양가격" : "주택형별 공급금액"}</h3><div class="detail-facts">${notice.models.map(model => renderFact(model.housingType || "주택형 원문 확인", [
-      model.exclusiveArea ? "전용 "+model.exclusiveArea+"㎡" : "전용 원문 확인",
+      model.areaVariants?.length ? "신청형 기준 전용 "+model.exclusiveArea+"㎡" : model.exclusiveArea ? "전용 "+model.exclusiveArea+"㎡" : "전용 원문 확인",
       model.applicationHousingType ? "청약 신청형 "+model.applicationHousingType+" (변경 전)" : "",
       model.commonArea ? "주거공용 "+model.commonArea+"㎡"+(model.areaEvidence?.method==="original-api"?" (공급−전용)":"") : "",
       model.buildingCommonArea ? "공용 "+model.buildingCommonArea+"㎡" : "",
-      model.buildingSubtotalArea ? "전용+공용 소계 "+model.buildingSubtotalArea+"㎡" : model.supplyArea ? "공급 "+model.supplyArea+"㎡" : "공급 원문 확인",
+      model.areaVariants?.length ? "공급 "+Math.min(...model.areaVariants.map(v=>v.supplyArea))+"~"+Math.max(...model.areaVariants.map(v=>v.supplyArea))+"㎡ (세부 타입별)" : model.buildingSubtotalArea ? "전용+공용 소계 "+model.buildingSubtotalArea+"㎡" : model.supplyArea ? "공급 "+model.supplyArea+"㎡" : "공급 원문 확인",
       model.contractArea ? "계약 "+model.contractArea+"㎡" : "",
       formatPrice(notice.priceBasis === "lh-average" ? model.averagePriceTenThousand : model.priceTenThousand)
     ].filter(Boolean).join(" · "))).join("")}</div></section>` : ""}
+    ${(notice.models||[]).filter(m=>m.areaVariants?.length).map(m=>`<section class="detail-section"><h3>${escapeHtml(m.housingType)} 세부 타입별 면적</h3><div class="detail-facts">${m.areaVariants.map(v=>renderFact(v.subtype,"전용 "+v.exclusiveArea+"㎡ · 주거공용 "+v.commonArea+"㎡ · 공급 "+v.supplyArea+"㎡")).join("")}</div><p class="detail-caution">세부 타입에 따라 면적이 다릅니다. <a href="${escapeAttribute(safeOfficialUrl(m.areaVariants[0].areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">현재 공식 공고문 · ${escapeHtml(evidencePosition(m.areaVariants[0].areaEvidence))}</a></p></section>`).join("")}
     ${(notice.models||[]).filter(m=>m.areaEvidence).map(m=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">${escapeHtml(m.housingType)} 면적 근거 · ${escapeHtml(evidencePosition(m.areaEvidence))}</a>${["original-api","original-pdf"].includes(m.areaEvidence.method)?` · <a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.originalAttachmentUrl||m.areaEvidence.originalUrl))}" target="_blank" rel="noopener">최초 공고 참조${m.areaEvidence.originalPosition?" · "+escapeHtml(evidencePosition(m.areaEvidence.originalPosition)):""}</a>`:""}</p>`).join("")}
     ${(notice.models||[]).filter(m=>m.areaEvidence?.planChange).map(m=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">사업계획 변경표 · ${escapeHtml(evidencePosition(m.areaEvidence.planChange))}</a> · ${escapeHtml(m.applicationHousingType)} → ${escapeHtml(m.housingType)}</p>`).join("")}
     ${areaVerification(notice).tone==="unknown"?`<p class="detail-caution">${escapeHtml(areaReasonLabels[notice.areaVerification?.reason||notice.areaVerification?.status]||"검증 가능한 면적 원문을 확인해 주세요.")} · <a href="${escapeAttribute(safeOfficialUrl(notice.areaVerification?.attachmentUrl||notice.officialUrl))}" target="_blank" rel="noopener">공식 원문 확인</a></p>`:""}

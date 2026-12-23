@@ -26,6 +26,26 @@ export function tableRows(doc,kind="apt"){
    if(kind==="apt"){
     for(let j=0;j<t.length;j++){
      if(!/^\d{1,3}\.\d{4}[A-Z0-9]*$/.test(t[j]))continue;
+     // Explicit multi-subtype group: accept only contiguous labelled rows around the merged
+     // housing code, with a verified residential subtotal and contract sum on every row.
+     if(/^\d{1,3}\.\d{4}[A-Z]$/.test(t[j])){
+      const nominal=Math.floor(parseFloat(t[j]))+t[j].slice(-1);
+      const label=new RegExp("^"+nominal+"[0-9]*$"), group=[];
+      let invalid=false;
+      const read=(a,raw)=>{if(!label.test(a[0]))return false;
+        if(!a.slice(1,6).every(isDecimal)||a.length<6){invalid=true;return false;}
+        const [ex,co,su,other,contract]=a.slice(1,6).map(Number);
+        if(Math.floor(ex)!==Math.floor(parseFloat(t[j]))||!sumValid(ex,co,su)||!exact(su+other,contract)){invalid=true;return false;}
+        group.push({...pos(p,line+" | "+raw),housingType:t[j],subtype:a[0],variantGroup:(p.page??p.section)+":"+i,exclusiveArea:ex,commonArea:co,supplyArea:su});return true;
+      };
+      if(label.test(t[j+1]||""))read(t.slice(j+1),line);
+      else if(!/^\d+$/.test(t[j+1]||""))invalid=true;
+      for(const step of [-1,1])for(let z=i+step;z>=0&&z<lines.length&&Math.abs(z-i)<=6;z+=step){
+        const a=cleaned(lines[z]);if(!read(a,lines[z]))break;
+        if(Math.abs(z-i)===6)invalid=true;
+      }
+      if(!invalid&&group.length>1&&new Set(group.map(r=>r.subtype)).size===group.length&&group.some(r=>exact(r.exclusiveArea,parseFloat(t[j]))))rows.push(...group);
+     }
      // Merged table cell: an explicit type code is on the middle line of subtype rows.
      // Only adjacent labelled subtypes with the exact private area and a valid contract sum qualify.
      if(/^\d{1,3}\.\d{4}[A-Z]$/.test(t[j])&&/^\d+$/.test(t[j+1]||"")){
