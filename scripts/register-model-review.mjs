@@ -83,7 +83,7 @@ export async function fetchRegisterRows(project,endpoint,key,fetcher=fetch,{paus
  throw registerError("page-limit",endpoint,60);
 }
 export function matchRegisterModels(project,notice,title,units,areas,asOf){
- const output={id:notice.id,status:"unverified",models:[],counts:{titles:title.length,units:units.length,areaRows:areas.length},classification:{},unknownPurposeSummary:{},exclusiveAreaFrequency:{}};
+ const output={id:notice.id,status:"unverified",models:[],counts:{titles:title.length,units:units.length,areaRows:areas.length},classification:{},unknownPurposeSummary:{},unknownExactUsage:{},exclusiveAreaFrequency:{}};
  const approvalDates=[...new Set(title.map(r=>String(r.useAprDay)))].sort();
  if(!title.length||title.some(r=>norm(r.bldNm)!==norm(project.name)||!date(r.useAprDay)||String(r.useAprDay)>asOf||String(r.useAprDay)>String(notice.publishedAt??"").replaceAll("-",""))){output.status="title-or-approval-mismatch";return output;}
  output.approvalDates=approvalDates;
@@ -99,6 +99,13 @@ export function matchRegisterModels(project,notice,title,units,areas,asOf){
    const p=String(r.etcPurps??"").trim(),terms=p.match(/주거공용|기타공용|공동주택|아파트|연립주택|다세대주택|계단실|계단|복도|승강기홀|승강기|엘리베이터홀|엘리베이터|공동현관|공용면적|공용부분|공용부|공용|벽체|주차장|관리사무소|기계실|전기실|경비실|주민공동시설|부대복리시설|지하|창고|피트|홀|현관|방재실|다목적실|경로당|어린이집|기타/g)||[];
    const label=(terms.join("+")||"미분류")+"/"+(["주건축물","부속건축물"].includes(r.mainAtchGbCdNm)?r.mainAtchGbCdNm:"미확인")+"/"+(["지상","지하","옥탑"].includes(r.flrGbCdNm)?r.flrGbCdNm:"미확인");
    output.unknownPurposeSummary[label]=(output.unknownPurposeSummary[label]||0)+1;
+   // Only export exact strings made entirely of public-purpose vocabulary and punctuation.
+   // No floor number, unit, building ID, or arbitrary free text leaves the runner.
+   const vocab=/주거공용|기타공용|공동주택|아파트|연립주택|다세대주택|계단실|계단|복도|승강기홀|승강기|엘리베이터홀|엘리베이터|공동현관|공용면적|공용부분|공용부|공용|벽체|주차장|관리사무소|기계실|전기실|경비실|주민공동시설|부대복리시설|지하|지상|옥탑|창고|피트|홀|현관|방재실|다목적실|경로당|어린이집|기타|층|부분|면적|시설|전실|외벽|내벽|벽|통로|및|과|별|공간|공동|주거|주택|건축물|PIT|E\/V|EV|[\s,/·ㆍ:;()+.\-~]/gi;
+   const exact=p.length<=120&&!p.replace(vocab,"")?p||"(빈값)":"(비공개 용어 포함)";
+   const context=[exact,["주건축물","부속건축물"].includes(r.mainAtchGbCdNm)?r.mainAtchGbCdNm:"미확인",["지상","지하","옥탑"].includes(r.flrGbCdNm)?r.flrGbCdNm:"미확인",["공동주택","아파트","계단실","기타","주차장"].includes(r.mainPurpsCdNm)?r.mainPurpsCdNm:"미확인"].join(" / ");
+   output.unknownExactUsage[context]=(output.unknownExactUsage[context]||0)+1;
+
   }
   if(!k||!byUnit.has(k)||!inProject(r)){output.status="unmatched-area-row";return output;}
   if(!perUnit.has(k))perUnit.set(k,[]);perUnit.get(k).push(r);

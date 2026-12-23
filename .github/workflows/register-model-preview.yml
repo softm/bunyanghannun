@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   register-model-preview:
-    # Replay immutable #103 official snapshot; no production collection/cache/deploy.
+    # Replay immutable #106 official snapshot; no production collection/cache/deploy.
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/bunyang-data-quality-and-explorer'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -27,9 +27,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: bunyang-isolated-audit-preview
-          run-id: 51343893487
+          run-id: 51347045647
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/register-snapshot
+      - name: Install official attachment extractors
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y poppler-utils
+          python -m pip install olefile==0.47
       - name: Match completed projects to official register in isolated snapshot
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
@@ -38,6 +42,7 @@ jobs:
           SNAP=$(find "$RUNNER_TEMP/register-snapshot" -path '*/public/data/notices.json' | head -1)
           test -n "$SNAP"
           cp "$SNAP" "$RUNNER_TEMP/register-evidence/after.json"
+          node scripts/official-area-crosscheck.mjs "$SNAP" "$RUNNER_TEMP/register-evidence/official-area-crosscheck.json"
           node scripts/register-model-review.mjs "$RUNNER_TEMP/register-evidence/after.json" "$RUNNER_TEMP/register-evidence/model-review.json"
           node scripts/audit-notices.mjs "$SNAP" "$RUNNER_TEMP/register-evidence/after.json" "$RUNNER_TEMP/register-evidence/audit.json"
       - uses: actions/upload-artifact@v4
