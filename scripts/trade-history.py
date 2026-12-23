@@ -36,21 +36,33 @@ def plan(cache,prefixes,months,today,limit):
             if len(queue)>=limit:break
             queue.append((p,per[p].pop(0)))
     return queue
-def collect(data,cache,today,key,codekey,limit=48,seconds=240):
+def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=None):
     months=api.months_before(today,12);prefixes=targets(data);cache.setdefault("districts",{});cache.setdefault("attempts",{})
     cache["sequence"]=cache.get("sequence",0);cache["version"]=1
     cache["districts"]={p:d for p,d in cache["districts"].items() if p in prefixes}
     for d in cache["districts"].values():d["months"]={m:r for m,r in d.get("months",{}).items() if m in months}
     cache["attempts"]={k:v for k,v in cache["attempts"].items() if k.rsplit("|",1)[0] in prefixes and k.rsplit("|",1)[1] in months}
-    queue=plan(cache,prefixes,months,today,limit);audit={"targetDistricts":len(prefixes),"targetMonths":len(prefixes)*12,"attempted":[]}
-    start=time.monotonic();failures=0
+    official_codes=official_codes or {};known=set(api.PILOT)|set(official_codes)|{p for p,d in cache["districts"].items() if d.get("code")}
+    # Code authorization failure is distinct from MOLIT trade failure. Still backfill already verified districts.
+    queue=plan(cache,prefixes,months,today,limit)
+    if any(p not in known for p,m in queue):
+        extra=plan(cache,{p:v for p,v in prefixes.items() if p in known},months,today,limit)
+        queue=list(dict.fromkeys(queue+extra))
+    audit={"targetDistricts":len(prefixes),"targetMonths":len(prefixes)*12,"attempted":[]}
+    start=time.monotonic();failures=0;code_blocked=False
     if key:
         for p,m in queue:
-            if time.monotonic()-start>=seconds or failures>=3:break
+            if time.monotonic()-start>=seconds or failures>=3 or len(audit["attempted"])>=limit:break
+            if code_blocked and p not in known:continue
             cache["sequence"]+=1;cache["attempts"][p+"|"+m]=cache["sequence"]
             d=cache["districts"].setdefault(p,{"months":{}})
             try:
-                code=api.PILOT.get(p) or d.get("code") or api.resolve_code(p,codekey or key)
+                try:code=official_codes.get(p) or api.PILOT.get(p) or d.get("code") or api.resolve_code(p,codekey or key)
+                except ValueError as e:
+                    reason=str(e);audit["attempted"].append({"district":p,"month":m,"error":"district-code-"+reason})
+                    if reason in ("http-401","http-403","api-20","api-30","api-31","api-32"):code_blocked=True
+                    if reason in ("http-429","api-22","request-budget-exhausted"):break
+                    continue
                 d["code"]=code
                 detail=cache.get("endpoint")!="basic"
                 try:items=api.fetch_month(code,m,key,detail)
@@ -146,7 +158,7 @@ def build(data,cache,registry,today):
             if groups:result["notices"][n["id"]]={"originAddress":a,"groups":groups}
     return result
 def main():
-    p=argparse.ArgumentParser();p.add_argument("mode",choices=["collect","build"]);p.add_argument("notices");p.add_argument("cache");p.add_argument("registry");p.add_argument("out");p.add_argument("--limit",type=int,default=48);p.add_argument("--seconds",type=int,default=240);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("mode",choices=["collect","build"]);p.add_argument("notices");p.add_argument("cache");p.add_argument("registry");p.add_argument("out");p.add_argument("--district-codes");p.add_argument("--limit",type=int,default=48);p.add_argument("--seconds",type=int,default=240);a=p.parse_args()
     if not 1<=a.limit<=120 or not 1<=a.seconds<=600:raise SystemExit("invalid budget")
     today=dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date();data=read(a.notices,{});cache=read(a.cache,{})
     if a.mode=="collect":
@@ -156,7 +168,9 @@ def main():
             if calls>=120:raise ValueError("request-budget-exhausted")
             calls+=1;return original(*args,**kwargs)
         api.urllib.request.urlopen=bounded
-        audit=collect(data,cache,today,os.getenv("RTMS_SERVICE_KEY") or os.getenv("DATA_GO_KR_SERVICE_KEY"),os.getenv("MOIS_SERVICE_KEY"),a.limit,a.seconds);audit["httpCalls"]=calls;write(a.cache,cache);write(a.out,audit);write(str(a.out)+".addresses.json",candidates(data,cache,today));print("HISTORY_AUDIT",json.dumps(audit,ensure_ascii=False))
+        codes=read(a.district_codes,{}) if a.district_codes else {}
+        official_codes=codes.get("codes",{}) if codes.get("sourceUrl")=="https://www.code.go.kr/stdcode/regCodeL.do" else {}
+        audit=collect(data,cache,today,os.getenv("RTMS_SERVICE_KEY") or os.getenv("DATA_GO_KR_SERVICE_KEY"),os.getenv("MOIS_SERVICE_KEY"),a.limit,a.seconds,official_codes);audit["httpCalls"]=calls;write(a.cache,cache);write(a.out,audit);write(str(a.out)+".addresses.json",candidates(data,cache,today));print("HISTORY_AUDIT",json.dumps(audit,ensure_ascii=False))
     else:
         result=build(data,cache,read(a.registry,{}),today);write(a.out,result);print("RADIUS_COVERAGE",json.dumps(result["coverage"],ensure_ascii=False))
 if __name__=="__main__":main()
