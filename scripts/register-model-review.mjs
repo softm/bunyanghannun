@@ -23,7 +23,8 @@ function commonKind(r){
  // Explicit classification or unambiguous individually allocated residential circulation only.
  if(/기타공용|주차장|관리사무소|경비실|기계실|전기실|주민공동시설|부대복리시설|커뮤니티/.test(p)&&!/주거공용/.test(p))return "other";
  if(/주거공용/.test(p)&&!/기타공용|주차장|관리사무소|기계실|전기실/.test(p))return "residential";
- if(String(r.mainAtchGbCdNm??"").trim()==="주건축물"&&/^(계단실|계단|복도|승강기|엘리베이터|승강기홀|엘리베이터홀|공동현관|계단실및복도|계단및복도|계단실복도)$/.test(p)&&!/지하/.test(String(r.flrGbCdNm??"")))return "residential";
+ const circulation=p.replace(/^(공동주택|아파트|연립주택|다세대주택)/,"").replace(/및/g,"");
+ if(String(r.mainAtchGbCdNm??"").trim()==="주건축물"&&/^(?:계단실|계단|복도|승강기홀|승강기|엘리베이터홀|엘리베이터|공동현관)+$/.test(circulation)&&!/지하/.test(String(r.flrGbCdNm??"")))return "residential";
  return "unknown";
 }
 export async function fetchRegisterRows(project,endpoint,key,fetcher=fetch){
@@ -43,7 +44,7 @@ export async function fetchRegisterRows(project,endpoint,key,fetcher=fetch){
  throw Error("page-limit");
 }
 export function matchRegisterModels(project,notice,title,units,areas,asOf){
- const output={id:notice.id,status:"unverified",models:[],counts:{titles:title.length,units:units.length,areaRows:areas.length},classification:{}};
+ const output={id:notice.id,status:"unverified",models:[],counts:{titles:title.length,units:units.length,areaRows:areas.length},classification:{},unknownPurposeSummary:{},exclusiveAreaFrequency:{}};
  const approvalDates=[...new Set(title.map(r=>String(r.useAprDay)))].sort();
  if(!title.length||title.some(r=>norm(r.bldNm)!==norm(project.name)||!date(r.useAprDay)||String(r.useAprDay)>asOf||String(r.useAprDay)>String(notice.publishedAt??"").replaceAll("-",""))){output.status="title-or-approval-mismatch";return output;}
  output.approvalDates=approvalDates;
@@ -54,10 +55,20 @@ export function matchRegisterModels(project,notice,title,units,areas,asOf){
  for(const r of areas){
   const fingerprint=JSON.stringify(r);if(distinctRows.has(fingerprint)){output.status="duplicate-area-row";return output;}distinctRows.add(fingerprint);
   const k=unitKey(r),kind=commonKind(r);output.classification[kind]=(output.classification[kind]||0)+1;
+  if(kind==="unknown"){
+   // Aggregate official usage terms only; never include any dwelling name, ID, address or free text outside the usage vocabulary.
+   const p=String(r.etcPurps??"").trim(),terms=p.match(/주거공용|기타공용|공동주택|아파트|연립주택|다세대주택|계단실|계단|복도|승강기홀|승강기|엘리베이터홀|엘리베이터|공동현관|공용면적|공용부분|공용부|공용|벽체|주차장|관리사무소|기계실|전기실|경비실|주민공동시설|부대복리시설|지하|창고|피트|홀|현관|방재실|다목적실|경로당|어린이집|기타/g)||[];
+   const label=(terms.join("+")||"미분류")+"/"+(["주건축물","부속건축물"].includes(r.mainAtchGbCdNm)?r.mainAtchGbCdNm:"미확인")+"/"+(["지상","지하","옥탑"].includes(r.flrGbCdNm)?r.flrGbCdNm:"미확인");
+   output.unknownPurposeSummary[label]=(output.unknownPurposeSummary[label]||0)+1;
+  }
   if(!k||!byUnit.has(k)||!inProject(r)){output.status="unmatched-area-row";return output;}
   if(!perUnit.has(k))perUnit.set(k,[]);perUnit.get(k).push(r);
  }
  if([...byUnit.keys()].some(k=>!perUnit.get(k)?.some(r=>commonKind(r)==="exclusive"))){output.status="incomplete-unit-area-coverage";return output;}
+ for(const rows of perUnit.values()){
+  const ex=round(rows.filter(r=>commonKind(r)==="exclusive").reduce((a,r)=>a+(positiveNumber(r.area)||0),0));
+  if(ex>0)output.exclusiveAreaFrequency[ex]=(output.exclusiveAreaFrequency[ex]||0)+1;
+ }
  for(const m of notice.models||[]){
   const exact=positiveNumber(m.exclusiveArea),model={housingType:m.housingType,exclusiveArea:exact,status:"no-exact-exclusive-match",unitCount:0};
   if(m.supplyArea||m.areaVariants?.length||!exact){model.status="already-known-or-variant";output.models.push(model);continue;}
@@ -73,7 +84,9 @@ export function matchRegisterModels(project,notice,title,units,areas,asOf){
    for(const {u,rows,ex} of candidates){
     // Exposed unit header and explicit residential exclusive record must agree in identity/area.
     // Some header endpoints omit area; the joined exclusive row is authoritative then.
-    if(!isResidential(u)&&!ex.every(isResidential)||ex.some(r=>!isResidential(r)||!positiveNumber(r.area))||positiveNumber(u.area)&&!equal(positiveNumber(u.area),exact)||rows.some(r=>commonKind(r)==="unknown"||!positiveNumber(r.area))){model.status="ambiguous-unit-or-common-class";break;}
+    if(!isResidential(u)&&!ex.every(isResidential)||ex.some(r=>!isResidential(r)||!positiveNumber(r.area))){model.status="non-residential-or-invalid-exclusive";break;}
+    if(positiveNumber(u.area)&&!equal(positiveNumber(u.area),exact)){model.status="header-exclusive-mismatch";break;}
+    if(rows.some(r=>commonKind(r)==="unknown"||!positiveNumber(r.area))){model.status="ambiguous-unit-or-common-class";break;}
     const common=round(rows.filter(r=>commonKind(r)==="residential").reduce((a,r)=>a+Number(r.area),0));
     if(!(common>0)){model.status="no-explicit-residential-common";break;}
     commonValues.push(common);
