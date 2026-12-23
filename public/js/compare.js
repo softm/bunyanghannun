@@ -68,13 +68,15 @@ export function comparisonFromUrl(url){
  const p=new URL(url).searchParams;
  const ids=[...new Set(p.getAll("compare").filter(id=>id.length>0&&id.length<=300&&!/[\u0000-\u001f]/.test(id)))].slice(0,COMPARE_LIMIT);
  const area=p.get("compareArea")||"";
- return ids.length?{ids,area:/^\d{1,3}$/.test(area)?area:""}:null;
+ const radius=p.get("compareRadius");
+ return ids.length?{ids,area:/^\d{1,3}$/.test(area)?area:"",...(["1","3","5"].includes(radius)?{radius}:{})}:null;
 }
-export function comparisonUrl(url,ids,area){
+export function comparisonUrl(url,ids,area,radius="3"){
  const u=new URL(url);const demo=u.searchParams.get("demo")==="1";u.search="";u.hash="";
  if(demo)u.searchParams.set("demo","1");
  u.searchParams.set("view","saved");
  for(const id of [...new Set(ids)].slice(0,COMPARE_LIMIT))if(typeof id==="string"&&id.length<=300&&id.length>0&&!/[\u0000-\u001f]/.test(id))u.searchParams.append("compare",id);
  if(/^\d{1,3}$/.test(String(area)))u.searchParams.set("compareArea",String(area));
+ if(["1","5"].includes(String(radius)))u.searchParams.set("compareRadius",String(radius));
  return u.toString();
 }

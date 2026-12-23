@@ -34,10 +34,24 @@ with sync_playwright() as p:
         page.locator("#tradeRadius").select_option(radius)
         expected=data["notices"][sample["id"]]["groups"][group][radius]["count"]
         expect(host).to_contain_text(f"확인 표본 {expected}건");expect(host.locator(".trade-chart-row")).to_have_count(12)
+        expect(host.locator(".radius-summary")).to_be_visible();expect(host.locator(".radius-evidence")).to_contain_text("표본 좌표 검증");expect(host.locator(".radius-models")).to_contain_text("중앙값 대비 차액·차이율")
       page.locator("#radiusResults").scroll_into_view_if_needed()
       results.append({"width":width,"status":"actual-radius-tested" if count else "actual-zero-sample-tested","count":count,"noticeId":sample["id"],"group":group})
     else:
       expect(host).to_contain_text("아직 확인되지 않았습니다");results.append({"width":width,"status":"unavailable-ui-tested"})
-    page.screenshot(path=str(out/f"radius-{width}.png"));c.close()
+    page.screenshot(path=str(out/f"radius-{width}.png"))
+    if group:
+      second=next((n for ct,n,g in matches if g==group and n["id"]!=sample["id"] and ct>=3),None)
+      params=[("view","saved"),("compare",sample["id"]),("compareArea",group),("compareRadius","5")]
+      if second:params.append(("compare",second["id"]))
+      with page.expect_response(lambda r:"/data/trade-radius.json" in r.url,timeout=30000):page.goto(base+"?"+urlencode(params))
+      table=page.locator("#compareTable");expect(table).to_contain_text("주변 실거래 중앙값 (5km)");expect(table).to_contain_text("표본 좌표 검증")
+      expect(table.locator("tr").filter(has_text="확인 표본 / 필지")).to_contain_text(f"{count:,}건")
+      for rad in ["1","3","5"]:
+        page.locator("#compareRadius").select_option(rad)
+        expect(table).to_contain_text(f"주변 실거래 중앙값 ({rad}km)")
+      expect(table).to_contain_text("분양가 − 실거래 중앙값");expect(table).to_contain_text("최근 3개월 계약월 추이");expect(table).to_contain_text("전체 대상지역 수집 완전성")
+      page.screenshot(path=str(out/f"compare-{width}.png"));results[-1]["comparison"]="actual-shared-radius-tested";results[-1]["comparedNotices"]=2 if second else 1
+    c.close()
  b.close()
 (out/"radius-browser.json").write_text(json.dumps(results,ensure_ascii=False,indent=2));print("RADIUS_BROWSER",json.dumps(results,ensure_ascii=False))

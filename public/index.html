@@ -209,7 +209,7 @@
             <p id="sharedCompareStatus" class="detail-caution" hidden></p>
             <div class="compare-actions"><button type="button" id="shareCompare" disabled>비교표 공유</button><button type="button" id="saveCompareImage" disabled>이미지 저장</button><button type="button" id="shareCompareImage" disabled>이미지 공유</button><button type="button" id="exitSharedCompare" hidden>내 관심 단지 보기</button></div>
             <div id="compareChoices" class="compare-choices" aria-label="비교할 관심 단지"></div>
-            <label class="compare-area">같은 전용면적급 <select id="compareArea"><option value="">전체 주택형</option></select></label>
+            <div class="radius-controls compare-radius-controls"><label class="compare-area">같은 전용면적급 <select id="compareArea"><option value="">전체 주택형</option></select></label><label>실거래 반경 <select id="compareRadius" disabled><option value="1">1km</option><option value="3" selected>3km</option><option value="5">5km</option></select></label></div>
             <div id="compareShareFallback" hidden><label for="compareShareText">비교표 및 공유 링크</label><textarea id="compareShareText" readonly rows="5"></textarea></div>
             <div id="compareTable" class="compare-scroll" tabindex="0" aria-label="관심 단지 비교표"></div>
             <p class="detail-caution">전용면적급은 소수점 이하를 버린 ㎡ 단위이며 실제 주택형과 면적은 따로 표시합니다. 평당가는 동일 주택형 공식 가격 ÷ 면적(평)입니다. 전용·공급 기준과 LH 평균·청약홈 최고 공급금액은 구분합니다. 세부 타입별 가격 연결이 없거나 면적이 미확인되면 산출하지 않습니다. 토지임대료·옵션·취득비용은 제외합니다.</p>

@@ -75,3 +75,8 @@ test("nearby same nominal and basis excludes same parcel, far locations and repr
  assert.equal(distanceKm(a.sites[0],a.sites[0]),0);
  assert.deepEqual(wrapCanvasText({measureText:s=>({width:s.length})},"가나다라마바사",3),["가나다","라마바","사"]);
 });
+
+test("comparison links preserve nondefault radius and ignore invalid values",()=>{
+ assert.deepEqual(comparisonFromUrl(comparisonUrl("https://example.com/",["a","b"],84,5)),{ids:["a","b"],area:"84",radius:"5"});
+ assert.equal(comparisonFromUrl("https://example.com/?compare=a&compareRadius=9").radius,undefined);
+});

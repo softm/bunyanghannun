@@ -18,6 +18,10 @@ class Test(unittest.TestCase):
     result=h.build({"notices":[n]},cache,{a:point(a),b:point(b,37.52)},today)
     r=result["notices"]["a"]["groups"]["84"]
     self.assertEqual(r["1"]["count"],0);self.assertEqual(r["3"]["medianPrice"],50000);self.assertEqual(r["5"]["count"],3)
+    self.assertEqual(r["3"]["parcelCount"],1);self.assertEqual(r["3"]["coordinateVerification"]["forward-only"],3)
+    self.assertLessEqual(r["3"]["distanceKm"]["min"],r["3"]["distanceKm"]["max"])
+    self.assertEqual(result["notices"]["a"]["originVerification"],"forward-only")
+    self.assertEqual(result["notices"]["a"]["districtCoverage"]["readyMonths"],2)
     self.assertEqual(len(r["3"]["trend"]),12);self.assertIsNone(r["3"]["trend"][-2]["medianPrice"])
     self.assertEqual(h.build({"notices":[n]},cache,{a:point(a)},today)["notices"]["a"]["groups"]["84"]["5"]["count"],0)
  def test_refresh_replaces_cancelled_and_failure_preserves(self):

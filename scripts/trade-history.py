@@ -421,18 +421,41 @@ def coordinate_quality(data,cache,registry,today):
 def km(a,b):
     x,y=map(math.radians,a);u,v=map(math.radians,b);h=math.sin((x-u)/2)**2+math.cos(x)*math.cos(u)*math.sin((y-v)/2)**2
     return 6371*2*math.asin(min(1,math.sqrt(h)))
+def coordinate_verification(registry,a):
+    if not point(registry,a):return "unverified"
+    r=registry[a]
+    if r.get("validation")=="official-dual-code-forward-reverse" and r.get("officialLegalCode")==r.get("reverseLegalCode") and r.get("reverseLot"):return "forward-reverse"
+    if r.get("validation")=="official-alias-forward":return "official-alias"
+    return "forward-only"
 def summarise(rows,months):
     # Missing months and sparse samples are gaps, not zero-price observations.
     latest=sorted(rows,key=lambda r:r["contractDate"],reverse=True)
+    distances=[r["distanceKm"] for r in rows if "distanceKm" in r]
+    validation=Counter(r.get("coordinateVerification","unverified") for r in rows)
     return {"count":len(rows),"medianPrice":statistics.median(r["price"] for r in rows) if len(rows)>=3 else None,
+      "parcelCount":len({r["locationId"] for r in rows if "locationId" in r}),
+      "distanceKm":{"min":min(distances),"median":statistics.median(distances),"max":max(distances)} if distances else None,
+      "coordinateVerification":{k:validation[k] for k in ("forward-reverse","official-alias","forward-only","unverified")},
       "recent":latest[:10],"trend":[{"month":m,"count":len(rs),"medianPrice":statistics.median(r["price"] for r in rs) if len(rs)>=3 else None} for m in reversed(months) for rs in [[r for r in rows if r["contractDate"][:7].replace("-","")==m]]]}
 def build(data,cache,registry,today):
     months=api.months_before(today,12);prefixes=scoped_targets(data,cache)
-    index=defaultdict(list);all_count=0;located=0
+    index=defaultdict(list);all_count=0;located=0;district_counts=defaultdict(Counter)
     for p,m,r in rows_ready(cache,today,prefixes):
-        all_count+=1;a=address(p,r,cache);pt=point(registry,a)
-        if pt:located+=1;index[int(r["area"])].append((p,a,pt,r))
+        all_count+=1;district_counts[p]["validTrades"]+=1;a=address(p,r,cache);pt=point(registry,a)
+        if pt:
+            located+=1;district_counts[p]["locatedTrades"]+=1
+            index[int(r["area"])].append((p,a,pt,{**r,"coordinateVerification":coordinate_verification(registry,a)}))
     result={"schemaVersion":1,"generatedAt":today.isoformat(),"sourceUrl":api.SOURCE,"months":months,"scope":"verified-parcel-radius-sample","coverage":{"targetDistricts":len(prefixes),"freshMonths":sum(fresh(d.get("months",{}).get(m),today,m) for p,d in cache.get("districts",{}).items() if p in prefixes and p not in cache.get("codeConflicts",{}) for m in months if applicable(cache,p,m)),"totalMonths":sum(applicable(cache,p,m) for p in prefixes for m in months),"validTrades":all_count,"locatedTrades":located},"notices":{}}
+    def coverage_for(p):
+        records=cache.get("districts",{}).get(p,{}).get("months",{})
+        scope=[m for m in months if applicable(cache,p,m)]
+        valid=p not in cache.get("codeConflicts",{})
+        return {"district":p,"totalMonths":len(scope),"readyMonths":sum(ready_record(records.get(m)) for m in scope) if valid else 0,
+                "freshMonths":sum(fresh(records.get(m),today,m) for m in scope) if valid else 0,
+                "validTrades":district_counts[p]["validTrades"],"locatedTrades":district_counts[p]["locatedTrades"]}
+    coverage_by_district={p:coverage_for(p) for p in prefixes}
+    result["coverage"]["readyMonths"]=sum(x["readyMonths"] for x in coverage_by_district.values())
+    result["sourceUrls"]=sorted({r.get("sourceUrl") for p,d in cache.get("districts",{}).items() if p in prefixes for m,r in d.get("months",{}).items() if m in months and applicable(cache,p,m) and fresh(r,today,m) and r.get("sourceUrl") in (api.SOURCE,api.BASIC)})
     for p,records in prefixes.items():
         for n,dong in records:
             a=origin(n,cache);pt=point(registry,a)
@@ -449,7 +472,7 @@ def build(data,cache,registry,today):
                     distance=km(pt,target)
                     if distance<=5:rows.append({**row,"address":addr,"distanceKm":distance,"locationId":hashlib.sha256(addr.encode()).hexdigest()[:24]})
                 groups[str(g)]={str(radius):summarise([r for r in rows if r["distanceKm"]<=radius],months) for radius in (1,3,5)}
-            if groups:result["notices"][n["id"]]={"originAddress":a,"groups":groups}
+            if groups:result["notices"][n["id"]]={"originAddress":a,"reportedOriginAddress":re.sub(r"번지$","",n.get("address","").strip()).strip(),"originVerification":coordinate_verification(registry,a),"districtCoverage":coverage_by_district[p],"groups":groups}
     return result
 def status_report(data,cache,registry,today,codes):
     months=api.months_before(today,12);prefixes=targets(data);districts=[]

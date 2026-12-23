@@ -21,7 +21,7 @@ import {
 } from "./domain.js";
 import { unitPriceSummary, formatUnitPrice, selectCompared, COMPARE_LIMIT, comparableModels, sameAreaGroups, normaliseCompared, UNIT_SORT_MODES, unitSortValue, sameAreaPriceDifferences, comparisonFromUrl, comparisonUrl } from "./compare.js";
 import { attachTrades, tradeComparison } from "./trades.js";
-import { attachRadiusTrades, radiusComparison } from "./trade-radius.js";
+import { attachRadiusTrades, radiusComparison, coordinateLabel } from "./trade-radius.js";
 import { nearbyComparable } from "./nearby.js";
 import { comparisonImage } from "./compare-image.js";
 import { mountBottomAd } from "./adfit.js";
@@ -50,6 +50,7 @@ const state = {
   compared: normaliseCompared(readJson(STORAGE.compared, null)),
   sharedCompare: comparisonFromUrl(location.href),
   compareArea: comparisonFromUrl(location.href)?.area||"",
+  compareRadius: comparisonFromUrl(location.href)?.radius||"3",
   dataLoaded: false,
   seen: new Set(readJson(STORAGE.seen, [])),
   watch: sanitizeWatchProfile(readJson(STORAGE.watch, DEFAULT_WATCH_PROFILE)),
@@ -162,10 +163,11 @@ function bindEvents() {
     [...document.querySelectorAll("[data-compare-id]")].find(e=>e.dataset.compareId===input.dataset.compareId)?.focus();
   });
   document.getElementById("compareArea").addEventListener("change",e=>{state.compareArea=e.target.value;renderComparison();document.getElementById("compareArea").focus();});
+  document.getElementById("compareRadius").addEventListener("change",e=>{state.compareRadius=e.target.value;renderComparison();document.getElementById("compareRadius").focus();});
   document.getElementById("shareCompare").addEventListener("click",shareComparison);
   document.getElementById("exitSharedCompare").addEventListener("click",()=>{
-    state.sharedCompare=null;state.compareArea="";
-    const url=new URL(location.href);url.searchParams.delete("compare");url.searchParams.delete("compareArea");history.replaceState(history.state,"",url);
+    state.sharedCompare=null;state.compareArea="";state.compareRadius="3";
+    const url=new URL(location.href);url.searchParams.delete("compare");url.searchParams.delete("compareArea");url.searchParams.delete("compareRadius");history.replaceState(history.state,"",url);
     renderSaved();
   });
   document.getElementById("saveCompareImage").addEventListener("click",()=>exportCompareImage(false));
@@ -219,7 +221,7 @@ async function loadTradeData(){
 async function loadRadiusData(){
  try{
   const r=await fetch("./data/trade-radius.json?t="+Date.now(),{cache:"no-store"});
-  if(!r.ok)return;attachRadiusTrades(state.notices,await r.json(),todayKey());
+  if(!r.ok)return;attachRadiusTrades(state.notices,await r.json(),todayKey());renderComparison();
   if(els.detailDialog.open){const n=state.notices.find(n=>n.id===els.detailDialog.dataset.noticeId);if(n)renderRadius(n);}
  }catch{} // Independent optional data.
 }
@@ -365,6 +367,7 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
   if(!groups.includes(Number(state.compareArea)))state.compareArea="";
   areaControl.innerHTML='<option value="">전체 주택형</option>'+groups.map(g=>'<option value="'+g+'">전용 '+g+'㎡급</option>').join("");
   areaControl.value=state.compareArea;areaControl.disabled=!groups.length;
+  const radiusControl=document.getElementById("compareRadius");radiusControl.value=state.compareRadius;radiusControl.disabled=!state.compareArea;
   choices.innerHTML=shared?"":saved.map(n=>`<label class="compare-choice"><input type="checkbox" data-compare-id="${escapeAttribute(n.id)}" ${state.compared.includes(n.id)?"checked":""}> <span>${escapeHtml(n.title)}</span></label>`).join("");
   document.getElementById("compareCount").textContent=selected.length+"/4개 선택";
   if(!selected.length){table.innerHTML='<p class="detail-caution">비교할 관심 단지를 선택하세요.</p>';return;}
@@ -378,13 +381,29 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
     ["월 토지임대료",v=>v.n.minMonthlyLandRentWon?formatWonRange(v.n.minMonthlyLandRentWon,v.n.maxMonthlyLandRentWon):"—"],
     ["입주 예정",v=>formatMoveIn(v.n.moveIn)],["접수 기간",v=>formatDateRange(v.n.applyStart,v.n.applyEnd)],["면적 검증",v=>areaVerification(v.n).label]
   ];
+  if(state.compareArea){
+    const radiusRows=selected.map(n=>[n.id,radiusComparison(n,state.compareArea,state.compareRadius)]);
+    const radiusMap=new Map(radiusRows),read=get=>v=>{const r=radiusMap.get(v.n.id);return r?get(r):"해당 면적급·반경 실거래 미확인";};
+    fields.push(
+      ["주변 실거래 중앙값 ("+state.compareRadius+"km)",read(r=>medianText(r.trade))],
+      ["분양가 − 실거래 중앙값",read(r=>r.models.map(m=>m.housingType+" · "+signedDifference(m)).join(" / "))],
+      ["확인 표본 / 필지",read(r=>sampleText(r.trade))],
+      ["표본 직선거리",read(r=>distanceText(r.trade))],
+      ["최근 3개월 계약월 추이",read(r=>r.trade.trend.slice(-3).map(x=>monthLabel(x.month)+" "+(x.medianPrice===null?"—":formatPrice(x.medianPrice))+" ("+x.count+"건)").join(" / "))],
+      ["해당 시군구 수집 완전성",read(r=>coverageText(r.snapshot.districtCoverage))],
+      ["전체 대상지역 수집 완전성",read(r=>coverageText(r.snapshot.coverage))],
+      ["기준 단지 좌표 검증",read(r=>coordinateLabel(r.snapshot.originVerification))],
+      ["표본 좌표 검증 (거래건)",read(r=>verificationText(r.trade))],
+      ["공식 자료 조회일",read(r=>r.snapshot.generatedAt)]
+    );
+  }else fields.push(["주변 실거래 비교",()=> "같은 전용면적급을 선택하면 중앙값·차액·표본·좌표 근거를 표시합니다."]);
   table.innerHTML=`<table class="compare-table"><caption class="sr-only">관심 단지 면적·분양가 비교표</caption><thead><tr><th scope="col">항목</th>${values.map(({n})=>`<th scope="col"><button type="button" data-compare-open="${escapeAttribute(n.id)}">${escapeHtml(n.title)}</button></th>`).join("")}</tr></thead><tbody>${fields.map(([label,get])=>`<tr><th scope="row">${escapeHtml(label)}</th>${values.map(v=>`<td>${escapeHtml(get(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
 
 
 async function shareComparison(){
  const b=document.getElementById("shareCompare");if(b.disabled)return;
- const ids=JSON.parse(b.dataset.ids||"[]"),url=comparisonUrl(location.href,ids,state.compareArea);
+ const ids=JSON.parse(b.dataset.ids||"[]"),url=comparisonUrl(location.href,ids,state.compareArea,state.compareRadius);
  const lines=[...document.querySelectorAll("#compareTable tr")].map(r=>[...r.querySelectorAll("th,td")].map(c=>c.textContent.trim()).join(" | "));
  const text=["분양한눈 관심 단지 비교표",...lines,"가격 기준·공고 시점에 따라 달라질 수 있습니다.",url].join("\n");
  try{if(navigator.share){await navigator.share({title:"분양한눈 비교표",text:lines.join("\n"),url});return;}}catch(e){if(e.name==="AbortError")return;}
@@ -396,7 +415,7 @@ async function exportCompareImage(share){
  if(document.getElementById("saveCompareImage").disabled)return;
  try{
   const rows=[...document.querySelectorAll("#compareTable tr")].map(r=>[...r.querySelectorAll("th,td")].map(c=>c.textContent.trim()));
-  const blob=comparisonImage(rows,{area:state.compareArea,date:todayKey(),note:"공식 공고 기준. 전용면적급은 소수점 이하를 버린 ㎡ 단위입니다. 청약홈 최고 공급금액과 LH 평균분양가격을 구분합니다. 토지임대료·옵션·취득비용 제외. 공식 원문과 최신 일정 확인: 분양한눈"});
+  const blob=comparisonImage(rows,{area:state.compareArea,date:todayKey(),note:"공식 공고 기준. 전용면적급은 소수점 이하를 버린 ㎡ 단위입니다. 청약홈 최고 공급금액과 LH 평균분양가격을 구분합니다. 토지임대료·옵션·취득비용 제외. 실거래가는 위치 확인 표본으로 전체 시장을 대표하지 않습니다. 공식 원문과 최신 일정 확인: 분양한눈"});
   const filename="분양한눈-비교표-"+todayKey()+".png",file=new File([blob],filename,{type:"image/png"});
   if(share&&navigator.share&&navigator.canShare?.({files:[file]})){
    try{await navigator.share({files:[file],title:"분양한눈 비교표"});return;}catch(e){if(e.name==="AbortError")return;}
@@ -572,19 +591,49 @@ function radiusSection(n){
  const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔"||/오피스텔|토지임대부/.test(n.title||""))return "";
  return `<section class="detail-section nearby-section"><h3>거리별 실거래가 · 최근 1년</h3><div class="radius-controls"><label>전용면적급 <select id="radiusGroup">${groups.map(g=>`<option value="${g}">${g}㎡급</option>`).join("")}</select></label><label>직선 반경 <select id="tradeRadius"><option value="1">1km</option><option value="3" selected>3km</option><option value="5">5km</option></select></label></div><p class="detail-caution">공식 신고 주소의 일치 좌표만 사용한 확인 표본입니다. 좌표 미확인, 미수집 지역·월의 거래는 제외되며 반경 전체 시장을 대표하지 않습니다.</p><div id="radiusResults" aria-live="polite"></div></section>`;
 }
+const monthLabel=m=>m.slice(0,4)+"."+m.slice(4);
+const sampleText=t=>t.count.toLocaleString("ko-KR")+"건"+(t.parcelCount===null?" · 필지 수 미확인":" / "+t.parcelCount.toLocaleString("ko-KR")+"필지");
+const medianText=t=>t.medianPrice===null?"3건 미만 · 산출 보류":formatPrice(t.medianPrice);
+function signedDifference(m){
+ if(m.difference===null)return "3건 미만 · 산출 보류";
+ if(m.difference===0)return "0원 (0.0%)";
+ const sign=m.difference>0?"+":m.difference<0?"−":"";
+ return sign+formatPrice(Math.abs(m.difference))+" ("+(m.percent>0?"+":"")+m.percent.toFixed(1)+"%)";
+}
+function distanceText(t){
+ const d=t.distanceKm;if(!d)return t.count?"거리 요약 미확인":"표본 없음";
+ return d.min.toFixed(2)+"~"+d.max.toFixed(2)+"km · 중앙 "+d.median.toFixed(2)+"km";
+}
+function coverageText(c){
+ if(!c)return "수집 범위 미확인";
+ const ratio=(n,d)=>d>0?(n*100/d).toFixed(1)+"%":"산출 불가";
+ return (c.district?c.district+" · ":"")+"최신 "+c.freshMonths+"/"+c.totalMonths+" 지역·월 ("+ratio(c.freshMonths,c.totalMonths)+")"+(c.readyMonths!==null?" · 수집 "+c.readyMonths+"/"+c.totalMonths:"")+" · 좌표 "+c.locatedTrades.toLocaleString("ko-KR")+"/"+c.validTrades.toLocaleString("ko-KR")+"건 ("+ratio(c.locatedTrades,c.validTrades)+")";
+}
+function verificationText(t){
+ const v=t.coordinateVerification;if(!v)return "검증 구분 미확인";
+ return "정·역검색 "+v["forward-reverse"]+"건 · 공식 주소 이력 "+v["official-alias"]+"건 · 정검색 "+v["forward-only"]+"건 · 미확인 "+v.unverified+"건";
+}
 function renderRadius(n){
  const host=els.detailContent.querySelector("#radiusResults"),group=els.detailContent.querySelector("#radiusGroup"),radius=els.detailContent.querySelector("#tradeRadius");
  if(!host||!group||!radius)return;
  const r=radiusComparison(n,group.value,radius.value);
  if(!r){host.innerHTML='<p class="detail-caution">정확한 공급 주소·실거래 위치 또는 공식 수집 자료가 아직 확인되지 않았습니다. 동일 법정동 비교는 위에서 확인할 수 있습니다.</p>';return;}
- const c=r.snapshot.coverage,t=r.trade,max=Math.max(1,...t.trend.map(x=>x.medianPrice||0));
- const sign=v=>(v>0?"+":v<0?"−":"")+formatPrice(Math.abs(v));
- host.innerHTML=`<p class="detail-caution">조회 ${escapeHtml(r.snapshot.generatedAt)} · 확인 표본 ${t.count}건 · 전국 수집 완료 지역·월 ${Number(c.freshMonths)||0}/${Number(c.totalMonths)||0} · 위치 확인 거래 ${Number(c.locatedTrades)||0}/${Number(c.validTrades)||0}</p>
- <div class="detail-facts">${renderFact("최근 1년 표본 중위가",t.medianPrice===null?"3건 미만 · 산출 보류":formatPrice(t.medianPrice))}</div>
- ${r.models.map(m=>`<p class="detail-caution">${escapeHtml(m.housingType+" · "+m.basis+" "+formatPrice(m.price))} · 분양가 − 1년 실거래 중위가: ${escapeHtml(m.difference===null?"산출 보류":sign(m.difference)+" ("+(m.percent>0?"+":"")+m.percent.toFixed(1)+"%)")}</p>`).join("")}
- <h4>월별 실거래 중위가</h4><p class="detail-caution">월별 확인 표본 3건 이상만 가격 표시. 빈 칸은 미수집 또는 표본 부족이며 0원이 아닙니다.</p>
- <div class="trade-chart" role="group" aria-label="월별 실거래 중위가">${t.trend.map(x=>`<div class="trade-chart-row"><span>${escapeHtml(x.month.slice(0,4)+"."+x.month.slice(4))}</span><div class="trade-chart-track">${x.medianPrice===null?"":`<div class="trade-chart-bar" style="width:${100*x.medianPrice/max}%"></div>`}</div><span>${x.medianPrice===null?"—":formatPrice(x.medianPrice)} <small>(${x.count}건)</small></span></div>`).join("")}</div>
- ${t.recent.map(x=>`<article class="nearby-card"><strong>${escapeHtml(x.apartment)}</strong><span>${escapeHtml(x.distanceKm.toFixed(2)+"km · "+x.area+"㎡ · "+formatPrice(x.price)+" · "+x.floor+"층")}</span><small>${escapeHtml("계약 "+x.contractDate+" · 건축 "+x.buildYear+"년 · "+x.tradeType+" · 조회 시 취소 신고 없음")}</small><a target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(x.address)}">신고 주소 지도 검색</a></article>`).join("")}`;
+ const t=r.trade,max=Math.max(1,...t.trend.map(x=>x.medianPrice||0));
+ host.innerHTML=`<p class="detail-caution">조회 ${escapeHtml(r.snapshot.generatedAt)} · 확인 표본 ${t.count}건 · 전용 ${escapeHtml(group.value)}㎡급 · 직선 ${escapeHtml(radius.value)}km 이내</p>
+ <div class="radius-summary" aria-label="실거래 비교 요약">
+ ${renderFact("최근 1년 표본 중앙값",medianText(t))}
+ ${renderFact("확인 표본 / 필지",sampleText(t))}
+ ${renderFact("표본 직선거리",distanceText(t))}
+ ${renderFact("기준 단지 좌표",coordinateLabel(r.snapshot.originVerification))}
+ </div>
+ <h4>분양가와 실거래 중앙값 비교</h4>
+ <div class="radius-models">${r.models.map(m=>`<article class="radius-model"><strong>${escapeHtml(m.housingType+" · "+m.area+"㎡")}</strong><small>${escapeHtml(m.basis)}</small><div><span>분양가</span><b>${escapeHtml(formatPrice(m.price))}</b></div><div><span>중앙값 대비 차액·차이율</span><b class="radius-difference">${escapeHtml(signedDifference(m))}</b></div></article>`).join("")}</div>
+ <p class="detail-caution">차이율은 (공식 분양가 − 실거래 중앙값) ÷ 실거래 중앙값입니다. 옵션·취득비용 등은 제외하며 청약홈 최고 공급금액과 LH 평균분양가격을 구분합니다.</p>
+ <div class="radius-evidence" aria-label="데이터 완전성 및 좌표 검증"><h4>데이터 완전성</h4><p><strong>해당 시군구</strong> ${escapeHtml(coverageText(r.snapshot.districtCoverage))}</p><p><strong>전체 대상지역</strong> ${escapeHtml(coverageText(r.snapshot.coverage))}</p><p><strong>표본 좌표 검증</strong> ${escapeHtml(verificationText(t))}</p><p class="detail-caution">수집률은 지역·계약월 기준이고 좌표 확인률은 유효 거래건 기준입니다. 반경 전체 거래의 완전성을 뜻하지 않습니다. 좌표는 필지 위치이며 건물 입구가 아닙니다.</p>${r.snapshot.sourceUrls.map(u=>`<a target="_blank" rel="noopener" href="${escapeAttribute(u)}">국토교통부 실거래 원문 (${u.includes("15126469")?"기본":"상세"})</a>`).join(" ")}</div>
+ <h4>최근 12개월 실거래 중앙값</h4><p class="detail-caution">월별 확인 표본 3건 이상만 가격 표시. 빈 칸은 미수집 또는 표본 부족이며 0원이 아닙니다.</p>
+ <div class="trade-chart" role="group" aria-label="월별 실거래 중앙값">${t.trend.map(x=>`<div class="trade-chart-row"><span>${escapeHtml(monthLabel(x.month))}</span><div class="trade-chart-track">${x.medianPrice===null?"":`<div class="trade-chart-bar" style="width:${100*x.medianPrice/max}%"></div>`}</div><span>${x.medianPrice===null?"—":formatPrice(x.medianPrice)} <small>(${x.count}건)</small></span></div>`).join("")}</div>
+ <h4>최근 확인 거래 (최대 10건)</h4>
+ ${t.recent.map(x=>`<article class="nearby-card"><strong>${escapeHtml(x.apartment)}</strong><span>${escapeHtml(x.distanceKm.toFixed(2)+"km · "+x.area+"㎡ · "+formatPrice(x.price)+" · "+x.floor+"층")}</span><small>${escapeHtml("계약 "+x.contractDate+" · 건축 "+x.buildYear+"년 · "+x.tradeType+" · 조회 시 취소 신고 없음")}</small><small>${escapeHtml(coordinateLabel(x.coordinateVerification))}</small><a target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(x.address)}">신고 주소 지도 검색</a></article>`).join("")}`;
 }
 function nearbySection(n){
  const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔")return "";
