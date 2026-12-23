@@ -36,17 +36,22 @@ def plan(cache,prefixes,months,today,limit):
             if len(queue)>=limit:break
             queue.append((p,per[p].pop(0)))
     return queue
-def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=None):
+def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=None,conflicts=None):
     months=api.months_before(today,12);prefixes=targets(data);cache.setdefault("districts",{});cache.setdefault("attempts",{})
     cache["sequence"]=cache.get("sequence",0);cache["version"]=1
-    cache["districts"]={p:d for p,d in cache["districts"].items() if p in prefixes}
-    for d in cache["districts"].values():d["months"]={m:r for m,r in d.get("months",{}).items() if m in months}
-    cache["attempts"]={k:v for k,v in cache["attempts"].items() if k.rsplit("|",1)[0] in prefixes and k.rsplit("|",1)[1] in months}
-    official_codes=official_codes or {};known=set(api.PILOT)|set(official_codes)|{p for p,d in cache["districts"].items() if d.get("code")}
+    # Preserve historical results, including out-of-scope months and districts.
+    official_codes=official_codes or {};conflicts=conflicts or {};cache["codeConflicts"]=conflicts;known=set(api.PILOT)|set(official_codes)|{p for p,d in cache["districts"].items() if d.get("code")}
     # Code authorization failure is distinct from MOLIT trade failure. Still backfill already verified districts.
-    queue=plan(cache,prefixes,months,today,limit)
+    for p,code in official_codes.items():
+        if p not in prefixes:continue
+        d=cache["districts"].setdefault(p,{"months":{}})
+        if d.get("code") and d["code"]!=code:
+            d.setdefault("historicalCodes",{})[d["code"]]=d["months"];d["months"]={}
+        d["code"]=code
+    eligible={p:v for p,v in prefixes.items() if p not in conflicts}
+    queue=plan(cache,eligible,months,today,limit)
     if any(p not in known for p,m in queue):
-        extra=plan(cache,{p:v for p,v in prefixes.items() if p in known},months,today,limit)
+        extra=plan(cache,{p:v for p,v in prefixes.items() if p in known and p not in conflicts},months,today,limit)
         queue=list(dict.fromkeys(queue+extra))
     audit={"targetDistricts":len(prefixes),"targetMonths":len(prefixes)*12,"attempted":[]}
     start=time.monotonic();failures=0;code_blocked=False
@@ -56,10 +61,11 @@ def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=Non
             if code_blocked and p not in known:continue
             cache["sequence"]+=1;cache["attempts"][p+"|"+m]=cache["sequence"]
             d=cache["districts"].setdefault(p,{"months":{}})
+            d.setdefault("attemptStatus",{})[m]={"date":today.isoformat(),"status":"pending"}
             try:
                 try:code=official_codes.get(p) or api.PILOT.get(p) or d.get("code") or api.resolve_code(p,codekey or key)
                 except ValueError as e:
-                    reason=str(e);audit["attempted"].append({"district":p,"month":m,"error":"district-code-"+reason})
+                    reason=str(e);d["attemptStatus"][m]={"date":today.isoformat(),"status":"error","reason":"district-code-"+reason};audit["attempted"].append({"district":p,"month":m,"error":"district-code-"+reason})
                     if reason in ("http-401","http-403","api-20","api-30","api-31","api-32"):code_blocked=True
                     if reason in ("http-429","api-22","request-budget-exhausted"):break
                     continue
@@ -73,14 +79,15 @@ def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=Non
                 for item in items:
                     row,reason=api.parse_trade(item,code,m,today);counts[reason]+=1
                     if row:rows.append(row)
+                d["attemptStatus"][m]={"date":today.isoformat(),"status":"ready"}
                 d["months"][m]={"status":"ready","checked":today.isoformat(),"sourceUrl":api.SOURCE if detail else api.BASIC,"rows":rows,"counts":dict(counts)}
                 audit["attempted"].append({"district":p,"month":m,"counts":dict(counts)});failures=0
             except ValueError as e:
-                reason=str(e);audit["attempted"].append({"district":p,"month":m,"error":reason});failures+=1
+                reason=str(e);d["attemptStatus"][m]={"date":today.isoformat(),"status":"error","reason":reason};audit["attempted"].append({"district":p,"month":m,"error":reason});failures+=1
                 if reason in ("http-429","api-22","request-budget-exhausted"):break
             time.sleep(.25)
-    audit["freshMonths"]=sum(fresh(d.get("months",{}).get(m),today,m) for d in cache["districts"].values() for m in months)
-    audit["completeDistricts"]=sum(all(fresh(d.get("months",{}).get(m),today,m) for m in months) for d in cache["districts"].values())
+    audit["freshMonths"]=sum(fresh(d.get("months",{}).get(m),today,m) for p,d in cache["districts"].items() if p in prefixes and p not in conflicts for m in months)
+    audit["completeDistricts"]=sum(all(fresh(d.get("months",{}).get(m),today,m) for m in months) for p,d in cache["districts"].items() if p in prefixes and p not in conflicts)
     return audit
 def address(prefix,row):
     dong=row.get("dong","");parcel=row.get("parcel","")
@@ -92,10 +99,11 @@ def origin(n):
     if not loc:return ""
     a=n["address"].strip();match=re.fullmatch(re.escape(" ".join(loc))+r"\s+(\d+(?:-\d+)?)(?:번지)?",a)
     return " ".join(loc)+" "+match[1] if match else ""
-def rows_ready(cache,today):
+def rows_ready(cache,today,prefixes=None):
     for p,d in cache.get("districts",{}).items():
+        if (prefixes is not None and p not in prefixes) or p in cache.get("codeConflicts",{}):continue
         for m,r in d.get("months",{}).items():
-            if fresh(r,today,m):
+            if m in api.months_before(today,12) and fresh(r,today,m):
                 for row in r["rows"]:yield p,m,row
 def candidates(data,cache,today):
     # Prioritize single-parcel origins then actual same-district trades of requested floor-area classes.
@@ -109,7 +117,7 @@ def candidates(data,cache,today):
                 if isinstance(v,(int,float)) and v>0:
                     groups[p].add(int(v))
                     if a:exact_groups[p,dong].add(int(v))
-    for p,m,r in rows_ready(cache,today):
+    for p,m,r in rows_ready(cache,today,district_targets):
         a=address(p,r)
         if a and int(r["area"]) in groups[p]:addresses.setdefault(a,1 if int(r["area"]) in exact_groups[p,r["dong"]] else 2)
     ordered=[sorted(a for a,v in addresses.items() if v==i) for i in range(4)]
@@ -135,10 +143,10 @@ def summarise(rows,months):
 def build(data,cache,registry,today):
     months=api.months_before(today,12);prefixes=targets(data)
     index=defaultdict(list);all_count=0;located=0
-    for p,m,r in rows_ready(cache,today):
+    for p,m,r in rows_ready(cache,today,prefixes):
         all_count+=1;a=address(p,r);pt=point(registry,a)
         if pt:located+=1;index[int(r["area"])].append((p,a,pt,r))
-    result={"schemaVersion":1,"generatedAt":today.isoformat(),"sourceUrl":api.SOURCE,"months":months,"scope":"verified-parcel-radius-sample","coverage":{"targetDistricts":len(prefixes),"freshMonths":sum(fresh(d.get("months",{}).get(m),today,m) for d in cache.get("districts",{}).values() for m in months),"totalMonths":len(prefixes)*12,"validTrades":all_count,"locatedTrades":located},"notices":{}}
+    result={"schemaVersion":1,"generatedAt":today.isoformat(),"sourceUrl":api.SOURCE,"months":months,"scope":"verified-parcel-radius-sample","coverage":{"targetDistricts":len(prefixes),"freshMonths":sum(fresh(d.get("months",{}).get(m),today,m) for p,d in cache.get("districts",{}).items() if p in prefixes and p not in cache.get("codeConflicts",{}) for m in months),"totalMonths":len(prefixes)*12,"validTrades":all_count,"locatedTrades":located},"notices":{}}
     for p,records in prefixes.items():
         for n,dong in records:
             a=origin(n);pt=point(registry,a)
@@ -157,8 +165,27 @@ def build(data,cache,registry,today):
                 groups[str(g)]={str(radius):summarise([r for r in rows if r["distanceKm"]<=radius],months) for radius in (1,3,5)}
             if groups:result["notices"][n["id"]]={"originAddress":a,"groups":groups}
     return result
+def status_report(data,cache,registry,today,codes):
+    months=api.months_before(today,12);prefixes=targets(data);districts=[]
+    code_map=codes.get("codes",{});provenance=codes.get("provenance",{});conflicts=codes.get("conflicts",{})
+    for p in sorted(prefixes):
+        d=cache.get("districts",{}).get(p,{});records=d.get("months",{});details=[]
+        code=code_map.get(p) or d.get("code") or api.PILOT.get(p)
+        code_status="conflict" if p in conflicts else provenance.get(p,"cached" if code else "unverified")
+        for m in months:
+            r=records.get(m);attempt=d.get("attemptStatus",{}).get(m,{})
+            state="missing" if not r or r.get("status")!="ready" else "fresh" if fresh(r,today,m) else "stale"
+            if p in conflicts:state="conflict"
+            rows=r.get("rows",[]) if state in ("fresh","stale") else []
+            count=len(rows);located=sum(bool(point(registry,address(p,row))) for row in rows)
+            counts=r.get("counts",{}) if r else {}
+            details.append({"month":m,"state":state,"checked":r.get("checked") if r else None,"validTrades":count,"locatedTrades":located,"cancelledExcluded":counts.get("cancelled",0) if state in ("fresh","stale") else None,"cancellationUnknown":counts.get("cancellation-unknown",0) if state in ("fresh","stale") else None,"lastAttempt":attempt.get("date"),"attemptStatus":attempt.get("status"),"error":attempt.get("reason")})
+        districts.append({"name":p,"code":None if code_status=="conflict" else code,"codeStatus":code_status,"collectedMonths":sum(m["state"] in ("fresh","stale") for m in details),"freshMonths":sum(m["state"]=="fresh" for m in details),"validTrades":sum(m["validTrades"] for m in details),"locatedTrades":sum(m["locatedTrades"] for m in details),"months":details})
+    summary={"districts":len(districts),"targetMonths":len(districts)*12,"collectedMonths":sum(d["collectedMonths"] for d in districts),"freshMonths":sum(d["freshMonths"] for d in districts),"fileVerifiedDistricts":sum(d["codeStatus"] in ("both","mois","molit") for d in districts),"dualVerifiedDistricts":sum(d["codeStatus"]=="both" for d in districts),"conflicts":sum(d["codeStatus"]=="conflict" for d in districts),"validTrades":sum(d["validTrades"] for d in districts),"locatedTrades":sum(d["locatedTrades"] for d in districts),"cancelledExcluded":sum(m["cancelledExcluded"] or 0 for d in districts for m in d["months"]),"cancellationUnknown":sum(m["cancellationUnknown"] or 0 for d in districts for m in d["months"])}
+    sources=[{"url":url,"checked":s.get("checked"),"sha256":s.get("sha256"),"codeCount":len(s.get("codes",{}))} for url,s in codes.get("sources",{}).items()]
+    return {"schemaVersion":1,"generatedAt":today.isoformat(),"months":months,"summary":summary,"districts":districts,"codeSources":sources,"codeErrors":codes.get("errors",{})}
 def main():
-    p=argparse.ArgumentParser();p.add_argument("mode",choices=["collect","build"]);p.add_argument("notices");p.add_argument("cache");p.add_argument("registry");p.add_argument("out");p.add_argument("--district-codes");p.add_argument("--limit",type=int,default=48);p.add_argument("--seconds",type=int,default=240);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("mode",choices=["collect","build","status"]);p.add_argument("notices");p.add_argument("cache");p.add_argument("registry");p.add_argument("out");p.add_argument("--district-codes");p.add_argument("--limit",type=int,default=48);p.add_argument("--seconds",type=int,default=240);a=p.parse_args()
     if not 1<=a.limit<=120 or not 1<=a.seconds<=600:raise SystemExit("invalid budget")
     today=dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date();data=read(a.notices,{});cache=read(a.cache,{})
     if a.mode=="collect":
@@ -170,7 +197,9 @@ def main():
         api.urllib.request.urlopen=bounded
         codes=read(a.district_codes,{}) if a.district_codes else {}
         official_codes=codes.get("codes",{}) if codes.get("sourceUrl")=="https://www.code.go.kr/stdcode/regCodeL.do" else {}
-        audit=collect(data,cache,today,os.getenv("RTMS_SERVICE_KEY") or os.getenv("DATA_GO_KR_SERVICE_KEY"),os.getenv("MOIS_SERVICE_KEY"),a.limit,a.seconds,official_codes);audit["httpCalls"]=calls;write(a.cache,cache);write(a.out,audit);write(str(a.out)+".addresses.json",candidates(data,cache,today));print("HISTORY_AUDIT",json.dumps(audit,ensure_ascii=False))
-    else:
+        audit=collect(data,cache,today,os.getenv("RTMS_SERVICE_KEY") or os.getenv("DATA_GO_KR_SERVICE_KEY"),os.getenv("MOIS_SERVICE_KEY"),a.limit,a.seconds,official_codes,codes.get("conflicts",{}));audit["httpCalls"]=calls;write(a.cache,cache);write(a.out,audit);write(str(a.out)+".addresses.json",candidates(data,cache,today));print("HISTORY_AUDIT",json.dumps(audit,ensure_ascii=False))
+    elif a.mode=="build":
         result=build(data,cache,read(a.registry,{}),today);write(a.out,result);print("RADIUS_COVERAGE",json.dumps(result["coverage"],ensure_ascii=False))
+    else:
+        result=status_report(data,cache,read(a.registry,{}),today,read(a.district_codes,{}) if a.district_codes else {});write(a.out,result);print("TRADE_STATUS",json.dumps(result["summary"],ensure_ascii=False))
 if __name__=="__main__":main()

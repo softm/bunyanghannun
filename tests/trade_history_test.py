@@ -43,6 +43,22 @@ class Test(unittest.TestCase):
     with patch.object(h,"plan",side_effect=[[( "경기도 시흥시","202611"),(prefix,"202611")],[(prefix,"202611")]]),patch.object(h.api,"resolve_code",side_effect=ValueError("http-403")),patch.object(h.api,"fetch_month",return_value=[]),patch.object(h.time,"sleep"):
       audit=h.collect({"notices":[n,unknown]},cache,today,"key","",2)
     self.assertEqual(audit["freshMonths"],1);self.assertEqual(audit["attempted"][0]["error"],"district-code-http-403")
+ def test_molit_and_conflicts(self):
+    raw="법정동코드,시도명,시군구명,읍면동명,리명\n1165000000,서울특별시,서초구,,\n1165010100,서울특별시,서초구,방배동,\n".encode()
+    self.assertEqual(codes.parse(raw,codes.MOLIT),{prefix:"11650"})
+    a={codes.SOURCE:{"codes":{prefix:"11650"}},codes.MOLIT:{"codes":{prefix:"11651"}}}
+    matched,prov,conflicts=codes.reconcile(a)
+    self.assertNotIn(prefix,matched);self.assertIn(prefix,conflicts)
+    a[codes.MOLIT]["codes"][prefix]="11650"
+    self.assertEqual(codes.reconcile(a)[1][prefix],"both")
+ def test_status_counts_and_cache_preservation(self):
+    cache={"districts":{prefix:{"code":"11650","months":{"202611":record([row()]),"202610":record([],checked="2026-10-01"),"202401":record([row()])}}}}
+    report=h.status_report({"notices":[n]},cache,{b:point(b)},today,{"codes":{prefix:"11650"},"provenance":{prefix:"both"}})
+    self.assertEqual(report["summary"]["collectedMonths"],2);self.assertEqual(report["summary"]["freshMonths"],1)
+    self.assertEqual(report["summary"]["locatedTrades"],1);self.assertEqual(report["summary"]["dualVerifiedDistricts"],1)
+    self.assertEqual(report["districts"][0]["months"][2]["state"],"missing")
+    h.collect({"notices":[n]},cache,today,None,None)
+    self.assertIn("202401",cache["districts"][prefix]["months"])
  def test_rotation(self):
     p={prefix:[1],"경기도 광명시":[1]}
     cache={"attempts":{prefix+"|202611":1}}

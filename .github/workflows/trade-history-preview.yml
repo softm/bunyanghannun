@@ -42,7 +42,7 @@ jobs:
             unset CHROMIUM_BIN
             python -m playwright install --with-deps chromium
           fi
-          python scripts/trade-district-codes.py .cache/trade-history/district-codes.json
+          python scripts/trade-district-codes.py .cache/trade-history/district-codes.json --evidence "$RUNNER_TEMP/history-evidence/codes"
       - name: Collect rolling history under bounded quota
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
@@ -71,12 +71,15 @@ jobs:
         run: |
           python scripts/trade-history.py build public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json public/data/trade-radius.json
           cp public/data/trade-radius.json "$RUNNER_TEMP/history-evidence/radius.json"
+          python scripts/trade-history.py status public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json public/data/trade-status.json --district-codes .cache/trade-history/district-codes.json
+          cp public/data/trade-status.json "$RUNNER_TEMP/history-evidence/status.json"
           cp .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/locations.json"
           python tests/trade_history_test.py
           npm run verify
           export CHROMIUM_BIN="$(command -v google-chrome || command -v chromium || true)"
           if [ -z "$CHROMIUM_BIN" ]; then unset CHROMIUM_BIN; fi
           python tests/trade_radius_preview.py dist "$RUNNER_TEMP/history-evidence"
+          python tests/trade_status_preview.py dist "$RUNNER_TEMP/history-evidence"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

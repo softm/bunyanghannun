@@ -94,3 +94,76 @@ async function loadStatus() {
 
 $("#reload").addEventListener("click", loadStatus);
 loadStatus();
+
+let tradeReport = null;
+const codeLabels = {both:"양 기관 일치",mois:"행정안전부 파일",molit:"국토교통부 파일",cached:"기존 확인 코드 · 파일 미검증",unverified:"미확인",conflict:"공식 코드 불일치"};
+const monthLabels = {fresh:"최신",stale:"갱신 필요",missing:"미수집",conflict:"코드 충돌"};
+const pct=(a,b)=>b>0 ? (100*a/b).toFixed(1)+"%" : "—";
+function elem(tag,text,cls){
+  const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;
+}
+function renderTradeDistricts(){
+  const host=$("#trade-districts");host.replaceChildren();if(!tradeReport)return;
+  const q=$("#trade-search").value.trim(),filter=$("#trade-filter").value;
+  const items=tradeReport.districts.filter(d=>{
+    if(!d.name.includes(q))return false;
+    if(filter==="missing")return d.months.some(m=>m.state==="missing"||m.state==="conflict");
+    if(filter==="stale")return d.months.some(m=>m.state==="stale"||m.attemptStatus==="error");
+    if(filter==="unverified")return !["both","mois","molit"].includes(d.codeStatus);
+    if(filter==="ready")return d.freshMonths===tradeReport.months.length;
+    return true;
+  });
+  $("#trade-result-count").textContent=items.length+"개 지역 / "+tradeReport.districts.length+"개 대상 지역";
+  for(const d of items){
+    const details=elem("details",undefined,"trade-district"),summary=elem("summary");
+    summary.append(elem("b",d.name),elem("span",d.code?d.code+" · "+(codeLabels[d.codeStatus]||"미확인"):(codeLabels[d.codeStatus]||"미확인"),"district-meta"),elem("span",d.collectedMonths+"/"+tradeReport.months.length+"월 수집 ("+pct(d.collectedMonths,tradeReport.months.length)+") · 최신 "+d.freshMonths+"월 · 위치 "+pct(d.locatedTrades,d.validTrades),"district-meta"));
+    const missing=d.months.filter(m=>m.state==="missing"||m.state==="conflict").map(m=>m.month.slice(0,4)+"-"+m.month.slice(4));
+    const list=elem("div",undefined,"month-list");
+    for(const m of d.months){
+      const card=elem("article",undefined,"month-card");card.dataset.state=m.state;
+      card.append(elem("strong",m.month.slice(0,4)+"-"+m.month.slice(4)+" · "+(monthLabels[m.state]||"미확인")));
+      if(["fresh","stale"].includes(m.state)){
+        card.append(elem("div","거래 "+formatCount(m.validTrades)+"건 · 위치 "+pct(m.locatedTrades,m.validTrades)),elem("div","취소 제외 "+formatCount(m.cancelledExcluded)+"건 · 취소여부 미확인 "+formatCount(m.cancellationUnknown)+"건"),elem("div","취소 포함 재조회 "+(m.checked||"미확인")));
+      }
+      if(m.attemptStatus==="error")card.append(elem("div","최근 시도 실패 · "+(m.lastAttempt||"미확인")+" · "+(m.error||"오류")));
+      list.append(card);
+    }
+    details.append(summary,elem("p",missing.length?"미수집 월: "+missing.join(", "):"미수집 월 없음","trade-note"),list);host.append(details);
+  }
+  if(!items.length)host.append(elem("p","선택한 조건에 해당하는 지역이 없습니다.","trade-note"));
+}
+async function loadTradeStatus(){
+  const msg=$("#trade-status-message");msg.className="notice";msg.textContent="실거래 수집 자료를 확인 중입니다.";
+  try{
+    const res=await fetch("data/trade-status.json?t="+Date.now(),{cache:"no-store"});
+    if(!res.ok)throw Error("HTTP "+res.status);
+    const data=await res.json();
+    if(data.schemaVersion!==1||!Array.isArray(data.districts)||!Array.isArray(data.months)||!data.summary||!data.generatedAt)throw Error("미생성");
+    tradeReport=data;const s=data.summary;
+    $("#trade-months").textContent=formatCount(s.collectedMonths)+" / "+formatCount(s.targetMonths);
+    $("#trade-fresh").textContent="최신 "+formatCount(s.freshMonths)+"월 · 수집률 "+pct(s.collectedMonths,s.targetMonths);
+    $("#trade-codes").textContent=formatCount(s.fileVerifiedDistricts)+" / "+formatCount(s.districts);
+    $("#trade-dual").textContent="양 기관 일치 "+formatCount(s.dualVerifiedDistricts)+"곳 · 충돌 "+formatCount(s.conflicts)+"곳";
+    $("#trade-located").textContent=pct(s.locatedTrades,s.validTrades);
+    $("#trade-trades").textContent=formatCount(s.locatedTrades)+" / "+formatCount(s.validTrades)+"건";
+    $("#trade-cancelled").textContent=formatCount(s.cancelledExcluded)+"건";
+    $("#trade-unknown").textContent="취소여부 미확인 "+formatCount(s.cancellationUnknown)+"건 제외";
+    msg.textContent="기준일 "+data.generatedAt+" (한국시간) · 단계별 수집 결과. 운영 전체 데이터와 별도일 수 있습니다.";
+    const sources=$("#trade-code-sources");sources.replaceChildren();
+    for(const source of data.codeSources||[]){
+      const a=elem("a",source.url.includes("code.go.kr")?"행정안전부 코드 원문":"국토교통부 코드 원문");a.href=safeOfficialUrl(source.url);a.target="_blank";a.rel="noopener";
+      const p=elem("p");p.append(a,document.createTextNode(" · 확인 "+source.checked+" · "+source.codeCount+"개 코드"));sources.append(p);
+    }
+    for(const [url,error] of Object.entries(data.codeErrors||{}))sources.append(elem("p",(url.includes("code.go.kr")?"행정안전부":"국토교통부")+" 원문 최근 확보 실패: "+error));
+    renderTradeDistricts();
+  }catch{
+    msg.className="notice error";msg.textContent="실거래 지역별 수집 자료가 아직 생성되지 않았거나 불러오지 못했습니다. 미수집 상태와 거래 0건을 구분합니다.";
+    tradeReport=null;$("#trade-districts").replaceChildren();$("#trade-result-count").textContent="";
+    for(const id of ["trade-months","trade-fresh","trade-codes","trade-dual","trade-located","trade-trades","trade-cancelled","trade-unknown"])$("#"+id).textContent="—";
+    $("#trade-code-sources").replaceChildren();
+  }
+}
+$("#trade-search").addEventListener("input",renderTradeDistricts);
+$("#trade-filter").addEventListener("change",renderTradeDistricts);
+$("#reload").addEventListener("click",loadTradeStatus);
+loadTradeStatus();
