@@ -120,6 +120,18 @@ class Test(unittest.TestCase):
       self.assertEqual(sum(not r["withinEffectivePeriod"] and r["responseScope"]=="matched" for r in probe["results"]),2)
       self.assertEqual(h.scope_probes(cache,meta,today,"key")["attempted"],0)
     self.assertNotIn(new,cache["districts"]);self.assertEqual(len(cache["districts"][old]["months"]),1)
+ def test_probe_stops_two_failures_and_preflight(self):
+    old="인천광역시 서구";new="인천광역시 검단구"
+    meta={"codes":{prefix:"11650",new:"28290"},"historical":{old:"28260"},"periods":{old:{"through":"202606"},new:{"from":"202607"}}}
+    cache={"periods":meta["periods"]}
+    with patch.object(h.api,"fetch_month",side_effect=ValueError("network-or-format")) as fetch:
+      self.assertEqual(h.preflight(cache,meta,today,"key")["status"],"error")
+      self.assertEqual(fetch.call_count,1)
+      probe=h.scope_probes(cache,meta,today,"key")
+      self.assertEqual(probe["stopReason"],"probe-consecutive-errors");self.assertEqual(probe["attempted"],2)
+    self.assertEqual(h.api.network_reason(TimeoutError()),"timeout")
+    with patch.object(h.api,"fetch_month",return_value=[]):
+      self.assertEqual(h.preflight(cache,meta,today,"key")["status"],"ready")
  def test_coordinate_priority_weights(self):
     cache={"districts":{prefix:{"months":{"202611":record([{**row(),"parcel":"12"}]*5+[{**row(),"parcel":"11"}])}}}}
     candidates=h.candidates({"notices":[n]},cache,today)

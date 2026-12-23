@@ -136,14 +136,31 @@ def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=Non
             except ValueError as e:
                 reason=str(e);set_attempt(d,m,today,"error",reason);audit["attempted"].append({"district":p,"month":m,"kind":kind,"error":reason});failures+=1
                 if reason in ("http-429","api-22","request-budget-exhausted","http-401","http-403","api-20","api-21","api-30","api-31","api-32"):audit["stopReason"]=reason;break
-            if checkpoint and len(audit["attempted"])%8==0:checkpoint(cache)
+            if checkpoint and len(audit["attempted"])%8==0:
+                checkpoint(cache);print("HISTORY_PROGRESS",len(audit["attempted"]),flush=True)
             time.sleep(.25)
     if checkpoint:checkpoint(cache)
     audit["after"]=coverage(cache,prefixes,months,today)
     audit["freshMonths"]=sum(fresh(d.get("months",{}).get(m),today,m) for p,d in cache["districts"].items() if p in prefixes and p not in conflicts for m in months if applicable(cache,p,m))
     audit["completeDistricts"]=sum(all(fresh(d.get("months",{}).get(m),today,m) for m in months if applicable(cache,p,m)) for p,d in cache["districts"].items() if p in prefixes and p not in conflicts and any(applicable(cache,p,m) for m in months))
     return audit
-def scope_probes(cache,codes,today,key,limit=24):
+def preflight(cache,codes,today,key):
+    # Select one verified, historically successful pilot from the official code file.
+    # A distinct runner failure is not proof of API-wide unavailability.
+    if not key:return {"status":"no-key"}
+    p="서울특별시 서초구";code=codes.get("codes",{}).get(p)
+    if not code:return {"status":"unverified-code"}
+    month=api.months_before(today,1)[0]
+    try:
+        detail=cache.get("endpoint")!="basic"
+        try:items=api.fetch_month(code,month,key,detail)
+        except ValueError as e:
+            if not detail or str(e) not in ("http-401","http-403","api-20","api-21","api-30","api-31","api-32"):raise
+            items=api.fetch_month(code,month,key,False);cache["endpoint"]="basic";detail=False
+        if any(api.text(r,"sggCd")!=code for r in items):raise ValueError("district-mismatch")
+        return {"status":"ready","district":p,"month":month,"code":code,"rows":len(items),"sourceUrl":api.SOURCE if detail else api.BASIC}
+    except ValueError as e:return {"status":"error","error":str(e),"district":p,"month":month,"code":code}
+def scope_probes(cache,codes,today,key,limit=24,seconds=150,checkpoint=None):
     """Read-only before/after boundary samples. Never merge out-of-period data into monthly cache."""
     saved=cache.setdefault("scopeProbes",{})
     all_codes={**codes.get("codes",{}),**codes.get("historical",{})}
@@ -161,8 +178,9 @@ def scope_probes(cache,codes,today,key,limit=24):
             if old.get("status")=="ready" and 0<=age<=7 and old.get("code")==all_codes[p]:continue
             requests.append((p,m,all_codes[p]))
     if not key:return {"attempted":0,"results":list(saved.values())}
-    attempted=0;stop=None
+    attempted=0;stop=None;failures=0;start=time.monotonic()
     for p,m,code in requests[:limit]:
+        if time.monotonic()-start>=seconds:stop="probe-time-budget";break
         attempted+=1;k=p+"|"+m
         result={"district":p,"month":m,"code":code,"withinEffectivePeriod":applicable(cache,p,m),"checked":today.isoformat()}
         try:
@@ -176,12 +194,16 @@ def scope_probes(cache,codes,today,key,limit=24):
             counts=Counter(api.parse_trade(row,code,m,today)[1] for row in items)
             result.update(status="ready",rows=len(items),returnedCodes=dict(returned),returnedMonths=dict(returned_months),counts=dict(counts),sourceUrl=api.SOURCE if detail else api.BASIC,
                 responseScope="empty" if not items else "matched" if set(returned)=={code} and set(returned_months)=={m} else "mismatch")
-            saved[k]=result
+            saved[k]=result;failures=0
         except ValueError as e:
             result.update(status="error",error=str(e))
             # Do not erase a previous successful scope probe.
             if saved.get(k,{}).get("status")!="ready":saved[k]=result
+            failures+=1
             if str(e) in ("request-budget-exhausted","probe-budget-exhausted","http-429","api-22","http-401","http-403","api-20","api-21","api-30","api-31","api-32"):stop=str(e);break
+            if failures>=2:stop="probe-consecutive-errors";break
+        finally:
+            if checkpoint:checkpoint(cache)
     return {"attempted":attempted,"results":list(saved.values()),"stopReason":stop}
 def address(prefix,row):
     dong=row.get("dong","");parcel=row.get("parcel","")
@@ -293,7 +315,7 @@ def main():
     if not 1<=a.limit<=120 or not 1<=a.seconds<=600 or not 0<=a.probe_budget<=36 or a.minimum_cache<0:raise SystemExit("invalid budget")
     today=dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date();data=read(a.notices,{});cache=read(a.cache,{})
     if a.mode=="collect":
-        original=api.urllib.request.urlopen;calls=0;probing=True
+        original=api.urllib.request.urlopen;calls=0;probing=False
         if sum(ready_record(r) for d in cache.get("districts",{}).values() for r in d.get("months",{}).values())<a.minimum_cache:
             raise SystemExit("Existing monthly cache missing or incomplete; refusing to reset it")
         def bounded(*args,**kwargs):
@@ -307,13 +329,18 @@ def main():
         key=os.getenv("RTMS_SERVICE_KEY") or os.getenv("DATA_GO_KR_SERVICE_KEY")
         if codes:
             for k in ("aliases","periods"):cache[k]=codes.get(k,{})
-        probe=scope_probes(cache,codes,today,key) if a.probe_budget else {"attempted":0,"results":[]}
+        check=preflight(cache,codes,today,key)
+        print("TRADE_PREFLIGHT",json.dumps(check,ensure_ascii=False),flush=True)
+        probing=True
+        probe=scope_probes(cache,codes,today,key,checkpoint=lambda c:write(a.cache,c)) if a.probe_budget and check["status"]=="ready" else {"attempted":0,"results":list(cache.get("scopeProbes",{}).values())}
         probe["httpCalls"]=calls;write(str(a.out)+".scope.json",probe);write(a.cache,cache)
-        print("SCOPE_PROBES",json.dumps(probe,ensure_ascii=False))
+        print("SCOPE_PROBES",json.dumps(probe,ensure_ascii=False),flush=True)
         probing=False
-        audit=collect(data,cache,today,None if probe.get("stopReason") not in (None,"probe-budget-exhausted") else key,os.getenv("MOIS_SERVICE_KEY"),a.limit,a.seconds,official_codes,codes.get("conflicts",{}),codes,lambda c:write(a.cache,c))
+        audit=collect(data,cache,today,None if check["status"]!="ready" or probe.get("stopReason") not in (None,"probe-budget-exhausted","probe-time-budget","probe-consecutive-errors") else key,os.getenv("MOIS_SERVICE_KEY"),a.limit,a.seconds,official_codes,codes.get("conflicts",{}),codes,lambda c:write(a.cache,c))
         audit["httpCalls"]=calls;audit["scopeProbeCalls"]=probe["httpCalls"]
-        if probe.get("stopReason") not in (None,"probe-budget-exhausted"):audit["stopReason"]=probe["stopReason"]
+        if check["status"]!="ready":audit["stopReason"]="preflight-"+check.get("error",check["status"])
+        elif probe.get("stopReason") not in (None,"probe-budget-exhausted","probe-time-budget","probe-consecutive-errors"):audit["stopReason"]=probe["stopReason"]
+        audit["preflight"]=check;audit["networkDiagnostics"]=dict(api.REQUEST_DIAGNOSTICS)
         write(a.cache,cache);write(a.out,audit);write(str(a.out)+".addresses.json",candidates(data,cache,today));print("HISTORY_AUDIT",json.dumps(audit,ensure_ascii=False))
     elif a.mode=="build":
         result=build(data,cache,read(a.registry,{}),today);write(a.out,result);print("RADIUS_COVERAGE",json.dumps(result["coverage"],ensure_ascii=False))

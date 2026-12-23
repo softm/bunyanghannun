@@ -57,7 +57,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/history-evidence" .cache/trade-history
           SNAP=$(find "$RUNNER_TEMP/history-snapshot" -path '*/public/data/notices.json' 2>/dev/null | head -1 || true)
           if [ -n "$SNAP" ]; then cp "$SNAP" public/data/notices.json; else echo "Using checked-in notice snapshot; isolated artifact unavailable"; fi
-          python scripts/trade-history.py collect public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/audit.json" --district-codes .cache/trade-history/district-codes.json --limit 72 --seconds 480 --minimum-cache 159
+          python -u scripts/trade-history.py collect public/data/notices.json .cache/trade-history/months.json .cache/trade-history/locations.json "$RUNNER_TEMP/history-evidence/audit.json" --district-codes .cache/trade-history/district-codes.json --limit 72 --seconds 480 --minimum-cache 159
       - name: Resolve exact reported parcel addresses under geocoder quota
         run: |
           python -m pip install playwright

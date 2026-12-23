@@ -1,7 +1,7 @@
 """Read-only MOLIT apartment sales collector. Secrets stay on the collection runner.
 Monthly district requests are bounded; complete pagination only, no partial medians.
 """
-import argparse, datetime as dt, json, os, re, statistics, time, urllib.request, urllib.parse, urllib.error, xml.etree.ElementTree as ET
+import argparse, datetime as dt, json, os, re, statistics, time, socket, ssl, urllib.request, urllib.parse, urllib.error, xml.etree.ElementTree as ET
 from collections import defaultdict, Counter
 from pathlib import Path
 SOURCE="https://www.data.go.kr/data/15126468/openapi.do"
@@ -15,6 +15,15 @@ def locality(address):
     # Exact legal dong/eup/myeon and administrative prefix; no development-block guessing.
     m=re.match(r"^((?:서울특별시|인천광역시|경기도|부산광역시|대구광역시|대전광역시|울산광역시|광주광역시|광주특별시|세종특별자치시|강원특별자치도|충청북도|충청남도|전북특별자치도|전라북도|전라남도|경상북도|경상남도|제주특별자치도)(?:\s+[^\s()]+[시군구]){0,2})\s+([^\s()]+(?:동\d*가?|읍|면|가))(?=\s|$)",address or "")
     return (m[1],m[2]) if m else None
+REQUEST_DIAGNOSTICS=Counter()
+def network_reason(error):
+    cause=error.reason if isinstance(error,urllib.error.URLError) else error
+    if isinstance(cause,(TimeoutError,socket.timeout)):return "timeout"
+    if isinstance(cause,socket.gaierror):return "dns"
+    if isinstance(cause,ssl.SSLError):return "tls"
+    if isinstance(cause,ET.ParseError):return "invalid-xml"
+    if isinstance(cause,ConnectionError):return "connection"
+    return "transport-other"
 def request(path,params,key):
     url=BASE+path+"?"+urllib.parse.urlencode({**params,"serviceKey":key})
     for attempt in range(2):
@@ -24,9 +33,11 @@ def request(path,params,key):
                 if len(raw)>12*1024*1024: raise ValueError("response-too-large")
             return ET.fromstring(raw)
         except urllib.error.HTTPError as e:
+            REQUEST_DIAGNOSTICS["http-"+str(e.code)]+=1
             if e.code in (500,502,503,504,408) and attempt==0: time.sleep(1);continue
             raise ValueError("http-"+str(e.code)) from None
-        except (OSError,ET.ParseError):
+        except (OSError,ET.ParseError) as e:
+            REQUEST_DIAGNOSTICS[network_reason(e)]+=1
             if attempt==0: time.sleep(1);continue
             raise ValueError("network-or-format") from None
 def text(node,tag): return (node.findtext(tag) or "").strip()
