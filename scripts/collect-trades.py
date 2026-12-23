@@ -71,7 +71,7 @@ def parse_trade(item,code,month,today):
 def collect(data,key,codekey,today,limit=12):
     by_prefix=defaultdict(set); mapping={}
     for n in data["notices"]:
-        if n.get("stale") or n.get("supersededBy") or n.get("subtype")=="오피스텔" or "오피스텔" in n.get("title",""):continue
+        if n.get("stale") or n.get("supersededBy") or n.get("subtype")=="오피스텔" or any(x in n.get("title","") for x in ("오피스텔","토지임대부")):continue
         loc=locality(n.get("address",""))
         if loc:by_prefix[loc[0]].add(loc[1]);mapping[n["id"]]=(loc,n)
     ordered=sorted(by_prefix,key=lambda p:(p not in PILOT,-len(by_prefix[p]),p))
@@ -105,7 +105,7 @@ def collect(data,key,codekey,today,limit=12):
                 if str(e) in ("http-401","http-403","http-429","api-20","api-21","api-22","api-30","api-31","api-32"):blocked=True
                 if str(e)=="network-or-format":
                     network_failures+=1
-                    if network_failures>=2:blocked=True
+                    if network_failures>=3:blocked=True
                 break
             time.sleep(.25)
         if not complete:continue

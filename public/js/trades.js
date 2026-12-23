@@ -19,7 +19,7 @@ export function attachTrades(notices,envelope,today){
  }
 }
 export function tradeComparison(n,group){
- const models=comparableModels(n).filter(m=>m.group===Number(group));if(!models.length||n.subtype==="오피스텔"||/오피스텔/.test(n.title||"")||n.stale||n.supersededBy)return null;
+ const models=comparableModels(n).filter(m=>m.group===Number(group));if(!models.length||n.subtype==="오피스텔"||/오피스텔|토지임대부/.test(n.title||"")||n.stale||n.supersededBy)return null;
  const snapshot=n.tradeSnapshot,trade=snapshot?.groups?.[group];if(!trade)return null;
  const median=trade.count>=3?trade.medianPrice:null;
  return {snapshot,trade,median,models:models.map(m=>({...m,difference:median===null?null:m.price-median,percent:median===null?null:(m.price-median)/median*100}))};

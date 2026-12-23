@@ -544,7 +544,7 @@ function openDetail(id) {
   showDialog(els.detailDialog);
 }
 function tradeSection(n){
- const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔"||/오피스텔/.test(n.title||""))return "";
+ const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔"||/오피스텔|토지임대부/.test(n.title||""))return "";
  return `<section class="detail-section nearby-section"><h3>주변 아파트 매매 실거래가 비교</h3><label>전용면적급 <select id="tradeGroup">${groups.map(g=>`<option value="${g}">${g}㎡급</option>`).join("")}</select></label><p class="detail-caution">동일 법정동 · 소수점 이하를 버린 전용면적급 · 최근 3개 완료 계약월. 건축연도가 계약연도보다 이전인 아파트만 사용하며 사용승인일은 별도 미검증입니다. 취소·취소여부 미확인 제외. 가격은 시세나 감정가가 아닙니다.</p><div id="tradeResults" aria-live="polite"></div></section>`;
 }
 function renderTrade(n,group){
