@@ -41,14 +41,12 @@ with sync_playwright() as p:
             page.goto(base+"?"+urlencode({"phase":"all","q":sample["title"]}),wait_until="domcontentloaded")
             expect(page.locator("#noticeGrid h3").first).to_be_visible(timeout=30000)
             page.wait_for_function("typeof window.naver?.maps?.Map === 'function'",timeout=30000)
-            page.wait_for_function("JSON.parse(localStorage.getItem('bunyanghannun:map-address:v4')||'{}').points?.length > 0",timeout=45000)
+            expect(page.locator("#mapNote")).to_contain_text("1/1건",timeout=45000)
             result["mapNote"]=page.locator("#mapNote").inner_text()
             result["sdkNetworkResponses"]=sum(200<=status<300 for _,status,_ in responses)
             assert result["sdkNetworkResponses"]>0,"No real map network response"
-            # Real geocoder only populates cache after address validation.
-            cache=page.evaluate("JSON.parse(localStorage.getItem('bunyanghannun:map-address:v4')||'{}').points||[]")
-            result["verifiedGeocodes"]=[{"address":q,"lat":v["lat"],"lng":v["lng"]} for q,v in cache]
-            assert result["verifiedGeocodes"],"No verified actual geocode"
+            # Do not persist or export NAVER response coordinates.
+            assert page.evaluate("localStorage.getItem('bunyanghannun:map-address:v4') === null")
             page.locator("#noticeGrid .locate").first.click()
             page.wait_for_timeout(1500)
             expect(page.locator(".salePin.price i").first).to_be_visible(timeout=15000)

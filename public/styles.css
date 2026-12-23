@@ -477,3 +477,5 @@ body:has(#feedView.active[data-mode=full]) {overflow:hidden}
 .salePin.price.picked i {outline:2px solid #245888}
 @media(max-width:360px){.condition-grid{grid-template-columns:1fr}}
 .price-map-legend {position:absolute;left:10px;bottom:7px;background:#fff;color:#173f6b;border-radius:5px;padding:3px 6px;font-size:10px;max-width:calc(100% - 20px)}
+.salePin.representative i {background:#855219;color:white;border:2px dashed white}
+.salePin.representative.price i {min-width:64px}

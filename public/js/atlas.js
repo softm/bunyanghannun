@@ -12,26 +12,48 @@ export function areaOf(notice) {
 }
 
 
+export const GEOCODE_LIMIT = 60;
+export const GEOCODE_INTERVAL = 500;
+const blockPattern = /(?:[A-Z]+-?\d+(?:-\d+)*|\d+(?:-\d+)*)\s*(?:BL|블록|블럭)|(?:BL|블록|블럭)\s*[A-Z]*\d+(?:-\d+)*/ig;
+const plannedPattern = /개발(?:사업|구역|지구)|공공주택지구|택지|신도시|생활권|일원|일대|블록|블럭|\bBL\s*\d*\b/i;
 export function queries(address="") {
-  const raw = address.replace(/\s+/g," ").trim().replace(/(\d)\.\s*-\s*(?=\d)/g,"$1-").replace(/전남광주통합특별시|광주특별시/g,"광주광역시");
+  const raw = address.replace(/\s+/g," ").trim().replace(/(\d)\.\s*-\s*(?=\d)/g,"$1-");
   const parts = [raw,...Array.from(raw.matchAll(/\(([^)]+)\)/g),m=>m[1])];
+  const admin = raw.match(/^([^\s]+(?:\s+[^\s()]+[시군구]){1,3})\s+/)?.[1] || "";
   const result = new Set();
   for (const part of parts) {
     const match = part.match(/^([^()]*?(?:동\d*가?|읍|면|리|가|길|로)\s*산?\s*\d+(?:-\d+)?)(?=번지|일원|일대|[\s,.(외]|$)/);
     if (!match) continue;
     let query = match[1];
     if (part!==raw && !/^(서울|경기|인천|강원|충청|전라|경상|제주|세종|광주|대전|대구|부산|울산)/.test(query))
-      query = raw.split(" ")[0]+" "+query;
+      query = admin && !query.startsWith(admin.split(" ").at(-1)) ? admin+" "+query : raw.split(" ")[0]+" "+query;
     result.add(query);
-    if (query.includes("제물포구")) result.add(query.replace("제물포구","중구"));
+    // Additional explicitly written lots; never infer omitted common lot numbers.
+    const rest = part.slice(match[0].length).match(/^(?:번지)?\s*,\s*(\d+(?:-\d+))(?=번지|\s|,|$)/);
+    if(rest) result.add(query.replace(/\d+(?:-\d+)?$/,rest[1]));
   }
-  if (!result.size && /[A-Z0-9-]+\s*(?:BL|블록)/i.test(raw)) result.add(raw);
+  if (!result.size && [...raw.matchAll(blockPattern)].length===1 && admin) result.add(raw);
   return [...result];
 }
 
 export function isRepresentativeAddress(address) {
-  return /\d(?:[-.]\d+)?\s*(?:번지)?\s*(?:,|외\s*\d|및|일원|일대)/.test(address || "");
+  return plannedPattern.test(address || "") || /\d(?:[-.]\d+)?\s*(?:번지)?\s*(?:,|외|및|일원|일대)/.test(address || "");
 }
+
+// Region codes must agree with the official address. Do not silently translate
+// renamed districts to an older, possibly different administrative area.
+const provinces={서울:"서울",서울특별시:"서울",경기:"경기",경기도:"경기",인천:"인천",인천광역시:"인천",부산:"부산",부산광역시:"부산",대구:"대구",대구광역시:"대구",광주:"광주특별시",광주광역시:"광주특별시",광주특별시:"광주특별시",전남:"광주특별시",전라남도:"광주특별시",전남광주통합특별시:"광주특별시",대전:"대전",대전광역시:"대전",울산:"울산",울산광역시:"울산",세종:"세종",세종특별자치시:"세종",강원:"강원",강원도:"강원",강원특별자치도:"강원",충북:"충북",충청북도:"충북",충남:"충남",충청남도:"충남",전북:"전북",전라북도:"전북",전북특별자치도:"전북",경북:"경북",경상북도:"경북",경남:"경남",경상남도:"경남",제주:"제주",제주특별자치도:"제주"};
+export function planQueries(row) {
+  const address=(row.address||"").trim();
+  if(!address)return {status:"no-address",queries:[],representative:false};
+  const addressRegion=provinces[address.split(/\s+/)[0]], noticeRegion=provinces[row.region];
+  if(addressRegion && noticeRegion && addressRegion!==noticeRegion) return {status:"region-conflict",queries:[],representative:false};
+  const list=queries(address);
+  // No incomplete parenthetical addresses or unqualified lot numbers.
+  const filtered=list.filter(q=>provinces[q.split(/\s+/)[0]] && /\s[^\s]+[시군구](?:\s|$)/.test(q) || /^세종특별자치시\s/.test(q));
+  return {status:filtered.length?"ready":"unparsed",queries:filtered,representative:isRepresentativeAddress(address)||filtered.some(q=>!isSingleParcel(q))};
+}
+export function isSingleParcel(query) { return /(?:동\d*가?|읍|면|리|가|길|로)\s*산?\s*\d+(?:-\d+)?$/.test(query || ""); }
 
 export function matchesSite(query,address) {
   if(!address)return false;
@@ -52,11 +74,12 @@ export function matchesSite(query,address) {
     if (!prefix.length || !prefix.every((token,i)=>actual[i]===token)) return false;
     return address.split(/[,()]/).some(part=>normalize(part).endsWith(target));
   }
-  const blocks=normalize(query).match(/[A-Z]+\d+(?:-\d+)?BL/g);
-  if(blocks?.length!==1 || /[,·]/.test(query))return false;
-  const tokens=query.split(/\s+/);
-  const city=tokens.slice(1).find(s=>/[시군구]$/.test(s));
-  return !!city && address.startsWith(tokens[0]) && address.includes(city) && normalize(address).match(/[A-Z]+\d+(?:-\d+)?BL/g)?.includes(blocks[0]);
+  const blocks = v=>[...v.matchAll(blockPattern)].map(m=>normalize(m[0]).replace(/^(?:BL)(.+)$/,"$1BL"));
+  const requested=blocks(query), returned=blocks(address);
+  if(requested.length!==1 || returned.length!==1 || requested[0]!==returned[0] || /[,·]/.test(query)) return false;
+  const admin=query.match(/^([^\s]+(?:\s+[^\s()]+[시군구]){1,3})\s+/)?.[1];
+  // Unresolved development blocks stay regional; no nearest/centroid substitution.
+  return !!admin && address.startsWith(admin+" ") && normalize(address)===normalize(query);
 }
 
 export function markerLabel(rows, approximate, zoom) {
@@ -66,16 +89,20 @@ export function markerLabel(rows, approximate, zoom) {
   const price = positiveNumber(rows[0]?.minPriceTenThousand);
   return price ? (price >= 10000 ? (price / 10000).toFixed(4).replace(/0+$/, "").replace(/\.$/, "") + "억" : price.toLocaleString("ko-KR") + "만") : "가격 미확인";
 }
-function lookup(maps,query) {
+export function lookup(maps,query) {
   return new Promise(resolve=>{
-    const timeout = setTimeout(()=>resolve(null),6500);
+    const timeout = setTimeout(()=>resolve({status:"timeout"}),6500);
     maps.Service.geocode({query},(status,response)=>{
       clearTimeout(timeout);
       const rows = response?.v2?.addresses || [];
-      if (status!==maps.Service.Status.OK || rows.length!==1) return resolve(null);
-      const row = rows[0], lat=Number(row.y), lng=Number(row.x);
-      const matches = [row.jibunAddress,row.roadAddress].some(a=>matchesSite(query,a));
-      resolve(matches && lat>33 && lat<39 && lng>124 && lng<132 ? {lat,lng,address:query} : null);
+      if (status!==maps.Service.Status.OK) return resolve({status:"api-error"});
+      if(!rows.length) return resolve({status:"not-found"});
+      if(rows.length!==1) return resolve({status:"ambiguous"});
+      const row=rows[0], lat=Number(row.y), lng=Number(row.x);
+      const matches=[row.jibunAddress,row.roadAddress].some(a=>matchesSite(query,a));
+      if(!matches) return resolve({status:"address-mismatch"});
+      const site={lat,lng,address:query};
+      resolve(validSite(site)?{status:"matched",site}:{status:"invalid-coordinate"});
     });
   });
 }
@@ -87,13 +114,10 @@ export function createAtlas(detail, refresh, saved, notify) {
   let maps,map,items=[],signature,selected="",mode="split",bounded=false,hybrid=true;
   let markers=[], pending=false, error="", savedOnly=false, origin=0;
   const attempted=new Set(), cache=new Map();
-  const cacheKey="bunyanghannun:map-address:v4";
-  try {
-    const stored=JSON.parse(localStorage.getItem(cacheKey));
-    if(stored?.until>Date.now()) for(const [q,site] of stored.points) {
-      if(validSite(site) && site.address===q)cache.set(q,site);
-    }
-  } catch { /* Storage may be unavailable in a WebView. */ }
+  let calls=0, stopped=false;
+  // NAVER terms prohibit separately persisting returned coordinates. Only hold
+  // current-view results in memory; erase historical persisted coordinate caches.
+  try { for(let version=1;version<=4;version++) localStorage.removeItem("bunyanghannun:map-address:v"+version); } catch {}
   const paths={
     plus:"M5 12h14M12 5v14",minus:"M5 12h14",
     layers:"m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5M3 18l9 5 9-5",
@@ -218,7 +242,7 @@ export function createAtlas(detail, refresh, saved, notify) {
       const name=document.createElement("strong");
       name.textContent=row.title;
       const location=group.approximate ? (row.address || areaOf(row))+" · 단지 위치 미확인"
-        : group.address+(group.representative?" · 단지 대표 위치":"");
+        : group.address+(group.representative?" · 단지 대표 위치":" · 공급 주소 위치");
       const period=document.createElement("span");
       period.className="period";
       period.textContent="접수 "+([...new Set([row.applyStart,row.applyEnd].filter(Boolean))].join(" ~ ") || "일정 원문 확인")+" · "+markerLabel([row],false,13);
@@ -240,7 +264,7 @@ export function createAtlas(detail, refresh, saved, notify) {
     return [{lat,lng,address:area+" · 행정구역 중심 (단지 위치 미확인)",approximate:true}];
   }
   const point = s=>new maps.LatLng(s.lat,s.lng);
-  const key = s=>(s.approximate?"area:":"site:")+s.lat+","+s.lng;
+  const key = s=>(s.approximate?"area:":s.representative?"representative:":"site:")+s.lat+","+s.lng;
   function draw(rows) {
     markers.forEach(m=>m.setMap(null));markers=[];
     const groups=new Map();
@@ -253,9 +277,9 @@ export function createAtlas(detail, refresh, saved, notify) {
     for(const group of groups.values()){
       const pos=point(group), active=selected===group.id, zoom=map.getZoom();
       const el=document.createElement("div");
-      el.className="salePin"+(group.approximate?" approx":"")+(active?" picked":zoom<11?" dot":"");
+      el.className="salePin"+(group.approximate?" approx":group.representative?" representative":"")+(active?" picked":zoom<11?" dot":"");
       const pin=document.createElement("i");
-      pin.textContent=markerLabel(group.rows,group.approximate,zoom);
+      pin.textContent=(group.representative && zoom>=11 ? "대표 " : "")+markerLabel(group.rows,group.approximate,zoom);
       if (!group.approximate && group.rows.length === 1 && zoom >= 11) {
         el.classList.add("price", getNoticePhase(group.rows[0]).id);
       }
@@ -283,7 +307,7 @@ export function createAtlas(detail, refresh, saved, notify) {
     return true;
   }
   async function resolveSites(){
-    if(pending || !maps?.Service?.geocode)return;
+    if(pending || stopped || !maps?.Service?.geocode)return;
     pending=true;
     try {
       while(true){
@@ -291,23 +315,25 @@ export function createAtlas(detail, refresh, saved, notify) {
         const row=selectedRow && needsLookup(selectedRow) ? selectedRow : items.find(needsLookup);
         if(!row)break;
         attempted.add(row.id);
-        for(const query of new Set(queries(row.address))){
+        for(const query of new Set(planQueries(row).queries)){
           if(!cache.has(query)){
-            await new Promise(done=>setTimeout(done,250));
-            cache.set(query,await lookup(maps,query));
+            if(calls>=GEOCODE_LIMIT){stopped=true;break;}
+            await new Promise(done=>setTimeout(done,GEOCODE_INTERVAL));
+            calls++;
+            const result=await lookup(maps,query);
+            cache.set(query,result);
+            if(["api-error","timeout"].includes(result.status)){stopped=true;break;}
           }
-          const site=cache.get(query);
-          if(site){row.sites=[{...site,sourceUrl:row.officialUrl,representative:isRepresentativeAddress(row.address)}];break;}
+          const site=cache.get(query)?.site;
+          if(site){row.sites=[...(row.sites||[]),{...site,sourceUrl:row.officialUrl,representative:planQueries(row).representative}];}
+          if(!isRepresentativeAddress(row.address) && row.sites?.length)break;
         }
+        if(stopped)break;
         if(row===selectedRow && row.sites?.length && !feed.hidden)locate(row.id,false);
         else if(attempted.size%8===0)refresh();
       }
     } catch {error="주소 변환 연결 실패";}
     finally {
-      try {
-        const points=[...cache].filter(([,site])=>site).slice(-600);
-        localStorage.setItem(cacheKey,JSON.stringify({until:Date.now()+86400000,points}));
-      } catch { /* Continue with the in-memory results. */ }
       pending=false;
       refresh();
     }
@@ -322,6 +348,7 @@ export function createAtlas(detail, refresh, saved, notify) {
     }
     const source=savedOnly?rows.filter(r=>saved.has(r.id)):rows;
     const located=source.filter(r=>r.sites?.length);
+    const representative=located.filter(r=>r.sites.every(s=>s.representative)).length;
     const bounds=map?.getBounds();
     const inMap=mode!=="list" && bounded && bounds;
     const visible=inMap?source.filter(r=>positions(r).some(s=>bounds.hasLatLng(point(s)))):source;
@@ -329,9 +356,9 @@ export function createAtlas(detail, refresh, saved, notify) {
     const missing=source.filter(r=>!r.sites?.length);
     note.disabled=!map || !missing.length || !!error;
     note.onclick=()=>show({id:"unlocated",approximate:true,rows:missing});
-    note.textContent=error||(!map?"네이버 지도 연결 중":("단지 "+located.length+"/"+source.length+"건"+(missing.length?" · 위치 미확인 "+missing.length+"건 보기":"")+(pending?" · 변환 중":"")));
+    note.textContent=error||(!map?"네이버 지도 연결 중":("단지 "+located.length+"/"+source.length+"건"+(representative?" · 대표 "+representative+"건":"")+(missing.length?" · 위치 미확인 "+missing.length+"건 보기":"")+(pending?" · 변환 중":stopped?" · 이번 화면 호출 한도/연결 확인":"")));
     byId("areaTitle").textContent=savedOnly?"관심":inMap?"지도 안":JSON.parse(filter)[3]==="전체"?"전국":JSON.parse(filter)[3];
-    if(map && !pending && !error && rows.some(r=>!r.sites?.length&&!attempted.has(r.id)))queueMicrotask(resolveSites);
+    if(map && mode!=="list" && !pending && !stopped && !error && rows.some(r=>!r.sites?.length&&!attempted.has(r.id)))queueMicrotask(resolveSites);
     return selected ? [...visible].sort((a,b)=>Number(positions(b).some(s=>key(s)===selected)||false)-Number(positions(a).some(s=>key(s)===selected)||false)) : visible;
   }
   document.querySelectorAll("[data-view],[data-view-target]").forEach(button=>button.addEventListener("click",()=>{
