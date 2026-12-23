@@ -9,8 +9,8 @@ assert len(data["districts"])==summary["districts"] and len(data["months"])==12
 assert summary["targetMonths"]==12*len(data["districts"])
 assert sum(d["collectedMonths"] for d in data["districts"])==summary["collectedMonths"]
 assert sum(d["freshMonths"] for d in data["districts"])==summary["freshMonths"]
-assert sum(d["validTrades"] for d in data["districts"])==summary["validTrades"]
-assert sum(d["locatedTrades"] for d in data["districts"])==summary["locatedTrades"]
+assert sum(d["validTrades"] for d in data["districts"] if not d.get("duplicate"))==summary["validTrades"]
+assert sum(d["locatedTrades"] for d in data["districts"] if not d.get("duplicate"))==summary["locatedTrades"]
 assert summary["locatedTrades"]<=summary["validTrades"]
 def route(r):
     u=urlparse(r.request.url)

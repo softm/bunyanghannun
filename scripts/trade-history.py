@@ -18,6 +18,13 @@ def targets(data):
         loc=api.locality(n.get("address",""))
         if loc:result[loc[0]].append((n,loc[1]))
     return result
+def scoped_targets(data,cache):
+    result=defaultdict(list)
+    for p,records in targets(data).items():result[cache.get("aliases",{}).get(p,p)].extend(records)
+    return result
+def applicable(cache,p,m):
+    period=cache.get("periods",{}).get(p,{})
+    return period.get("from","000000")<=m<=period.get("through","999999")
 def fresh(record,today,month):
     if not record or record.get("status")!="ready":return False
     try:age=(today-dt.date.fromisoformat(record["checked"])).days
@@ -28,7 +35,7 @@ def plan(cache,prefixes,months,today,limit):
     # Recent months first per district, round-robin among districts; failures rotate.
     per={}
     for p in prefixes:
-        per[p]=sorted((m for m in months if not fresh(cache.get("districts",{}).get(p,{}).get("months",{}).get(m),today,m)),key=lambda m:(attempts.get(p+"|"+m,0),months.index(m)))
+        per[p]=sorted((m for m in months if applicable(cache,p,m) and not fresh(cache.get("districts",{}).get(p,{}).get("months",{}).get(m),today,m)),key=lambda m:(attempts.get(p+"|"+m,0),months.index(m)))
     queue=[]
     while any(per.values()) and len(queue)<limit:
         order=sorted((p for p in per if per[p]),key=lambda p:(attempts.get(p+"|"+per[p][0],0),p not in api.PILOT,-len(prefixes[p]),p))
@@ -36,8 +43,12 @@ def plan(cache,prefixes,months,today,limit):
             if len(queue)>=limit:break
             queue.append((p,per[p].pop(0)))
     return queue
-def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=None,conflicts=None):
-    months=api.months_before(today,12);prefixes=targets(data);cache.setdefault("districts",{});cache.setdefault("attempts",{})
+def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=None,conflicts=None,metadata=None):
+    months=api.months_before(today,12);cache.setdefault("districts",{});cache.setdefault("attempts",{})
+    if metadata:
+        for k in ("aliases","periods"):cache[k]=metadata.get(k,{})
+        official_codes={**(official_codes or {}),**metadata.get("historical",{})}
+    prefixes=scoped_targets(data,cache)
     cache["sequence"]=cache.get("sequence",0);cache["version"]=1
     # Preserve historical results, including out-of-scope months and districts.
     official_codes=official_codes or {};conflicts=conflicts or {};cache["codeConflicts"]=conflicts;known=set(api.PILOT)|set(official_codes)|{p for p,d in cache["districts"].items() if d.get("code")}
@@ -53,12 +64,12 @@ def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=Non
     if any(p not in known for p,m in queue):
         extra=plan(cache,{p:v for p,v in prefixes.items() if p in known and p not in conflicts},months,today,limit)
         queue=list(dict.fromkeys(queue+extra))
-    audit={"targetDistricts":len(prefixes),"targetMonths":len(prefixes)*12,"attempted":[]}
+    audit={"targetDistricts":len(targets(data)),"targetMonths":len(targets(data))*12,"uniqueDistricts":len(prefixes),"uniqueApplicableMonths":sum(applicable(cache,p,m) for p in prefixes for m in months),"attempted":[]}
     start=time.monotonic();failures=0;code_blocked=False
     if key:
         for p,m in queue:
             if time.monotonic()-start>=seconds or failures>=3 or len(audit["attempted"])>=limit:break
-            if code_blocked and p not in known:continue
+            if (code_blocked and p not in known) or not applicable(cache,p,m):continue
             cache["sequence"]+=1;cache["attempts"][p+"|"+m]=cache["sequence"]
             d=cache["districts"].setdefault(p,{"months":{}})
             d.setdefault("attemptStatus",{})[m]={"date":today.isoformat(),"status":"pending"}
@@ -86,8 +97,8 @@ def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=Non
                 reason=str(e);d["attemptStatus"][m]={"date":today.isoformat(),"status":"error","reason":reason};audit["attempted"].append({"district":p,"month":m,"error":reason});failures+=1
                 if reason in ("http-429","api-22","request-budget-exhausted"):break
             time.sleep(.25)
-    audit["freshMonths"]=sum(fresh(d.get("months",{}).get(m),today,m) for p,d in cache["districts"].items() if p in prefixes and p not in conflicts for m in months)
-    audit["completeDistricts"]=sum(all(fresh(d.get("months",{}).get(m),today,m) for m in months) for p,d in cache["districts"].items() if p in prefixes and p not in conflicts)
+    audit["freshMonths"]=sum(fresh(d.get("months",{}).get(m),today,m) for p,d in cache["districts"].items() if p in prefixes and p not in conflicts for m in months if applicable(cache,p,m))
+    audit["completeDistricts"]=sum(all(fresh(d.get("months",{}).get(m),today,m) for m in months if applicable(cache,p,m)) for p,d in cache["districts"].items() if p in prefixes and p not in conflicts and any(applicable(cache,p,m) for m in months))
     return audit
 def address(prefix,row):
     dong=row.get("dong","");parcel=row.get("parcel","")
@@ -103,11 +114,11 @@ def rows_ready(cache,today,prefixes=None):
     for p,d in cache.get("districts",{}).items():
         if (prefixes is not None and p not in prefixes) or p in cache.get("codeConflicts",{}):continue
         for m,r in d.get("months",{}).items():
-            if m in api.months_before(today,12) and fresh(r,today,m):
+            if m in api.months_before(today,12) and applicable(cache,p,m) and fresh(r,today,m):
                 for row in r["rows"]:yield p,m,row
 def candidates(data,cache,today):
     # Prioritize single-parcel origins then actual same-district trades of requested floor-area classes.
-    groups=defaultdict(set);exact_groups=defaultdict(set);addresses={};district_targets=targets(data)
+    groups=defaultdict(set);exact_groups=defaultdict(set);addresses={};district_targets=scoped_targets(data,cache)
     for p,records in district_targets.items():
         for n,dong in records:
             a=origin(n)
@@ -141,12 +152,12 @@ def summarise(rows,months):
     return {"count":len(rows),"medianPrice":statistics.median(r["price"] for r in rows) if len(rows)>=3 else None,
       "recent":latest[:10],"trend":[{"month":m,"count":len(rs),"medianPrice":statistics.median(r["price"] for r in rs) if len(rs)>=3 else None} for m in reversed(months) for rs in [[r for r in rows if r["contractDate"][:7].replace("-","")==m]]]}
 def build(data,cache,registry,today):
-    months=api.months_before(today,12);prefixes=targets(data)
+    months=api.months_before(today,12);prefixes=scoped_targets(data,cache)
     index=defaultdict(list);all_count=0;located=0
     for p,m,r in rows_ready(cache,today,prefixes):
         all_count+=1;a=address(p,r);pt=point(registry,a)
         if pt:located+=1;index[int(r["area"])].append((p,a,pt,r))
-    result={"schemaVersion":1,"generatedAt":today.isoformat(),"sourceUrl":api.SOURCE,"months":months,"scope":"verified-parcel-radius-sample","coverage":{"targetDistricts":len(prefixes),"freshMonths":sum(fresh(d.get("months",{}).get(m),today,m) for p,d in cache.get("districts",{}).items() if p in prefixes and p not in cache.get("codeConflicts",{}) for m in months),"totalMonths":len(prefixes)*12,"validTrades":all_count,"locatedTrades":located},"notices":{}}
+    result={"schemaVersion":1,"generatedAt":today.isoformat(),"sourceUrl":api.SOURCE,"months":months,"scope":"verified-parcel-radius-sample","coverage":{"targetDistricts":len(prefixes),"freshMonths":sum(fresh(d.get("months",{}).get(m),today,m) for p,d in cache.get("districts",{}).items() if p in prefixes and p not in cache.get("codeConflicts",{}) for m in months if applicable(cache,p,m)),"totalMonths":sum(applicable(cache,p,m) for p in prefixes for m in months),"validTrades":all_count,"locatedTrades":located},"notices":{}}
     for p,records in prefixes.items():
         for n,dong in records:
             a=origin(n);pt=point(registry,a)
@@ -167,21 +178,28 @@ def build(data,cache,registry,today):
     return result
 def status_report(data,cache,registry,today,codes):
     months=api.months_before(today,12);prefixes=targets(data);districts=[]
-    code_map=codes.get("codes",{});provenance=codes.get("provenance",{});conflicts=codes.get("conflicts",{})
-    for p in sorted(prefixes):
+    code_map={**codes.get("codes",{}),**codes.get("historical",{})};provenance={**codes.get("provenance",{}),**{k:"historical" for k in codes.get("historical",{})}};conflicts=codes.get("conflicts",{})
+    aliases=cache.get("aliases",{});seen=set()
+    for label in sorted(prefixes):
+        p=aliases.get(label,label);duplicate=p in seen;seen.add(p)
         d=cache.get("districts",{}).get(p,{});records=d.get("months",{});details=[]
         code=code_map.get(p) or d.get("code") or api.PILOT.get(p)
         code_status="conflict" if p in conflicts else provenance.get(p,"cached" if code else "unverified")
         for m in months:
-            r=records.get(m);attempt=d.get("attemptStatus",{}).get(m,{})
+            r=records.get(m);attempt=d.get("attemptStatus",{}).get(m,{}) if applicable(cache,p,m) else {}
             state="missing" if not r or r.get("status")!="ready" else "fresh" if fresh(r,today,m) else "stale"
             if p in conflicts:state="conflict"
+            if not applicable(cache,p,m):state="not-applicable"
             rows=r.get("rows",[]) if state in ("fresh","stale") else []
             count=len(rows);located=sum(bool(point(registry,address(p,row))) for row in rows)
             counts=r.get("counts",{}) if r else {}
             details.append({"month":m,"state":state,"checked":r.get("checked") if r else None,"validTrades":count,"locatedTrades":located,"cancelledExcluded":counts.get("cancelled",0) if state in ("fresh","stale") else None,"cancellationUnknown":counts.get("cancellation-unknown",0) if state in ("fresh","stale") else None,"lastAttempt":attempt.get("date"),"attemptStatus":attempt.get("status"),"error":attempt.get("reason")})
-        districts.append({"name":p,"code":None if code_status=="conflict" else code,"codeStatus":code_status,"collectedMonths":sum(m["state"] in ("fresh","stale") for m in details),"freshMonths":sum(m["state"]=="fresh" for m in details),"validTrades":sum(m["validTrades"] for m in details),"locatedTrades":sum(m["locatedTrades"] for m in details),"months":details})
-    summary={"districts":len(districts),"targetMonths":len(districts)*12,"collectedMonths":sum(d["collectedMonths"] for d in districts),"freshMonths":sum(d["freshMonths"] for d in districts),"fileVerifiedDistricts":sum(d["codeStatus"] in ("both","mois","molit") for d in districts),"dualVerifiedDistricts":sum(d["codeStatus"]=="both" for d in districts),"conflicts":sum(d["codeStatus"]=="conflict" for d in districts),"validTrades":sum(d["validTrades"] for d in districts),"locatedTrades":sum(d["locatedTrades"] for d in districts),"cancelledExcluded":sum(m["cancelledExcluded"] or 0 for d in districts for m in d["months"]),"cancellationUnknown":sum(m["cancellationUnknown"] or 0 for d in districts for m in d["months"])}
+        districts.append({"name":label,"canonicalName":p,"duplicate":duplicate,"code":None if code_status=="conflict" else code,"codeStatus":code_status,"collectedMonths":sum(m["state"] in ("fresh","stale") for m in details),"freshMonths":sum(m["state"]=="fresh" for m in details),"validTrades":sum(m["validTrades"] for m in details),"locatedTrades":sum(m["locatedTrades"] for m in details),"months":details})
+    summary={"districts":len(districts),"targetMonths":len(districts)*12,"collectedMonths":sum(d["collectedMonths"] for d in districts),"freshMonths":sum(d["freshMonths"] for d in districts),"fileVerifiedDistricts":sum(d["codeStatus"] in ("both","mois","molit","historical") for d in districts),"dualVerifiedDistricts":sum(d["codeStatus"]=="both" for d in districts),"conflicts":sum(d["codeStatus"]=="conflict" for d in districts),"validTrades":sum(d["validTrades"] for d in districts if not d["duplicate"]),"locatedTrades":sum(d["locatedTrades"] for d in districts if not d["duplicate"]),"cancelledExcluded":sum(m["cancelledExcluded"] or 0 for d in districts if not d["duplicate"] for m in d["months"]),"cancellationUnknown":sum(m["cancellationUnknown"] or 0 for d in districts if not d["duplicate"] for m in d["months"])}
+    summary.update({"historicalDistricts":sum(d["codeStatus"]=="historical" for d in districts),
+       "uniqueDistricts":len(seen),"notApplicableMonths":sum(m["state"]=="not-applicable" for d in districts for m in d["months"]),
+       "uniqueApplicableMonths":sum(m["state"]!="not-applicable" for d in districts if not d["duplicate"] for m in d["months"]),
+       "uniqueCollectedMonths":sum(d["collectedMonths"] for d in districts if not d["duplicate"])})
     sources=[{"url":url,"checked":s.get("checked"),"sha256":s.get("sha256"),"codeCount":len(s.get("codes",{}))} for url,s in codes.get("sources",{}).items()]
     return {"schemaVersion":1,"generatedAt":today.isoformat(),"months":months,"summary":summary,"districts":districts,"codeSources":sources,"codeErrors":codes.get("errors",{})}
 def main():
@@ -197,7 +215,7 @@ def main():
         api.urllib.request.urlopen=bounded
         codes=read(a.district_codes,{}) if a.district_codes else {}
         official_codes=codes.get("codes",{}) if codes.get("sourceUrl")=="https://www.code.go.kr/stdcode/regCodeL.do" else {}
-        audit=collect(data,cache,today,os.getenv("RTMS_SERVICE_KEY") or os.getenv("DATA_GO_KR_SERVICE_KEY"),os.getenv("MOIS_SERVICE_KEY"),a.limit,a.seconds,official_codes,codes.get("conflicts",{}));audit["httpCalls"]=calls;write(a.cache,cache);write(a.out,audit);write(str(a.out)+".addresses.json",candidates(data,cache,today));print("HISTORY_AUDIT",json.dumps(audit,ensure_ascii=False))
+        audit=collect(data,cache,today,os.getenv("RTMS_SERVICE_KEY") or os.getenv("DATA_GO_KR_SERVICE_KEY"),os.getenv("MOIS_SERVICE_KEY"),a.limit,a.seconds,official_codes,codes.get("conflicts",{}),codes);audit["httpCalls"]=calls;write(a.cache,cache);write(a.out,audit);write(str(a.out)+".addresses.json",candidates(data,cache,today));print("HISTORY_AUDIT",json.dumps(audit,ensure_ascii=False))
     elif a.mode=="build":
         result=build(data,cache,read(a.registry,{}),today);write(a.out,result);print("RADIUS_COVERAGE",json.dumps(result["coverage"],ensure_ascii=False))
     else:

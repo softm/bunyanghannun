@@ -96,8 +96,8 @@ $("#reload").addEventListener("click", loadStatus);
 loadStatus();
 
 let tradeReport = null;
-const codeLabels = {both:"양 기관 일치",mois:"행정안전부 파일",molit:"국토교통부 파일",cached:"기존 확인 코드 · 파일 미검증",unverified:"미확인",conflict:"공식 코드 불일치"};
-const monthLabels = {fresh:"최신",stale:"갱신 필요",missing:"미수집",conflict:"코드 충돌"};
+const codeLabels = {historical:"폐지 이전 공식 코드",both:"양 기관 일치",mois:"행정안전부 파일",molit:"국토교통부 파일",cached:"기존 확인 코드 · 파일 미검증",unverified:"미확인",conflict:"공식 코드 불일치"};
+const monthLabels = {"not-applicable":"구역 변경 · 조회 대상 아님",fresh:"최신",stale:"갱신 필요",missing:"미수집",conflict:"코드 충돌"};
 const pct=(a,b)=>b>0 ? (100*a/b).toFixed(1)+"%" : "—";
 function elem(tag,text,cls){
   const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;
@@ -109,14 +109,14 @@ function renderTradeDistricts(){
     if(!d.name.includes(q))return false;
     if(filter==="missing")return d.months.some(m=>m.state==="missing"||m.state==="conflict");
     if(filter==="stale")return d.months.some(m=>m.state==="stale"||m.attemptStatus==="error");
-    if(filter==="unverified")return !["both","mois","molit"].includes(d.codeStatus);
-    if(filter==="ready")return d.freshMonths===tradeReport.months.length;
+    if(filter==="unverified")return !["both","mois","molit","historical"].includes(d.codeStatus);
+    if(filter==="ready")return d.freshMonths===d.months.filter(m=>m.state!=="not-applicable").length;
     return true;
   });
   $("#trade-result-count").textContent=items.length+"개 지역 / "+tradeReport.districts.length+"개 대상 지역";
   for(const d of items){
-    const details=elem("details",undefined,"trade-district"),summary=elem("summary");
-    summary.append(elem("b",d.name),elem("span",d.code?d.code+" · "+(codeLabels[d.codeStatus]||"미확인"):(codeLabels[d.codeStatus]||"미확인"),"district-meta"),elem("span",d.collectedMonths+"/"+tradeReport.months.length+"월 수집 ("+pct(d.collectedMonths,tradeReport.months.length)+") · 최신 "+d.freshMonths+"월 · 위치 "+pct(d.locatedTrades,d.validTrades),"district-meta"));
+    const details=elem("details",undefined,"trade-district"),summary=elem("summary"),applicable=d.months.filter(m=>m.state!=="not-applicable").length;
+    summary.append(elem("b",d.name),elem("span",d.code?d.code+" · "+(codeLabels[d.codeStatus]||"미확인"):(codeLabels[d.codeStatus]||"미확인"),"district-meta"),elem("span",d.collectedMonths+"/"+applicable+"월 수집 ("+pct(d.collectedMonths,applicable)+") · 최신 "+d.freshMonths+"월 · 위치 "+pct(d.locatedTrades,d.validTrades),"district-meta"));
     const missing=d.months.filter(m=>m.state==="missing"||m.state==="conflict").map(m=>m.month.slice(0,4)+"-"+m.month.slice(4));
     const list=elem("div",undefined,"month-list");
     for(const m of d.months){
@@ -128,6 +128,7 @@ function renderTradeDistricts(){
       if(m.attemptStatus==="error")card.append(elem("div","최근 시도 실패 · "+(m.lastAttempt||"미확인")+" · "+(m.error||"오류")));
       list.append(card);
     }
+    if(d.canonicalName && d.canonicalName!==d.name)summary.append(elem("span","공식 명칭: "+d.canonicalName,"district-meta"));
     details.append(summary,elem("p",missing.length?"미수집 월: "+missing.join(", "):"미수집 월 없음","trade-note"),list);host.append(details);
   }
   if(!items.length)host.append(elem("p","선택한 조건에 해당하는 지역이 없습니다.","trade-note"));
@@ -141,9 +142,9 @@ async function loadTradeStatus(){
     if(data.schemaVersion!==1||!Array.isArray(data.districts)||!Array.isArray(data.months)||!data.summary||!data.generatedAt)throw Error("미생성");
     tradeReport=data;const s=data.summary;
     $("#trade-months").textContent=formatCount(s.collectedMonths)+" / "+formatCount(s.targetMonths);
-    $("#trade-fresh").textContent="최신 "+formatCount(s.freshMonths)+"월 · 수집률 "+pct(s.collectedMonths,s.targetMonths);
+    $("#trade-fresh").textContent="최신 "+formatCount(s.freshMonths)+"월 · 수집률 "+pct(s.collectedMonths,s.targetMonths)+" · 변경 제외 "+formatCount(s.notApplicableMonths)+"월 · 중복 제외 실제 "+formatCount(s.uniqueCollectedMonths??s.collectedMonths)+"/"+formatCount(s.uniqueApplicableMonths??s.targetMonths)+"월";
     $("#trade-codes").textContent=formatCount(s.fileVerifiedDistricts)+" / "+formatCount(s.districts);
-    $("#trade-dual").textContent="양 기관 일치 "+formatCount(s.dualVerifiedDistricts)+"곳 · 충돌 "+formatCount(s.conflicts)+"곳";
+    $("#trade-dual").textContent="양 기관 일치 "+formatCount(s.dualVerifiedDistricts)+"곳 · 폐지 이전 "+formatCount(s.historicalDistricts)+"곳 · 충돌 "+formatCount(s.conflicts)+"곳";
     $("#trade-located").textContent=pct(s.locatedTrades,s.validTrades);
     $("#trade-trades").textContent=formatCount(s.locatedTrades)+" / "+formatCount(s.validTrades)+"건";
     $("#trade-cancelled").textContent=formatCount(s.cancelledExcluded)+"건";

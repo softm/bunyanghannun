@@ -35,12 +35,48 @@ def parse(raw,source=SOURCE):
             if (row["읍면동명"] or "").strip() or (row["리명"] or "").strip():continue
             code=row["법정동코드"].strip();name=" ".join((" ".join((row["시도명"] or "",row["시군구명"] or ""))).split())
         else:raise ValueError("unknown official source")
-        if not re.fullmatch(r"\d{5}00000",code):continue
+        if not re.fullmatch(r"\d{5}00000",code) or code[2:5]=="000":continue
+        if source==MOLIT and name=="세종특별자치시 세종시":name="세종특별자치시"
         if not re.fullmatch(r"[^ ]+(?: [^ ]+[시군구]){1,2}",name) and name!="세종특별자치시":continue
         candidates[name].add(code[:5])
     return {p:next(iter(c)) for p,c in candidates.items() if len(c)==1}
+# Effective dates: official Incheon reorganization law (2026-07-01),
+# Hwaseong city administrative district announcement (2026-02-01).
+RETIRED={"인천광역시 중구":"28110","인천광역시 동구":"28140","인천광역시 서구":"28260"}
+NEW_INCHEON=("제물포구","영종구","서해구","검단구")
+NEW_HWASEONG=("만세구","효행구","동탄구","병점구")
+def retired_codes(raw):
+    reader=csv.DictReader(decode(raw).splitlines(),delimiter="\t")
+    return {r["법정동명"].strip():r["법정동코드"][:5] for r in reader
+        if r["폐지여부"].strip()=="폐지" and r["법정동명"].strip() in RETIRED
+        and r["법정동코드"].strip()==RETIRED[r["법정동명"].strip()]+"00000"}
+def transitions(codes,provenance,sources):
+    aliases={};periods={};historical={}
+    for name,code in sources.get(SOURCE,{}).get("retired",{}).items():
+        if RETIRED.get(name)==code:
+            historical[name]=code;periods[name]={"through":"202606"}
+    for gu in NEW_INCHEON:
+        name="인천광역시 "+gu
+        if provenance.get(name)=="both":periods[name]={"from":"202607"}
+    for gu in NEW_HWASEONG:
+        name="경기도 화성시 "+gu
+        if provenance.get(name)=="both":
+            aliases["경기도 화성특례시 "+gu]=name;periods[name]={"from":"202602"}
+    # City-wide RTMS code is not interchangeable with newly introduced gu codes.
+    if any(p.startswith("경기도 화성시 ") for p in periods):periods["경기도 화성시"]={"through":"202601"}
+    return aliases,periods,historical
 def reconcile(sources):
-    a=sources.get(SOURCE,{}).get("codes",{});b=sources.get(MOLIT,{}).get("codes",{})
+    a=sources.get(SOURCE,{}).get("codes",{});raw_b=sources.get(MOLIT,{}).get("codes",{})
+    compact=defaultdict(list)
+    for name in a:compact[name.replace(" ","")].append(name)
+    b={}
+    for name,code in raw_b.items():
+        if code[2:]=="000":continue
+        if name=="세종특별자치시 세종시":name="세종특별자치시"
+        matches=compact[name.replace(" ","")]
+        canonical=matches[0] if len(matches)==1 else name
+        if canonical in b and b[canonical]!=code:raise ValueError("ambiguous MOLIT district")
+        b[canonical]=code
     conflicts={p:{"mois":a[p],"molit":b[p]} for p in a.keys()&b.keys() if a[p]!=b[p]}
     # A conflict is never resolved by precedence or guessed from adjacent region.
     codes={p:c for p,c in {**b,**a}.items() if p not in conflicts}
@@ -91,19 +127,24 @@ def main():
             previous=sources.get(source,{})
             try:age=(today-dt.date.fromisoformat(previous["checked"])).days
             except (KeyError,ValueError):age=999
-            if 0<=age<=7 and len(previous.get("codes",{}))>=200:continue
+            raw_path=path.parent/"code-source"/(slug+"-official-original.bin")
+            if 0<=age<=7 and len(previous.get("codes",{}))>=200 and previous.get("parserVersion")==2 and raw_path.exists() and hashlib.sha256(raw_path.read_bytes()).hexdigest()==previous.get("sha256"):
+                (evidence_dir/raw_path.name).write_bytes(raw_path.read_bytes());continue
             try:
                 raw=download(b,source);codes=parse(raw,source)
                 if len(codes)<200:raise ValueError("incomplete nationwide dataset")
                 digest=hashlib.sha256(raw).hexdigest()
                 (evidence_dir/(slug+"-official-original.bin")).write_bytes(raw)
-                sources[source]={"checked":today.isoformat(),"sha256":digest,"codes":codes}
+                raw_path.parent.mkdir(parents=True,exist_ok=True);raw_path.write_bytes(raw)
+                sources[source]={"checked":today.isoformat(),"sha256":digest,"codes":codes,"parserVersion":2}
+                if source==SOURCE:sources[source]["retired"]=retired_codes(raw)
                 print("DISTRICT_CODES",slug,len(codes),digest)
             except Exception as e:
                 errors[source]=type(e).__name__;print("DISTRICT_CODES_UNAVAILABLE",slug,type(e).__name__)
         b.close()
     codes,provenance,conflicts=reconcile(sources)
-    result={"sourceUrl":SOURCE,"checked":today.isoformat(),"sources":sources,"codes":codes,"provenance":provenance,"conflicts":conflicts,"errors":errors}
+    aliases,periods,historical=transitions(codes,provenance,sources)
+    result={"aliases":aliases,"periods":periods,"historical":historical,"sourceUrl":SOURCE,"checked":today.isoformat(),"sources":sources,"codes":codes,"provenance":provenance,"conflicts":conflicts,"errors":errors}
     # Legacy cache is not overwritten on a total failure. New official snapshots
     # replace their own source only after complete validation.
     if sources or not path.exists():

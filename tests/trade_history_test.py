@@ -59,6 +59,26 @@ class Test(unittest.TestCase):
     self.assertEqual(report["districts"][0]["months"][2]["state"],"missing")
     h.collect({"notices":[n]},cache,today,None,None)
     self.assertIn("202401",cache["districts"][prefix]["months"])
+ def test_administrative_transition_and_alias(self):
+    city="경기도 화성시 만세구";alias="경기도 화성특례시 만세구";old="인천광역시 서구";new="인천광역시 검단구"
+    raw="법정동코드\t법정동명\t폐지여부\n2826000000\t인천광역시 서구\t폐지\n".encode("cp949")
+    self.assertEqual(codes.retired_codes(raw),{old:"28260"})
+    sources={codes.SOURCE:{"codes":{city:"41591",new:"28290","세종특별자치시":"36110"},"retired":{old:"28260"}},codes.MOLIT:{"codes":{"경기도 화성시만세구":"41591",new:"28290","세종특별자치시 세종시":"36110","세종특별자치시":"36000"}}}
+    matched,prov,conflicts=codes.reconcile(sources)
+    self.assertEqual(len(conflicts),0);self.assertEqual(prov[city],"both");self.assertEqual(matched["세종특별자치시"],"36110")
+    aliases,periods,historical=codes.transitions(matched,prov,sources)
+    self.assertEqual(aliases[alias],city)
+    cache={"aliases":aliases,"periods":periods,"districts":{old:{"code":"28260","months":{"202611":record([row()]),"202606":record([row()])}}}}
+    prefixes={old:[1],new:[1],city:[1]}
+    self.assertNotIn((old,"202611"),h.plan(cache,prefixes,["202611","202606","202601"],today,99))
+    self.assertNotIn((new,"202606"),h.plan(cache,prefixes,["202611","202606","202601"],today,99))
+    self.assertNotIn((city,"202601"),h.plan(cache,prefixes,["202611","202606","202601"],today,99))
+    self.assertEqual([m for p,m,r in h.rows_ready(cache,today)],["202606"])
+    self.assertIn("202611",cache["districts"][old]["months"])
+    notices={"notices":[{**n,"address":p+" 반포동 10"} for p in (city,alias,old,new)]}
+    report=h.status_report(notices,cache,{},today,{"codes":matched,"provenance":prov,"historical":historical})
+    self.assertEqual(report["summary"]["districts"],4);self.assertEqual(report["summary"]["uniqueDistricts"],3)
+    self.assertEqual(report["summary"]["fileVerifiedDistricts"],4)
  def test_rotation(self):
     p={prefix:[1],"경기도 광명시":[1]}
     cache={"attempts":{prefix+"|202611":1}}
