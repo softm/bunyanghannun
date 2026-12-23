@@ -19,7 +19,7 @@ import {
   todayKey,
   toDateKey
 } from "./domain.js";
-import { unitPriceSummary, formatUnitPrice, selectCompared, COMPARE_LIMIT, comparableModels, sameAreaGroups, normaliseCompared, UNIT_SORT_MODES, unitSortValue } from "./compare.js";
+import { unitPriceSummary, formatUnitPrice, selectCompared, COMPARE_LIMIT, comparableModels, sameAreaGroups, normaliseCompared, UNIT_SORT_MODES, unitSortValue, sameAreaPriceDifferences, comparisonFromUrl, comparisonUrl } from "./compare.js";
 import { mountBottomAd } from "./adfit.js";
 
 const STORAGE = {
@@ -44,7 +44,8 @@ const state = {
   conditions: Object.fromEntries(["maxPrice","maxAveragePrice","minArea","maxArea","moveInBy"].map(key => [key, key === "moveInBy" ? normaliseMoveIn(urlParams.get(key)) : positiveNumber(urlParams.get(key)) || ""])),
   saved: new Set(readJson(STORAGE.saved, [])),
   compared: normaliseCompared(readJson(STORAGE.compared, null)),
-  compareArea: "",
+  sharedCompare: comparisonFromUrl(location.href),
+  compareArea: comparisonFromUrl(location.href)?.area||"",
   dataLoaded: false,
   seen: new Set(readJson(STORAGE.seen, [])),
   watch: sanitizeWatchProfile(readJson(STORAGE.watch, DEFAULT_WATCH_PROFILE)),
@@ -148,7 +149,7 @@ function bindEvents() {
   document.getElementById("emptyResetButton")?.addEventListener("click", resetFilters);
 
   document.getElementById("compareChoices").addEventListener("change", event=>{
-    const input=event.target.closest("[data-compare-id]");if(!input)return;
+    const input=event.target.closest("[data-compare-id]");if(!input||state.sharedCompare)return;
     const selected=new Set(state.compared||[]);
     if(input.checked&&selected.size>=COMPARE_LIMIT){input.checked=false;showToast("비교는 최대 4개 단지까지 가능합니다.");return;}
     if(input.checked)selected.add(input.dataset.compareId);else selected.delete(input.dataset.compareId);
@@ -156,6 +157,12 @@ function bindEvents() {
     [...document.querySelectorAll("[data-compare-id]")].find(e=>e.dataset.compareId===input.dataset.compareId)?.focus();
   });
   document.getElementById("compareArea").addEventListener("change",e=>{state.compareArea=e.target.value;renderComparison();document.getElementById("compareArea").focus();});
+  document.getElementById("shareCompare").addEventListener("click",shareComparison);
+  document.getElementById("exitSharedCompare").addEventListener("click",()=>{
+    state.sharedCompare=null;state.compareArea="";
+    const url=new URL(location.href);url.searchParams.delete("compare");url.searchParams.delete("compareArea");history.replaceState(history.state,"",url);
+    renderSaved();
+  });
   document.getElementById("compareTable").addEventListener("click", event=>{
     const button=event.target.closest("[data-compare-open]");if(button)openDetail(button.dataset.compareOpen);
   });
@@ -174,7 +181,7 @@ function bindEvents() {
   els.watchForm.addEventListener("submit", handleWatchSubmit);
   document.getElementById("disableWatchButton")?.addEventListener("click", disableWatch);
   els.prepareChecklist.addEventListener("change", persistChecklist);
-  window.addEventListener("popstate", () => setView(new URLSearchParams(location.search).get("view") || "feed", { history: false }));
+  window.addEventListener("popstate", () => {state.sharedCompare=comparisonFromUrl(location.href);if(state.sharedCompare)state.compareArea=state.sharedCompare.area;setView(state.sharedCompare?"saved":new URLSearchParams(location.search).get("view")||"feed",{history:false});});
 }
 
 async function loadData() {
@@ -311,29 +318,36 @@ function renderFeed() {
 function renderSaved() {
   const saved = sortNotices(state.notices.filter((notice) => state.saved.has(notice.id)));
   els.savedGrid.innerHTML = saved.map(renderNoticeCard).join("");
-  els.savedEmpty.hidden = saved.length > 0;
+  els.savedGrid.hidden=Boolean(state.sharedCompare);
+  els.savedEmpty.hidden = Boolean(state.sharedCompare)||saved.length > 0;
   els.savedCountBadge.textContent = String(saved.length);
-  persistJson(STORAGE.saved, [...state.saved]);
-  if(state.dataLoaded&&state.compared===null&&saved.length)state.compared=saved.slice(0,COMPARE_LIMIT).map(n=>n.id);
+  if(!state.sharedCompare)persistJson(STORAGE.saved, [...state.saved]);
+  if(!state.sharedCompare&&state.dataLoaded&&state.compared===null&&saved.length)state.compared=saved.slice(0,COMPARE_LIMIT).map(n=>n.id);
   renderComparison(saved);
 }
 function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.has(n.id)))){
   const panel=document.getElementById("comparisonPanel"),choices=document.getElementById("compareChoices"),table=document.getElementById("compareTable");
-  panel.hidden=!saved.length;
-  if(!saved.length){choices.innerHTML="";table.innerHTML="";if(state.dataLoaded&&state.saved.size===0){state.compared=null;persistJson(STORAGE.compared,null);}return;}
+  const shared=state.sharedCompare,shareButton=document.getElementById("shareCompare"),status=document.getElementById("sharedCompareStatus");
+  panel.hidden=!shared&&!saved.length;shareButton.disabled=true;
+  document.getElementById("compareShareFallback").hidden=true;
+  document.getElementById("exitSharedCompare").hidden=!shared;status.hidden=!shared;
   if(!state.dataLoaded)return;
-  state.compared=selectCompared(saved,state.compared);
-  persistJson(STORAGE.compared,state.compared);
-  const selected=saved.filter(n=>state.compared.includes(n.id));
+  if(!shared&&!saved.length){choices.innerHTML="";table.innerHTML="";if(state.saved.size===0){state.compared=null;persistJson(STORAGE.compared,null);}return;}
+  if(!shared){state.compared=selectCompared(saved,state.compared);persistJson(STORAGE.compared,state.compared);}
+  const selected=shared?shared.ids.map(id=>state.notices.find(n=>n.id===id)).filter(Boolean):saved.filter(n=>state.compared.includes(n.id));
+  if(shared)status.textContent="공유받은 비교표 · 최신 공고 기준 · 내 관심 단지는 변경되지 않습니다."+ (selected.length<shared.ids.length?" · "+(shared.ids.length-selected.length)+"건은 현재 공고에서 미확인":"");
+  shareButton.disabled=!selected.length;
+  shareButton.dataset.ids=JSON.stringify(selected.map(n=>n.id));
   const areaControl=document.getElementById("compareArea"),groups=sameAreaGroups(selected);
   if(!groups.includes(Number(state.compareArea)))state.compareArea="";
   areaControl.innerHTML='<option value="">전체 주택형</option>'+groups.map(g=>'<option value="'+g+'">전용 '+g+'㎡급</option>').join("");
   areaControl.value=state.compareArea;areaControl.disabled=!groups.length;
-  choices.innerHTML=saved.map(n=>`<label class="compare-choice"><input type="checkbox" data-compare-id="${escapeAttribute(n.id)}" ${state.compared.includes(n.id)?"checked":""}> <span>${escapeHtml(n.title)}</span></label>`).join("");
+  choices.innerHTML=shared?"":saved.map(n=>`<label class="compare-choice"><input type="checkbox" data-compare-id="${escapeAttribute(n.id)}" ${state.compared.includes(n.id)?"checked":""}> <span>${escapeHtml(n.title)}</span></label>`).join("");
   document.getElementById("compareCount").textContent=selected.length+"/4개 선택";
   if(!selected.length){table.innerHTML='<p class="detail-caution">비교할 관심 단지를 선택하세요.</p>';return;}
   const values=selected.map(n=>({n,price:unitPriceSummary(n)}));
-  const fields=state.compareArea?[["동일 전용면적급 분양가",v=>{const rows=comparableModels(v.n).filter(m=>m.group===Number(state.compareArea));return rows.length?rows.map(m=>m.housingType+" · "+m.area+"㎡ · "+formatPrice(m.price)+" ("+m.basis+")").join(" / "):"해당 주택형 없음";}],["전용 기준 평당가",v=>modelRates(v.n,state.compareArea,"exclusive")],["공급 기준 평당가",v=>modelRates(v.n,state.compareArea,"supply")],["가격 기준",v=>priceLabel(v.n)]]:[
+  const differences=state.compareArea?sameAreaPriceDifferences(selected,state.compareArea):new Map();
+  const fields=state.compareArea?[["동일 전용면적급 분양가",v=>{const rows=comparableModels(v.n).filter(m=>m.group===Number(state.compareArea));return rows.length?rows.map(m=>m.housingType+" · "+m.area+"㎡ · "+formatPrice(m.price)+" ("+m.basis+")").join(" / "):"해당 주택형 없음";}],["동일 가격 기준 최저액 대비",v=>{const rows=differences.get(v.n.id)||[];return rows.length?rows.map(r=>r.housingType+" · "+(r.difference? "+"+formatPrice(r.difference):"기준 최저액")).join(" / "):"동일 가격 기준 비교 대상 없음";}],["전용 기준 평당가",v=>modelRates(v.n,state.compareArea,"exclusive")],["공급 기준 평당가",v=>modelRates(v.n,state.compareArea,"supply")],["가격 기준",v=>priceLabel(v.n)]]:[
     ["분양가",v=>formatPriceRange(v.n)],["가격 기준",v=>priceLabel(v.n)],
     ["전용면적",v=>formatAreaRange(v.n)],["공급면적",v=>formatAreaRange({minAreaSquareMeter:v.n.minSupplyAreaSquareMeter,maxAreaSquareMeter:v.n.maxSupplyAreaSquareMeter})],
     ["전용 기준 평당가",v=>formatUnitPrice(v.price.exclusive)],["공급 기준 평당가",v=>formatUnitPrice(v.price.supply)],
@@ -345,6 +359,16 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
 }
 
 
+async function shareComparison(){
+ const b=document.getElementById("shareCompare");if(b.disabled)return;
+ const ids=JSON.parse(b.dataset.ids||"[]"),url=comparisonUrl(location.href,ids,state.compareArea);
+ const lines=[...document.querySelectorAll("#compareTable tr")].map(r=>[...r.querySelectorAll("th,td")].map(c=>c.textContent.trim()).join(" | "));
+ const text=["분양한눈 관심 단지 비교표",...lines,"가격 기준·공고 시점에 따라 달라질 수 있습니다.",url].join("\n");
+ try{if(navigator.share){await navigator.share({title:"분양한눈 비교표",text:lines.join("\n"),url});return;}}catch(e){if(e.name==="AbortError")return;}
+ try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);showToast("비교표와 공유 링크를 복사했어요.");return;}}catch{}
+ const fallback=document.getElementById("compareShareFallback"),area=document.getElementById("compareShareText");
+ fallback.hidden=false;area.value=text;area.focus();area.select();
+}
 function modelRates(n,group,key){const rows=comparableModels(n).filter(m=>m.group===Number(group)&&m[key]!=null);return rows.length?rows.map(m=>m.housingType+" · "+Math.round(m[key]).toLocaleString("ko-KR")+"만원/평").join(" / "):"산출 불가";}
 
 function renderNoticeCard(notice) {
@@ -633,7 +657,7 @@ function renderSourceStatus() {
 function openSourceDialog() { showDialog(els.sourceDialog); }
 
 function setInitialView() {
-  const requested = new URLSearchParams(location.search).get("view");
+  const requested = state.sharedCompare?"saved":new URLSearchParams(location.search).get("view");
   setView(["feed", "calendar", "saved", "prepare"].includes(requested) ? requested : "feed", { history: false });
 }
 

@@ -503,3 +503,13 @@ body:has(#feedView.active[data-mode=full]) {overflow:hidden}
 
 .compare-area { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:13px; margin:8px 0; }
 .compare-area select { max-width:100%; padding:7px; }
+
+.map-price-mode {position:absolute;left:10px;bottom:90px;display:flex;align-items:center;gap:6px;background:white;color:#173f6b;border-radius:8px;padding:5px 8px;font-size:12px;max-width:calc(100% - 25px)}
+.map-price-mode select {min-height:34px;max-width:140px;font-size:12px}
+#mapSheet:not([hidden]) ~ .map-price-mode {display:none}
+.compare-actions {display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.compare-actions button {min-height:40px;padding:8px 13px;border:1px solid #245888;border-radius:8px;color:#173f6b;background:white;font-weight:700}
+.compare-actions button:disabled {opacity:.45}
+#compareShareText {display:block;width:100%;margin:6px 0;padding:8px;resize:vertical}
+
+#savedGrid[hidden],#compareShareFallback[hidden],#exitSharedCompare[hidden],#sharedCompareStatus[hidden] {display:none!important}

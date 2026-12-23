@@ -19,12 +19,19 @@ function commonKind(r){
  const p=norm(r.etcPurps), k=String(r.exposPubuseGbCdNm??"").trim();
  if(k==="전유")return "exclusive";
  if(k!=="공용")return "unknown";
- // Never infer a residential common area merely because it is a common/main-building row.
- // Explicit classification or unambiguous individually allocated residential circulation only.
- if(/기타공용|주차장|관리사무소|경비실|기계실|전기실|주민공동시설|부대복리시설|커뮤니티/.test(p)&&!/주거공용/.test(p))return "other";
- if(/주거공용/.test(p)&&!/기타공용|주차장|관리사무소|기계실|전기실/.test(p))return "residential";
- const circulation=p.replace(/^(공동주택|아파트|연립주택|다세대주택)/,"").replace(/및/g,"");
- if(String(r.mainAtchGbCdNm??"").trim()==="주건축물"&&/^(?:계단실|계단|복도|승강기홀|승강기|엘리베이터홀|엘리베이터|공동현관)+$/.test(circulation)&&!/지하/.test(String(r.flrGbCdNm??"")))return "residential";
+ // Housing Supply Rules Art.21(5): residential common is above-ground
+ // shared residential area; underground and other facilities are excluded.
+ const floor=String(r.flrGbCdNm??"").trim(),above=/^지상(?:층)?$/.test(floor),below=/^지하(?:층)?$/.test(floor);
+ const main=String(r.mainAtchGbCdNm??"").trim()==="주건축물";
+ const explicitResidence=/주거공용/.test(p),other=/기타공용|주차장|관리사무소|경비실|기계실|전기실|주민공동시설|부대복리시설|커뮤니티/.test(p);
+ if(explicitResidence&&(below||other||/지하/.test(p)))return "unknown";
+ if(other)return "other";
+ if(below&&!/지상|주거공용/.test(p))return "other";
+ if(main&&!above&&/^지하(?:층)?(?:공용(?:면적)?|계단실|계단|복도|승강기홀|승강기|pit|층|및|과|공용부분)+$/.test(p))return "other";
+ if(explicitResidence)return "residential";
+ const circ=p.replace(/^(공동주택|아파트|연립주택|다세대주택)/,"").replace(/및|과/g,"");
+ // Explicit above-ground common wall or residential circulation, not generic common use.
+ if(main&&above&&circ!=="홀"&&/^(?:벽체(?:공용(?:면적)?)?|계단실|계단|복도|승강기홀|승강기|엘리베이터홀|엘리베이터|ev홀|공동현관|홀)+$/.test(circ))return "residential";
  return "unknown";
 }
 // Limit concurrency, pace requests and retain only safe diagnostics (never URLs, keys or raw rows).
@@ -157,7 +164,7 @@ export async function enrichRegisterSnapshot(data,key,fetcher=fetch,asOf=new Dat
    for(const n of notices){
     const r=matchRegisterModels(p,n,title,units,areas,asOf);evidence.push(r);
     if(r.status!=="matched")continue;
-    for(const m of n.models){const x=r.models.find(x=>x.housingType===m.housingType);m.commonArea=x.commonArea;m.supplyArea=x.supplyArea;m.registerAreaEvidence={method:"register-model-exact",noticeId:n.id,project:p.name,sourceUrl:REGISTER_SOURCE,responseSha256:digest,approvalDates:r.approvalDates,unitCount:x.unitCount,housingType:m.housingType,exclusiveArea:m.exclusiveArea,commonArea:x.commonArea,supplyArea:x.supplyArea};}
+    for(const m of n.models){const x=r.models.find(x=>x.housingType===m.housingType);m.commonArea=x.commonArea;m.supplyArea=x.supplyArea;m.registerAreaEvidence={method:"register-model-exact",noticeId:n.id,project:p.name,sourceUrl:REGISTER_SOURCE,responseSha256:digest,classificationRule:"housing-supply-rules-art21-5",approvalDates:r.approvalDates,unitCount:x.unitCount,housingType:m.housingType,exclusiveArea:m.exclusiveArea,commonArea:x.commonArea,supplyArea:x.supplyArea};}
     n.minSupplyAreaSquareMeter=Math.min(...n.models.map(m=>m.supplyArea));n.maxSupplyAreaSquareMeter=Math.max(...n.models.map(m=>m.supplyArea));n.areaVerification={status:"register-model-verified"};
    }
   }catch(e){const diagnostic=e.diagnostic||{reason:"internal-error"};for(const n of notices)evidence.push({id:n.id,status:"api-or-pagination-unavailable",diagnostic});if([401,403,429].includes(diagnostic.http)||["20","21","22","30","31","32"].includes(diagnostic.resultCode))blocked=diagnostic;}

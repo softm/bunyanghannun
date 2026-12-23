@@ -1,3 +1,4 @@
+import re
 """Isolated browser preview of the owner's Pages origin with local build assets.
 Only the existing site's path is intercepted; Naver SDK, map tiles and geocoder are real.
 No writes to Pages, no ads, no service workers, no synthetic map fixtures.
@@ -57,6 +58,13 @@ with sync_playwright() as p:
             page.screenshot(path=str(out/f"map-{width}.png"))
             if page.locator("#mapSheet").is_visible():
                 page.locator("#mapSheet button").first.click()
+            page.locator("#mapPriceMode").select_option("exclusive")
+            expect(page.locator(".salePin.price i").first).to_contain_text(re.compile("만/평|평당가 미확인"))
+            result["exclusiveMarker"]=page.locator(".salePin.price i").first.inner_text()
+            page.locator("#mapPriceMode").select_option("supply")
+            expect(page.locator(".salePin.price i").first).to_contain_text(re.compile("만/평|평당가 미확인"))
+            result["supplyMarker"]=page.locator(".salePin.price i").first.inner_text()
+            page.locator("#mapPriceMode").select_option("total")
             page.keyboard.press("Escape")
             page.locator("#browseModes [data-mode-choice=list]").click()
             page.locator("#noticeGrid .notice-open").first.click()

@@ -48,3 +48,33 @@ export function unitSortValue(notice,mode){
 export function normaliseCompared(value){
  return Array.isArray(value)?[...new Set(value.filter(v=>typeof v==="string"))].slice(0,COMPARE_LIMIT):null;
 }
+
+// Benchmark only within the same official price basis AND same nominal exclusive-area class.
+// Each model retains the published area; the benchmark is the lowest eligible model
+// from at least two distinct selected notices, not a sale/market valuation.
+export function sameAreaPriceDifferences(notices,group){
+ const result=new Map(),buckets=new Map();
+ for(const n of notices)for(const m of comparableModels(n).filter(m=>m.group===Number(group))){
+  const rows=buckets.get(m.basis)||[];rows.push({id:n.id,...m});buckets.set(m.basis,rows);
+ }
+ for(const rows of buckets.values()){
+  if(new Set(rows.map(r=>r.id)).size<2)continue;
+  const min=Math.min(...rows.map(r=>r.price));
+  for(const r of rows){const values=result.get(r.id)||[];values.push({...r,baseline:min,difference:r.price-min});result.set(r.id,values);}
+ }
+ return result;
+}
+export function comparisonFromUrl(url){
+ const p=new URL(url).searchParams;
+ const ids=[...new Set(p.getAll("compare").filter(id=>id.length>0&&id.length<=300&&!/[\u0000-\u001f]/.test(id)))].slice(0,COMPARE_LIMIT);
+ const area=p.get("compareArea")||"";
+ return ids.length?{ids,area:/^\d{1,3}$/.test(area)?area:""}:null;
+}
+export function comparisonUrl(url,ids,area){
+ const u=new URL(url);const demo=u.searchParams.get("demo")==="1";u.search="";u.hash="";
+ if(demo)u.searchParams.set("demo","1");
+ u.searchParams.set("view","saved");
+ for(const id of [...new Set(ids)].slice(0,COMPARE_LIMIT))if(typeof id==="string"&&id.length<=300&&id.length>0&&!/[\u0000-\u001f]/.test(id))u.searchParams.append("compare",id);
+ if(/^\d{1,3}$/.test(String(area)))u.searchParams.set("compareArea",String(area));
+ return u.toString();
+}

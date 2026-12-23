@@ -46,3 +46,10 @@ test("nearest register exclusive area is evidence only, never automatic match",(
  assert.equal(r.models[0].exclusiveDifference,-0.0054);
  assert.equal(r.models[0].status,"no-exact-exclusive-match");
 });
+
+test("explicit residential wall and ground circulation included, underground excluded; generic ground remains unknown",()=>{
+ const rs=[rows[0],row("공용",3,"벽체공용"),row("공용",17,"E/V홀 및 계단실"),{...row("공용",8,"지하계단실"),flrGbCdNm:"지하"},rows[2]];
+ assert.equal(check(title,[u],rs).models[0].supplyArea,79.9854);
+ assert.equal(check(title,[u],[...rs,row("공용",2,"공용")]).models[0].status,"ambiguous-unit-or-common-class");
+ assert.equal(check(title,[u],[...rs,{...row("공용",2,"주거공용"),flrGbCdNm:"지하"}]).models[0].status,"ambiguous-unit-or-common-class");
+});

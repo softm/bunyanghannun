@@ -42,3 +42,24 @@ test("per-pyeong sort uses source-specific minimum, missing last both directions
  assert.deepEqual(sortNotices([lh,b,a],"applyhomeUnitSupplyAsc").map(n=>n.id),["a","b","lh"]);
  assert.deepEqual(sortNotices([lh,b,a],"applyhomeUnitSupplyDesc").map(n=>n.id),["b","a","lh"]);
 });
+import {sameAreaPriceDifferences,comparisonFromUrl,comparisonUrl} from "../public/js/compare.js";
+import {markerLabel} from "../public/js/atlas.js";
+test("same-area price differences separate source basis and distinct notices",()=>{
+ const a={...base,id:"a"},b={...base,id:"b",models:[{...base.models[0],priceTenThousand:65000}]},lh={...base,id:"lh",source:"lh",priceBasis:"lh-average",models:[{...base.models[0],averagePriceTenThousand:1000}]};
+ const d=sameAreaPriceDifferences([a,b,lh],59);
+ assert.equal(d.get("a")[0].difference,0);assert.equal(d.get("b")[0].difference,15000);assert.equal(d.has("lh"),false);
+ assert.equal(sameAreaPriceDifferences([a,b],84).size,0);
+});
+test("share link contains only selected public IDs and group, sanitizes arbitrary parameters",()=>{
+ const before="https://example.com/bunyang/?q=private&view=feed";
+ const link=comparisonUrl(before,["a","b","a","c","d","e"],59);
+ assert.deepEqual(comparisonFromUrl(link),{ids:["a","b","c","d"],area:"59"});
+ assert.equal(new URL(link).searchParams.has("q"),false);
+ assert.equal(comparisonFromUrl("https://example.com/?compare=a&compareArea=bad").area,"");
+});
+test("map marker amount per pyeong respects verified basis, missing area, region/cluster",()=>{
+ assert.equal(markerLabel([base],false,13,"supply"),Math.round(unitPriceSummary(base).supply.min).toLocaleString("ko-KR")+"만/평");
+ assert.equal(markerLabel([base],true,13,"supply"),"권역");
+ assert.equal(markerLabel([base,base],false,13,"exclusive"),"2");
+ assert.equal(markerLabel([{}],false,13,"supply"),"평당가 미확인");
+});
