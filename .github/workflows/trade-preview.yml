@@ -1,0 +1,40 @@
+name: Isolated MOLIT apartment trade preview
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  trade-preview:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/bunyang-data-quality-and-explorer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: bunyang-isolated-audit-preview
+          run-id: 51350918187
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/trade-snapshot
+      - name: Collect bounded real sales in isolated snapshot
+        env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+          RTMS_SERVICE_KEY: ${{ secrets.RTMS_SERVICE_KEY }}
+          MOIS_SERVICE_KEY: ${{ secrets.MOIS_SERVICE_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/trade-evidence"
+          SNAP=$(find "$RUNNER_TEMP/trade-snapshot" -path '*/public/data/notices.json' | head -1)
+          test -n "$SNAP"
+          python scripts/collect-trades.py "$SNAP" "$RUNNER_TEMP/trade-evidence/trades.json" "$RUNNER_TEMP/trade-evidence/audit.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bunyang-trade-evidence
+          path: ${{ runner.temp }}/trade-evidence
+          retention-days: 7
