@@ -54,6 +54,14 @@ with sync_playwright() as p:
             result["tileImageResponses"]=sum(200<=status<300 and kind=="image" for _,status,kind in responses)
             assert result["tileImageResponses"]>0,"No live map image response"
             result["marker"]=page.locator(".salePin.price i").first.inner_text()
+            # The map SDK can attach markers to its own DOM. Explicitly use our
+            # bundled Korean glyph font rather than the SDK/OS generic sans-serif.
+            page.evaluate("async()=>{await document.fonts.load('800 13px \"SUIT Variable\"','대표 억만원');await document.fonts.ready}")
+            for selector in [".salePin.price i",".salePin span"]:
+                font=page.locator(selector).first.evaluate("(el)=>getComputedStyle(el).fontFamily")
+                assert "SUIT Variable" in font,font
+            result["markerKoreanFont"]=page.evaluate("document.fonts.check('800 13px \"SUIT Variable\"','대표 억만원')")
+            assert result["markerKoreanFont"]
             assert "억" in result["marker"] or "만" in result["marker"]
             page.screenshot(path=str(out/f"map-{width}.png"))
             if page.locator("#mapSheet").is_visible():

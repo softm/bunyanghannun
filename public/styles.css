@@ -451,11 +451,11 @@ body:has(#feedView.active[data-mode=full]) {overflow:hidden}
 #mapSheet button+button {text-align:left;width:calc(100% - 50px);font-size:13px;padding:8px}
 #mapSheet strong {display:block;font-size:16px;margin-bottom:4px}
 .salePin {position:relative;width:48px;height:48px;display:grid;place-items:center}
-.salePin i {display:grid;place-items:center;background:#075e60;color:white;width:32px;height:32px;border:2px solid white;border-radius:50% 50% 50% 4px;box-shadow:0 2px 6px #182e4566;font:800 13px sans-serif}
+.salePin i {display:grid;place-items:center;background:#075e60;color:white;width:32px;height:32px;border:2px solid white;border-radius:50% 50% 50% 4px;box-shadow:0 2px 6px #182e4566;font:800 13px "SUIT Variable",Pretendard,"Noto Sans KR",sans-serif}
 .salePin.dot i {width:15px;height:15px;font-size:0;border-radius:50%}
 .salePin.picked i {background:#245888;transform:scale(1.2);animation:pinPulse .26s}
 @keyframes pinPulse {50%{transform:scale(1.5)}}
-.salePin span {position:absolute;bottom:46px;width:max-content;max-width:155px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:white;color:#173f6b;border-radius:8px;padding:6px;font:700 12px sans-serif}
+.salePin span {position:absolute;bottom:46px;width:max-content;max-width:155px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:white;color:#173f6b;border-radius:8px;padding:6px;font:700 12px "SUIT Variable",Pretendard,"Noto Sans KR",sans-serif}
 .salePin.bookmarked:after {content:"";position:absolute;right:1px;top:2px;width:12px;height:17px;background:#ffb739;clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%)}
 .locate {flex-shrink:0;padding:0 8px}
 #mapSheet .period {display:block;color:#075e60;margin-bottom:4px}

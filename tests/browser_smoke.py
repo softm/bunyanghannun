@@ -185,6 +185,7 @@ try:
             for _ in range(4): page.locator("#mapTools .plus").click()
             expect(page.locator(".salePin.price i").first).to_be_visible()
             assert "억" in page.locator(".salePin.price i").first.inner_text()
+            assert "SUIT Variable" in page.locator(".salePin.price i").first.evaluate("(el)=>getComputedStyle(el).fontFamily")
             page.locator("#mapPriceMode").select_option("exclusive")
             expect(page.locator(".salePin.price i").first).to_contain_text("만/평")
             page.locator("#mapPriceMode").select_option("supply")
