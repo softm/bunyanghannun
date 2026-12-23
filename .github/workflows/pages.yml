@@ -102,7 +102,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/bunyang-audit/repo" "$RUNNER_TEMP/bunyang-audit/evidence"
           curl --fail --silent --show-error --location --max-time 60 https://softm.github.io/bunyanghannun/data/notices.json -o "$RUNNER_TEMP/bunyang-audit/evidence/baseline.json"
-          cp -R public scripts tests package.json server "$RUNNER_TEMP/bunyang-audit/repo/"
+          cp -R public scripts tests package.json server .github "$RUNNER_TEMP/bunyang-audit/repo/"
           rm "$RUNNER_TEMP/bunyang-audit/repo/public/data/notices.json"
       - name: Collect official notices only into isolated copy
         env:
@@ -139,5 +139,6 @@ jobs:
           path: |
             ${{ runner.temp }}/bunyang-audit/evidence/
             ${{ runner.temp }}/bunyang-audit/repo/dist/
+            ${{ runner.temp }}/bunyang-audit/repo/public/data/notices.json
           retention-days: 7
           if-no-files-found: warn
