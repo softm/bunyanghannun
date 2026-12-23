@@ -164,6 +164,45 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  register-model-preview:
+    # Replay immutable #101 official snapshot; no production collection/cache/deploy.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/bunyang-data-quality-and-explorer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: bunyang-isolated-audit-preview
+          run-id: 51340904690
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/register-snapshot
+      - name: Match completed projects to official register in isolated snapshot
+        env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/register-evidence"
+          SNAP=$(find "$RUNNER_TEMP/register-snapshot" -path '*/public/data/notices.json' | head -1)
+          test -n "$SNAP"
+          cp "$SNAP" "$RUNNER_TEMP/register-evidence/after.json"
+          node scripts/register-model-review.mjs "$RUNNER_TEMP/register-evidence/after.json" "$RUNNER_TEMP/register-evidence/model-review.json"
+          node scripts/audit-notices.mjs "$SNAP" "$RUNNER_TEMP/register-evidence/after.json" "$RUNNER_TEMP/register-evidence/audit.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bunyang-register-model-evidence
+          path: ${{ runner.temp }}/register-evidence
+          retention-days: 7
+
   address-audit:
     # Reproduce the exact 591-row snapshot from successful run 88; no production reads/writes or collection.
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/bunyang-data-quality-and-explorer' && contains(github.event.pull_request.labels.*.name, 'address-audit')

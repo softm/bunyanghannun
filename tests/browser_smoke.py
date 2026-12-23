@@ -22,6 +22,8 @@ def row(id, title, start, end, area, price, month):
                 models=[dict(housingType="084.9200A",exclusiveArea=area,supplyArea=area+25,priceTenThousand=price)],
                 tags=["분양주택"],officialUrl="https://www.applyhome.co.kr/")
 rows=[row("a","검증 A",0,2,84.92,45000,"2029-03"),row("b","검증 B",3,4,59.92,30000,"2028-01"),row("c","마감 C",-10,-5,84.92,20000,"2027-01")]
+rows[1]["models"][0]["housingType"]="059.9200A"
+rows[2]["models"][0]["housingType"]="084.9200A"
 rows[0]["models"][0].update(commonArea=25,areaEvidence=dict(method="original-api",page=2,attachmentUrl="https://static.applyhome.co.kr/ai/aia/getAtchmnfl.do",originalUrl="https://www.applyhome.co.kr/"))
 lh=row("lh","LH 평균 검증",1,3,59.98,50200,"2029-07")
 lh.update(source="lh",sourceName="LH청약플러스",priceBasis="lh-average",minPriceTenThousand=None,maxPriceTenThousand=None,minAveragePriceTenThousand=50200,maxAveragePriceTenThousand=50200,models=[dict(housingType="59A",exclusiveArea=59.98,averagePriceTenThousand=50200)])
@@ -99,12 +101,22 @@ try:
             page.locator("#savedTab" if width>=680 else ".bottom-nav [data-view-target=saved]").click()
             page.locator('#compareChoices [data-compare-id="b"]').check()
             expect(page.locator("#compareCount")).to_have_text("2/4개 선택")
+            page.locator("#compareArea").select_option("59")
+            expect(page.locator("#compareTable")).to_contain_text("동일 전용면적급 분양가")
+            expect(page.locator("#compareTable")).to_contain_text("해당 주택형 없음")
+            expect(page.locator("#compareTable")).to_contain_text("3억원")
+            page.reload()
+            expect(page.locator("#compareCount")).to_have_text("2/4개 선택")
+            expect(page.locator('#compareChoices [data-compare-id="b"]')).to_be_checked()
             expect(page.locator("#compareTable [data-compare-open]")).to_have_text(["검증 A","검증 B"])
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
             page.locator('#savedGrid [data-card-id="b"] .save-button').click()
             expect(page.locator("#compareCount")).to_have_text("1/4개 선택")
             page.locator("#feedTab" if width>=680 else ".bottom-nav [data-view-target=feed]").click()
             page.locator("#browseModes [data-mode-choice=list]").click()
+            page.locator("#sortSelect").select_option("applyhomeUnitSupplyAsc")
+            expect(page.locator("#noticeGrid h3")).to_have_text(["검증 B","검증 A","LH 평균 검증"])
+            expect(page.locator("#noticeGrid")).to_contain_text("공급 기준 최저 평당가")
             page.locator("#sortSelect").select_option("priceAsc")
             expect(page.locator("#noticeGrid h3")).to_have_text(["검증 B","검증 A","LH 평균 검증"])
             page.locator("#phaseFilters [data-phase=all]").click()

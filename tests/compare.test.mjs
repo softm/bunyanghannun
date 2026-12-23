@@ -24,3 +24,21 @@ test("compare selection excludes removed, duplicate and excess saved IDs",()=>{
  const saved=["a","b","c","d","e"].map(id=>({id}));
  assert.deepEqual(selectCompared(saved,["x","a","a","b","c","d","e"]),["a","b","c","d"]);
 });
+import {comparableModels,sameAreaGroups,normaliseCompared,unitSortValue} from "../public/js/compare.js";
+import {sortNotices} from "../public/js/domain.js";
+test("same nominal class preserves exact area, each model price and distinct basis",()=>{
+ const a={...base,models:[{...base.models[0],exclusiveArea:59.98},{...base.models[1],exclusiveArea:84.99}]};
+ assert.deepEqual(sameAreaGroups([a]),[59,84]);
+ assert.equal(comparableModels(a)[0].area,59.98);
+ assert.equal(comparableModels(a)[0].price,50000);
+ assert.deepEqual(normaliseCompared(["a",null,"a","b"]),["a","b"]);
+ assert.equal(normaliseCompared({bad:true}),null);
+ assert.deepEqual(normaliseCompared([]),[]);
+});
+test("per-pyeong sort uses source-specific minimum, missing last both directions",()=>{
+ const a={...base,id:"a"}, b={...base,id:"b",models:[{...base.models[0],priceTenThousand:60000}]};
+ const lh={...base,id:"lh",source:"lh",priceBasis:"lh-average",models:[{...base.models[0],averagePriceTenThousand:1000}]};
+ assert.equal(unitSortValue(lh,"applyhomeUnitSupplyAsc"),null);
+ assert.deepEqual(sortNotices([lh,b,a],"applyhomeUnitSupplyAsc").map(n=>n.id),["a","b","lh"]);
+ assert.deepEqual(sortNotices([lh,b,a],"applyhomeUnitSupplyDesc").map(n=>n.id),["b","a","lh"]);
+});

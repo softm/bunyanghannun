@@ -19,12 +19,13 @@ import {
   todayKey,
   toDateKey
 } from "./domain.js";
-import { unitPriceSummary, formatUnitPrice, selectCompared, COMPARE_LIMIT } from "./compare.js";
+import { unitPriceSummary, formatUnitPrice, selectCompared, COMPARE_LIMIT, comparableModels, sameAreaGroups, normaliseCompared, UNIT_SORT_MODES, unitSortValue } from "./compare.js";
 import { mountBottomAd } from "./adfit.js";
 
 const STORAGE = {
   watch: "bunyanghannun:watch:v1",
   saved: "bunyanghannun:saved:v1",
+  compared: "bunyanghannun:compared:v1",
   seen: "bunyanghannun:seen:v1",
   checklist: "bunyanghannun:checklist:v1"
 };
@@ -39,10 +40,12 @@ const state = {
   type: urlParams.get("type") || "전체",
   phase: allowedPhases.has(urlParams.get("phase")) ? urlParams.get("phase") : "active",
   query: urlParams.get("q") || "",
-  sort: ["deadline", "recent", "title", "priceAsc", "priceDesc", "averagePriceAsc", "averagePriceDesc", "areaAsc", "areaDesc", "moveInAsc", "moveInDesc"].includes(urlParams.get("sort")) ? urlParams.get("sort") : "deadline",
+  sort: ["deadline", "recent", "title", "priceAsc", "priceDesc", "averagePriceAsc", "averagePriceDesc", "areaAsc", "areaDesc", "moveInAsc", "moveInDesc", ...Object.keys(UNIT_SORT_MODES)].includes(urlParams.get("sort")) ? urlParams.get("sort") : "deadline",
   conditions: Object.fromEntries(["maxPrice","maxAveragePrice","minArea","maxArea","moveInBy"].map(key => [key, key === "moveInBy" ? normaliseMoveIn(urlParams.get(key)) : positiveNumber(urlParams.get(key)) || ""])),
   saved: new Set(readJson(STORAGE.saved, [])),
-  compared: null,
+  compared: normaliseCompared(readJson(STORAGE.compared, null)),
+  compareArea: "",
+  dataLoaded: false,
   seen: new Set(readJson(STORAGE.seen, [])),
   watch: sanitizeWatchProfile(readJson(STORAGE.watch, DEFAULT_WATCH_PROFILE)),
   calendarEvents: [],
@@ -152,6 +155,7 @@ function bindEvents() {
     state.compared=[...selected];renderComparison();
     [...document.querySelectorAll("[data-compare-id]")].find(e=>e.dataset.compareId===input.dataset.compareId)?.focus();
   });
+  document.getElementById("compareArea").addEventListener("change",e=>{state.compareArea=e.target.value;renderComparison();document.getElementById("compareArea").focus();});
   document.getElementById("compareTable").addEventListener("click", event=>{
     const button=event.target.closest("[data-compare-open]");if(button)openDetail(button.dataset.compareOpen);
   });
@@ -180,6 +184,7 @@ async function loadData() {
   const envelope = await response.json();
   if (!Array.isArray(envelope.notices)) throw new Error("Invalid notice data envelope");
   state.envelope = envelope;
+  state.dataLoaded = true;
   state.notices = envelope.notices.filter((notice) => notice?.id && notice?.title && NOTICE_TYPES.includes(notice.type) && !isRentalNotice(notice)).map(sanitiseNotice);
   state.calendarEvents = buildCalendarEvents(state.notices);
   const nearest = state.calendarEvents.find((event) => event.date >= todayKey()) || state.calendarEvents.at(-1);
@@ -309,20 +314,26 @@ function renderSaved() {
   els.savedEmpty.hidden = saved.length > 0;
   els.savedCountBadge.textContent = String(saved.length);
   persistJson(STORAGE.saved, [...state.saved]);
-  if(state.compared===null&&saved.length)state.compared=saved.slice(0,COMPARE_LIMIT).map(n=>n.id);
+  if(state.dataLoaded&&state.compared===null&&saved.length)state.compared=saved.slice(0,COMPARE_LIMIT).map(n=>n.id);
   renderComparison(saved);
 }
 function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.has(n.id)))){
   const panel=document.getElementById("comparisonPanel"),choices=document.getElementById("compareChoices"),table=document.getElementById("compareTable");
   panel.hidden=!saved.length;
-  if(!saved.length){choices.innerHTML="";table.innerHTML="";state.compared=null;return;}
+  if(!saved.length){choices.innerHTML="";table.innerHTML="";if(state.dataLoaded&&state.saved.size===0){state.compared=null;persistJson(STORAGE.compared,null);}return;}
+  if(!state.dataLoaded)return;
   state.compared=selectCompared(saved,state.compared);
+  persistJson(STORAGE.compared,state.compared);
   const selected=saved.filter(n=>state.compared.includes(n.id));
+  const areaControl=document.getElementById("compareArea"),groups=sameAreaGroups(selected);
+  if(!groups.includes(Number(state.compareArea)))state.compareArea="";
+  areaControl.innerHTML='<option value="">전체 주택형</option>'+groups.map(g=>'<option value="'+g+'">전용 '+g+'㎡급</option>').join("");
+  areaControl.value=state.compareArea;areaControl.disabled=!groups.length;
   choices.innerHTML=saved.map(n=>`<label class="compare-choice"><input type="checkbox" data-compare-id="${escapeAttribute(n.id)}" ${state.compared.includes(n.id)?"checked":""}> <span>${escapeHtml(n.title)}</span></label>`).join("");
   document.getElementById("compareCount").textContent=selected.length+"/4개 선택";
   if(!selected.length){table.innerHTML='<p class="detail-caution">비교할 관심 단지를 선택하세요.</p>';return;}
   const values=selected.map(n=>({n,price:unitPriceSummary(n)}));
-  const fields=[
+  const fields=state.compareArea?[["동일 전용면적급 분양가",v=>{const rows=comparableModels(v.n).filter(m=>m.group===Number(state.compareArea));return rows.length?rows.map(m=>m.housingType+" · "+m.area+"㎡ · "+formatPrice(m.price)+" ("+m.basis+")").join(" / "):"해당 주택형 없음";}],["전용 기준 평당가",v=>modelRates(v.n,state.compareArea,"exclusive")],["공급 기준 평당가",v=>modelRates(v.n,state.compareArea,"supply")],["가격 기준",v=>priceLabel(v.n)]]:[
     ["분양가",v=>formatPriceRange(v.n)],["가격 기준",v=>priceLabel(v.n)],
     ["전용면적",v=>formatAreaRange(v.n)],["공급면적",v=>formatAreaRange({minAreaSquareMeter:v.n.minSupplyAreaSquareMeter,maxAreaSquareMeter:v.n.maxSupplyAreaSquareMeter})],
     ["전용 기준 평당가",v=>formatUnitPrice(v.price.exclusive)],["공급 기준 평당가",v=>formatUnitPrice(v.price.supply)],
@@ -333,6 +344,8 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
   table.innerHTML=`<table class="compare-table"><caption class="sr-only">관심 단지 면적·분양가 비교표</caption><thead><tr><th scope="col">항목</th>${values.map(({n})=>`<th scope="col"><button type="button" data-compare-open="${escapeAttribute(n.id)}">${escapeHtml(n.title)}</button></th>`).join("")}</tr></thead><tbody>${fields.map(([label,get])=>`<tr><th scope="row">${escapeHtml(label)}</th>${values.map(v=>`<td>${escapeHtml(get(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
 
+
+function modelRates(n,group,key){const rows=comparableModels(n).filter(m=>m.group===Number(group)&&m[key]!=null);return rows.length?rows.map(m=>m.housingType+" · "+Math.round(m[key]).toLocaleString("ko-KR")+"만원/평").join(" / "):"산출 불가";}
 
 function renderNoticeCard(notice) {
   const phase = getNoticePhase(notice);
@@ -352,6 +365,7 @@ function renderNoticeCard(notice) {
           <span class="schedule-cell"><small>접수 기간</small><strong>${escapeHtml(formatDateRange(notice.applyStart, notice.applyEnd))}</strong></span>
           <span class="schedule-cell"><small>${priceLabel(notice)}</small><strong>${escapeHtml(formatPriceRange(notice))}</strong></span>
         </span>
+        ${UNIT_SORT_MODES[state.sort]?'<p class="card-location">'+(UNIT_SORT_MODES[state.sort].area==="supply"?"공급":"전용")+' 기준 최저 평당가: '+(unitSortValue(notice,state.sort)==null?"산출 불가":Math.round(unitSortValue(notice,state.sort)).toLocaleString("ko-KR")+"만원/평")+'</p>':""}
         <span class="tag-row">${tags.map((tag) => `<span>#${escapeHtml(tag)}</span>`).join("")}</span>
       </button>
       <footer class="card-footer"><span>${notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : escapeHtml(notice.provider || "공식 분양")} · 전용 ${formatAreaRange(notice)} <small class="area-status ${areaVerification(notice).tone}">${escapeHtml(areaVerification(notice).label)}</small></span>${(notice.sites?.length || areaOf(notice)) ? `<button class="locate" data-locate="${escapeAttribute(notice.id)}">${notice.sites?.length?"지도 보기":"권역 보기"}</button>` : notice.sites?.length ? "" : '<small>좌표 미확인</small>'}<button class="save-button ${saved ? "saved" : ""}" type="button" data-save-notice="${escapeAttribute(notice.id)}" aria-label="${saved ? "관심 단지에서 삭제" : "관심 단지로 저장"}" aria-pressed="${saved}">${saved ? "♥" : "♡"}</button></footer>
@@ -382,6 +396,8 @@ function handleNoticeGridClick(event) {
 function toggleSaved(id) {
   if (state.saved.has(id)) {
     state.saved.delete(id);
+    if(state.compared)state.compared=state.compared.filter(v=>v!==id);
+    persistJson(STORAGE.compared,state.compared);
     showToast("관심 단지에서 뺐어요.");
   } else {
     state.saved.add(id);
@@ -442,6 +458,7 @@ function openDetail(id) {
       formatPrice(notice.priceBasis === "lh-average" ? model.averagePriceTenThousand : model.priceTenThousand)
     ].filter(Boolean).join(" · "))).join("")}</div></section>` : ""}
     ${(notice.models||[]).filter(m=>m.areaVariants?.length).map(m=>`<section class="detail-section"><h3>${escapeHtml(m.housingType)} 세부 타입별 면적</h3><div class="detail-facts">${m.areaVariants.map(v=>renderFact(v.subtype,"전용 "+v.exclusiveArea+"㎡ · 주거공용 "+v.commonArea+"㎡ · 공급 "+v.supplyArea+"㎡")).join("")}</div><p class="detail-caution">세부 타입에 따라 면적이 다릅니다. <a href="${escapeAttribute(safeOfficialUrl(m.areaVariants[0].areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">현재 공식 공고문 · ${escapeHtml(evidencePosition(m.areaVariants[0].areaEvidence))}</a></p></section>`).join("")}
+    ${(notice.models||[]).filter(m=>m.registerAreaEvidence).map(m=>`<p class="detail-caution"><a href="https://www.data.go.kr/data/15134735/openapi.do" target="_blank" rel="noopener">${escapeHtml(m.housingType)} 건축물대장 전유·주거공용 근거</a> · 동일 면적 검증 ${m.registerAreaEvidence.unitCount}세대</p>`).join("")}
     ${(notice.models||[]).filter(m=>m.areaEvidence).map(m=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">${escapeHtml(m.housingType)} 면적 근거 · ${escapeHtml(evidencePosition(m.areaEvidence))}</a>${["original-api","original-pdf"].includes(m.areaEvidence.method)?` · <a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.originalAttachmentUrl||m.areaEvidence.originalUrl))}" target="_blank" rel="noopener">최초 공고 참조${m.areaEvidence.originalPosition?" · "+escapeHtml(evidencePosition(m.areaEvidence.originalPosition)):""}</a>`:""}</p>`).join("")}
     ${(notice.models||[]).filter(m=>m.areaEvidence?.planChange).map(m=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">사업계획 변경표 · ${escapeHtml(evidencePosition(m.areaEvidence.planChange))}</a> · ${escapeHtml(m.applicationHousingType)} → ${escapeHtml(m.housingType)}</p>`).join("")}
     ${areaVerification(notice).tone==="unknown"?`<p class="detail-caution">${escapeHtml(areaReasonLabels[notice.areaVerification?.reason||notice.areaVerification?.status]||"검증 가능한 면적 원문을 확인해 주세요.")} · <a href="${escapeAttribute(safeOfficialUrl(notice.areaVerification?.attachmentUrl||notice.officialUrl))}" target="_blank" rel="noopener">공식 원문 확인</a></p>`:""}

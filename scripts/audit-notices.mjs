@@ -1,4 +1,5 @@
 // Compare the production baseline and isolated fresh snapshot; never mutate either.
+import {validRegisterEvidence} from "./register-model-review.mjs";
 import { validAttachment, typeKey, originalNotice } from "./applyhome-areas.mjs";
 import { pathToFileURL } from "node:url";
 import { readFile, writeFile } from "node:fs/promises";
@@ -51,6 +52,7 @@ export function audit(old, fresh) {
       if(!Array.isArray(v)||v.length<2||m.supplyArea!=null||m.commonArea!=null||new Set(v.map(r=>r.subtype)).size!==v.length||new Set(v.map(r=>r.areaEvidence?.variantGroup)).size!==1||!v.some(r=>Math.abs(r.exclusiveArea-m.exclusiveArea)<0.00015)||v.some(r=>!label.test(r.subtype)||r.areaEvidence?.method!=="official-table-variant"||r.areaEvidence?.subtype!==r.subtype||!r.areaEvidence?.variantGroup||typeKey(r.areaEvidence?.housingType)!==typeKey(m.housingType)))issues.push({id:n.id,field:"areaVariants",reason:"invalid variant group"});
     }
     for(const m of (n.models||[]).flatMap(m=>Array.isArray(m.areaVariants)&&m.areaVariants.length?m.areaVariants.map(v=>({...m,...v})): [m])){
+      if(m.registerAreaEvidence&&!validRegisterEvidence(n,m))issues.push({id:n.id,field:"registerAreaEvidence",reason:"invalid register model evidence"});
       const e=m.areaEvidence;if(!e)continue;
       const loc=Number.isInteger(e.page)&&e.page>0||Number.isInteger(e.section)&&e.section>=0;
       const original=e.method==="original-api", other=byId.get(e.originalNoticeId);

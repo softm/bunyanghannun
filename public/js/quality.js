@@ -62,6 +62,7 @@ export function areaVerification(notice) {
   const complete=office?models.length>0&&models.every(m=>positiveNumber(m.buildingSubtotalArea)):positiveNumber(notice.minSupplyAreaSquareMeter)&&positiveNumber(notice.maxSupplyAreaSquareMeter)&&(!models.length||models.every(m=>positiveNumber(m.supplyArea)||m.areaVariants?.length>1&&m.areaVariants.every(v=>positiveNumber(v.supplyArea)))||Boolean(notice.documentSupplyEvidence));
   if(notice.supersededBy)return {label:"후속 정정공고 확인",tone:"unknown"};
   if(!complete)return {label:office?"오피스텔 면적 미확인":"공급면적 미확인",tone:"unknown"};
+  if(models.length&&models.every(m=>m.registerAreaEvidence?.method==="register-model-exact"))return {label:"건축물대장 주택형 검증",tone:"verified"};
   if(models.some(m=>m.areaVariants?.length>1))return {label:"세부 타입 면적 원문 검증",tone:"verified"};
   if(models.some(m=>m.areaEvidence?.planChange))return {label:"사업계획 변경 확인",tone:"verified"};
   if(notice.documentSupplyEvidence||models.length&&models.every(m=>m.areaEvidence&&m.areaEvidence.method!=="original-api"))return {label:office?"오피스텔 원문 검증":"면적 원문 검증",tone:"verified"};

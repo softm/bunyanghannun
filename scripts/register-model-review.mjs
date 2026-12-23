@@ -1,0 +1,122 @@
+import {readFile,writeFile} from "node:fs/promises";
+import {createHash} from "node:crypto";
+import {pathToFileURL} from "node:url";
+import {positiveNumber} from "../public/js/quality.js";
+const base="https://apis.data.go.kr/1613000/BldRgstHubService/";
+export const REGISTER_SOURCE="https://www.data.go.kr/data/15134735/openapi.do";
+export const projects=[
+ {name:"그린힐스아파트",address:"서울특별시 동대문구 답십리동 75-18 그린힐스아파트",sigunguCd:"11230",bjdongCd:"10500",bun:"0075",ji:"0018",ids:["2026940010"]},
+ {name:"디엠그레이스서초",address:"서울특별시 서초구 방배동 952-2",sigunguCd:"11650",bjdongCd:"10100",bun:"0952",ji:"0002",ids:["2026940121","2026940063"]},
+ {name:"연수서해그랑블5단지",address:"인천광역시 연수구 동춘동 1148-1 연수 서해그랑블 5단지",sigunguCd:"28185",bjdongCd:"10500",bun:"1148",ji:"0001",ids:["2025940314"]}
+];
+const norm=v=>String(v??"").replace(/[^가-힣a-zA-Z0-9]/g,"").toLowerCase();
+const round=v=>Math.round(v*10000)/10000;
+const equal=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<0.00005;
+const date=v=>/^\d{8}$/.test(String(v??""))&&Number.isFinite(Date.parse(String(v).replace(/^(\d{4})(\d{2})(\d{2})$/,"$1-$2-$3")));
+const unitKey=r=>r.hoNm?JSON.stringify([String(r.dongNm??"").trim(),String(r.hoNm).trim()]):null;
+const isResidential=r=>/^(공동주택|아파트|연립주택|다세대주택)$/.test(String(r.mainPurpsCdNm??"").trim())||/^(아파트|연립주택|다세대주택)$/.test(String(r.etcPurps??"").trim());
+function commonKind(r){
+ const p=norm(r.etcPurps), k=String(r.exposPubuseGbCdNm??"").trim();
+ if(k==="전유")return "exclusive";
+ if(k!=="공용")return "unknown";
+ // Never infer a residential common area merely because it is a common/main-building row.
+ // Explicit classification or unambiguous individually allocated residential circulation only.
+ if(/기타공용|주차장|관리사무소|경비실|기계실|전기실|주민공동시설|부대복리시설|커뮤니티/.test(p)&&!/주거공용/.test(p))return "other";
+ if(/주거공용/.test(p)&&!/기타공용|주차장|관리사무소|기계실|전기실/.test(p))return "residential";
+ if(String(r.mainAtchGbCdNm??"").trim()==="주건축물"&&/^(계단실|계단|복도|승강기|엘리베이터|승강기홀|엘리베이터홀|공동현관|계단실및복도|계단및복도|계단실복도)$/.test(p)&&!/지하/.test(String(r.flrGbCdNm??"")))return "residential";
+ return "unknown";
+}
+export async function fetchRegisterRows(project,endpoint,key,fetcher=fetch){
+ const {sigunguCd,bjdongCd,bun,ji}=project;
+ let total=null, rows=[];
+ for(let page=1;page<=30;page++){
+  const u=new URL(base+endpoint);u.search=new URLSearchParams({sigunguCd,bjdongCd,bun,ji,platGbCd:"0",serviceKey:key,_type:"json",pageNo:String(page),numOfRows:"100"});
+  const res=await fetcher(u,{signal:AbortSignal.timeout(15000)});
+  if(!res.ok)throw Error("http-response");
+  const j=await res.json(),h=j.response?.header,b=j.response?.body,c=Number(b?.totalCount);
+  if(!["00","0","0000"].includes(String(h?.resultCode))||!Number.isSafeInteger(c)||c<0||c>3000||total!==null&&c!==total)throw Error("invalid-response");
+  total=c;const item=b.items?.item, pageRows=Array.isArray(item)?item:item?[item]:[];
+  if(pageRows.length!==Math.min(100,total-rows.length))throw Error("incomplete-page");
+  rows.push(...pageRows);
+  if(rows.length===total)return rows;
+ }
+ throw Error("page-limit");
+}
+export function matchRegisterModels(project,notice,title,units,areas,asOf){
+ const output={id:notice.id,status:"unverified",models:[],counts:{titles:title.length,units:units.length,areaRows:areas.length},classification:{}};
+ const approvalDates=[...new Set(title.map(r=>String(r.useAprDay)))].sort();
+ if(!title.length||title.some(r=>norm(r.bldNm)!==norm(project.name)||!date(r.useAprDay)||String(r.useAprDay)>asOf||String(r.useAprDay)>String(notice.publishedAt??"").replaceAll("-",""))){output.status="title-or-approval-mismatch";return output;}
+ output.approvalDates=approvalDates;
+ const inProject=r=>!r.bldNm||norm(r.bldNm)===norm(project.name);
+ const byUnit=new Map(), duplicates=new Set(), perUnit=new Map(), distinctRows=new Set();
+ for(const r of units){const k=unitKey(r);if(!k||title.length>1&&!String(r.dongNm??"").trim()||!inProject(r)){output.status="unit-identity-mismatch";return output;}if(byUnit.has(k))duplicates.add(k);byUnit.set(k,r);}
+ if(duplicates.size){output.status="duplicate-unit-key";return output;}
+ for(const r of areas){
+  const fingerprint=JSON.stringify(r);if(distinctRows.has(fingerprint)){output.status="duplicate-area-row";return output;}distinctRows.add(fingerprint);
+  const k=unitKey(r),kind=commonKind(r);output.classification[kind]=(output.classification[kind]||0)+1;
+  if(!k||!byUnit.has(k)||!inProject(r)){output.status="unmatched-area-row";return output;}
+  if(!perUnit.has(k))perUnit.set(k,[]);perUnit.get(k).push(r);
+ }
+ if([...byUnit.keys()].some(k=>!perUnit.get(k)?.some(r=>commonKind(r)==="exclusive"))){output.status="incomplete-unit-area-coverage";return output;}
+ for(const m of notice.models||[]){
+  const exact=positiveNumber(m.exclusiveArea),model={housingType:m.housingType,exclusiveArea:exact,status:"no-exact-exclusive-match",unitCount:0};
+  if(m.supplyArea||m.areaVariants?.length||!exact){model.status="already-known-or-variant";output.models.push(model);continue;}
+  const candidates=[];
+  for(const [k,u] of byUnit){
+   const rows=perUnit.get(k)||[], ex=rows.filter(r=>commonKind(r)==="exclusive");
+   const sum=ex.reduce((a,r)=>a+(positiveNumber(r.area)||0),0);
+   if(equal(sum,exact))candidates.push({u,rows,ex});
+  }
+  model.unitCount=candidates.length;
+  if(candidates.length){
+   const commonValues=[];
+   for(const {u,rows,ex} of candidates){
+    // Exposed unit header and explicit residential exclusive record must agree in identity/area.
+    // Some header endpoints omit area; the joined exclusive row is authoritative then.
+    if(!isResidential(u)&&!ex.every(isResidential)||ex.some(r=>!isResidential(r)||!positiveNumber(r.area))||positiveNumber(u.area)&&!equal(positiveNumber(u.area),exact)||rows.some(r=>commonKind(r)==="unknown"||!positiveNumber(r.area))){model.status="ambiguous-unit-or-common-class";break;}
+    const common=round(rows.filter(r=>commonKind(r)==="residential").reduce((a,r)=>a+Number(r.area),0));
+    if(!(common>0)){model.status="no-explicit-residential-common";break;}
+    commonValues.push(common);
+   }
+   if(commonValues.length===candidates.length){
+    if(new Set(commonValues).size!==1)model.status="conflicting-same-exclusive-common";
+    else if(notice.models.filter(x=>equal(positiveNumber(x.exclusiveArea),exact)).length!==1)model.status="ambiguous-same-exclusive-housing-types";
+    else Object.assign(model,{status:"matched",commonArea:commonValues[0],supplyArea:round(exact+commonValues[0])});
+   }
+  }
+  output.models.push(model);
+ }
+ output.status=output.models.length&&output.models.every(m=>m.status==="matched")?"matched":"unverified-models";
+ return output;
+}
+export function validRegisterEvidence(n,m){
+ const e=m.registerAreaEvidence;
+ return e&&projects.some(p=>p.ids.includes(n.id.split(":")[2])&&p.address===n.address&&p.name===e.project)&&n.source==="applyhome"&&e.method==="register-model-exact"&&e.noticeId===n.id&&e.housingType===m.housingType&&e.sourceUrl===REGISTER_SOURCE&&/^[a-f0-9]{64}$/.test(e.responseSha256)&&Array.isArray(e.approvalDates)&&e.approvalDates.length>0&&e.approvalDates.every(d=>date(d)&&d<=String(n.publishedAt).replaceAll("-",""))&&Number.isInteger(e.unitCount)&&e.unitCount>0&&equal(e.exclusiveArea,m.exclusiveArea)&&e.commonArea===m.commonArea&&e.supplyArea===m.supplyArea&&m.commonArea>0&&equal(m.exclusiveArea+m.commonArea,m.supplyArea);
+}
+export async function enrichRegisterSnapshot(data,key,fetcher=fetch,asOf=new Date().toISOString().slice(0,10).replaceAll("-","")){
+ const evidence=[];
+ if(!key)return {status:"no-key",evidence};
+ for(const p of projects){
+  const notices=data.notices.filter(n=>n.source==="applyhome"&&!n.stale&&!n.supersededBy&&!n.minSupplyAreaSquareMeter&&n.address===p.address&&p.ids.includes(n.id.split(":")[2]));
+  if(!notices.length)continue;
+  try{
+   const [title,units,areas]=await Promise.all(["getBrTitleInfo","getBrExposInfo","getBrExposPubuseAreaInfo"].map(e=>fetchRegisterRows(p,e,key,fetcher)));
+   const digest=createHash("sha256").update(JSON.stringify([title,units,areas])).digest("hex");
+   for(const n of notices){
+    const r=matchRegisterModels(p,n,title,units,areas,asOf);evidence.push(r);
+    if(r.status!=="matched")continue;
+    for(const m of n.models){const x=r.models.find(x=>x.housingType===m.housingType);m.commonArea=x.commonArea;m.supplyArea=x.supplyArea;m.registerAreaEvidence={method:"register-model-exact",noticeId:n.id,project:p.name,sourceUrl:REGISTER_SOURCE,responseSha256:digest,approvalDates:r.approvalDates,unitCount:x.unitCount,housingType:m.housingType,exclusiveArea:m.exclusiveArea,commonArea:x.commonArea,supplyArea:x.supplyArea};}
+    n.minSupplyAreaSquareMeter=Math.min(...n.models.map(m=>m.supplyArea));n.maxSupplyAreaSquareMeter=Math.max(...n.models.map(m=>m.supplyArea));n.areaVerification={status:"register-model-verified"};
+   }
+  }catch{for(const n of notices)evidence.push({id:n.id,status:"api-or-pagination-unavailable"});}
+ }
+ return {status:"reviewed",evidence};
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ const [input,output]=process.argv.slice(2);if(!input||!output)throw Error("input and evidence paths required");
+ const data=JSON.parse(await readFile(input,"utf8"));const result=await enrichRegisterSnapshot(data,process.env.DATA_GO_KR_SERVICE_KEY);
+ await writeFile(output,JSON.stringify(result,null,2)+"\n");
+ if(result.status==="no-key")throw Error("Official key unavailable");
+ await writeFile(input,JSON.stringify(data,null,2)+"\n");
+ console.log("REGISTER_MODEL_REVIEW",JSON.stringify(result));
+}

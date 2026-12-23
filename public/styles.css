@@ -500,3 +500,6 @@ body:has(#feedView.active[data-mode=full]) {overflow:hidden}
 @media(max-width:560px){.comparison-panel{padding:12px}.compare-table th,.compare-table td{min-width:132px}.compare-table th:first-child{min-width:96px}}
 
 .compare-table caption { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+
+.compare-area { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:13px; margin:8px 0; }
+.compare-area select { max-width:100%; padding:7px; }

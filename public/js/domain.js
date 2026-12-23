@@ -1,3 +1,4 @@
+import { UNIT_SORT_MODES, unitSortValue } from "./compare.js";
 import { normaliseMoveIn, positiveNumber } from "./quality.js";
 
 export const REGIONS = [
@@ -155,7 +156,10 @@ export function sortNotices(notices, mode = "deadline", now = new Date()) {
     if (av === null || bv === null) return av === bv ? 0 : av === null ? 1 : -1;
     return desc ? bv-av : av-bv;
   };
+  const spec=UNIT_SORT_MODES[mode];
+  const rates=spec?new Map(notices.map(n=>[n,unitSortValue(n,mode)])):null;
   return [...notices].sort((a, b) => {
+    if(spec){const av=rates.get(a),bv=rates.get(b);return av==null||bv==null?av===bv?0:av==null?1:-1:spec.desc?bv-av:av-bv;}
     if (mode === "priceAsc" || mode === "priceDesc") return numeric(a,b,"minPriceTenThousand",mode === "priceDesc");
     if (mode === "averagePriceAsc" || mode === "averagePriceDesc") return numeric(a,b,"minAveragePriceTenThousand",mode === "averagePriceDesc");
     if (mode === "areaAsc" || mode === "areaDesc") return numeric(a,b,"minAreaSquareMeter",mode === "areaDesc");

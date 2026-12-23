@@ -25,5 +25,26 @@ export function formatUnitPrice(range){
 }
 export function selectCompared(saved,requested,limit=COMPARE_LIMIT){
  const ids=new Set(saved.map(n=>n.id));
- return [...new Set(requested||[])].filter(id=>ids.has(id)).slice(0,limit);
+ return [...new Set(Array.isArray(requested)?requested:[])].filter(id=>ids.has(id)).slice(0,limit);
+}
+
+// Same nominal exclusive-m² class, retaining exact model area/type and price basis.
+export function comparableModels(notice){
+ const summary=unitPriceSummary(notice);
+ return summary.rows.flatMap((r,i)=>{
+  const m=notice.models[i], area=positiveNumber(m.exclusiveArea);
+  const price=positiveNumber(notice.source==="lh"?m.averagePriceTenThousand:m.priceTenThousand);
+  return r.exclusive&&area&&price?[{housingType:m.housingType,group:Math.floor(area),area,price,exclusive:r.exclusive,supply:r.supply,basis:summary.basis}]:[];
+ });
+}
+export function sameAreaGroups(notices){
+ return [...new Set(notices.flatMap(n=>comparableModels(n).map(m=>m.group)))].sort((a,b)=>a-b);
+}
+export const UNIT_SORT_MODES=Object.fromEntries(["applyhome","lh"].flatMap(source=>["exclusive","supply"].flatMap(area=>["Asc","Desc"].map(dir=>[source+"Unit"+area[0].toUpperCase()+area.slice(1)+dir,{source,area,desc:dir==="Desc"}]))));
+export function unitSortValue(notice,mode){
+ const spec=UNIT_SORT_MODES[mode];
+ return spec&&notice.source===spec.source?unitPriceSummary(notice)[spec.area]?.min??null:null;
+}
+export function normaliseCompared(value){
+ return Array.isArray(value)?[...new Set(value.filter(v=>typeof v==="string"))].slice(0,COMPARE_LIMIT):null;
 }
