@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {attachRadiusTrades,radiusComparison,validCoverage,coordinateLabel} from "../public/js/trade-radius.js";
+import {attachRadiusTrades,radiusComparison,validCoverage,coordinateLabel,validateBreakdown,reliabilityNotes} from "../public/js/trade-radius.js";
 const n={id:"a",title:"분양",source:"applyhome",address:"서울특별시 서초구 반포동 10",areaBasis:"exclusive-v2",models:[{housingType:"84A",exclusiveArea:84.92,priceTenThousand:60000}]};
 const months=["202611","202610","202609","202608","202607","202606","202605","202604","202603","202602","202601","202512"];
 function envelope(){const t={apartment:"기존",address:"서울특별시 서초구 반포동 11",locationId:"a".repeat(24),distanceKm:2,area:84.2,price:50000,floor:7,contractDate:"2026-11-15",buildYear:2020,tradeType:"중개거래"};const r={count:3,medianPrice:50000,recent:[t,t,t],trend:[...months].reverse().map(month=>({month,count:month==="202611"?3:0,medianPrice:month==="202611"?50000:null}))};return {schemaVersion:1,scope:"verified-parcel-radius-sample",sourceUrl:"https://www.data.go.kr/data/15126468/openapi.do",generatedAt:"2026-12-23",months,notices:{a:{originAddress:n.address,groups:{"84":{"3":r,"5":structuredClone(r)}}}}};}
@@ -23,4 +23,20 @@ test("verified coverage, sample quality and signed comparisons preserve unknowns
  attachRadiusTrades([row],e,"2026-12-23");
  const bad=radiusComparison(row,84,3);assert.equal(bad.trade.distanceKm,null);assert.equal(bad.trade.parcelCount,null);assert.equal(bad.trade.coordinateVerification,null);assert.equal(bad.snapshot.coverage,null);
  assert.equal(validCoverage({totalMonths:3,freshMonths:3,readyMonths:2,validTrades:1,locatedTrades:1}),null);
+});
+
+test("validated quartiles, histogram and mutually exclusive bins fail closed independently",()=>{
+ const r={count:5,medianPrice:30000,distribution:{minPrice:10000,q1:20000,q3:40000,maxPrice:50000,histogram:[{lower:10000,upper:35000,count:3},{lower:35000,upper:60000,count:2}]},buildYears:[{year:2020,count:2,medianPrice:null},{year:2010,count:3,medianPrice:30000}],distanceBands:[{fromKm:0,toKm:1,count:3,medianPrice:20000},{fromKm:1,toKm:3,count:2,medianPrice:null}]};
+ const good=validateBreakdown(r,3,2026);
+ assert.equal(good.distribution.q1,20000);assert.equal(good.buildYears[1].medianPrice,30000);assert.equal(good.distanceBands[1].count,2);
+ for(const change of [x=>x.distribution.q1=40000,x=>x.distribution.histogram[1].count=1,x=>x.distribution.histogram[1].lower=30000]){
+  const bad=structuredClone(r);change(bad);assert.equal(validateBreakdown(bad,3,2026).distribution,null);
+ }
+ r.buildYears[0].medianPrice=40000;r.distanceBands[1].fromKm=0;
+ assert.equal(validateBreakdown(r,3,2026).buildYears,null);assert.equal(validateBreakdown(r,3,2026).distanceBands,null);
+ assert.equal(validateBreakdown({count:3,medianPrice:5},1,2026).distribution,null);
+});
+test("reliability flags are evidence-based, not investment ratings",()=>{
+ const notes=reliabilityNotes({count:4,parcelCount:1,coordinateVerification:{"forward-reverse":0}}, {districtCoverage:{freshMonths:1,totalMonths:2},coverage:{freshMonths:1,totalMonths:2,locatedTrades:2,validTrades:10},originVerification:"forward-only"});
+ assert.ok(notes.some(x=>x.includes("5건 미만")));assert.ok(notes.some(x=>x.includes("미수집")));assert.ok(notes.some(x=>x.includes("교차 검증")));
 });

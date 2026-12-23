@@ -9,6 +9,33 @@ export function validCoverage(c){
  if(c.readyMonths!==undefined&&(!count(c.readyMonths)||c.readyMonths<c.freshMonths||c.readyMonths>c.totalMonths))return null;
  return {totalMonths:c.totalMonths,freshMonths:c.freshMonths,readyMonths:c.readyMonths??null,validTrades:c.validTrades,locatedTrades:c.locatedTrades,district:typeof c.district==="string"?c.district:null};
 }
+// Optional additive fields are validated independently; legacy snapshots remain readable.
+export function validateBreakdown(r,radius,latestYear){
+ const d=r.distribution,b=d?.histogram;
+ const validD=r.count>=5&&d&&[d.minPrice,d.q1,d.q3,d.maxPrice].every(validPrice)&&d.minPrice<=d.q1&&d.q1<=r.medianPrice&&r.medianPrice<=d.q3&&d.q3<=d.maxPrice&&Array.isArray(b)&&b.length>=1&&b.length<=9&&b.every((x,i)=>x&&count(x.lower)&&count(x.upper)&&x.upper>x.lower&&count(x.count)&&(i===0||b[i-1].upper===x.lower))&&b[0].lower<=d.minPrice&&d.minPrice<b[0].upper&&b[0].count>0&&b.at(-1).lower<=d.maxPrice&&d.maxPrice<b.at(-1).upper&&b.at(-1).count>0&&b.reduce((a,x)=>a+x.count,0)===r.count;
+ const segment=x=>x&&count(x.count)&&(x.count>=3?validPrice(x.medianPrice):x.medianPrice===null)&&(!validD||x.medianPrice===null||x.medianPrice>=d.minPrice&&x.medianPrice<=d.maxPrice);
+ const y=r.buildYears,validY=Array.isArray(y)&&y.length<=200&&y.every((x,i)=>segment(x)&&x.count>0&&Number.isInteger(x.year)&&x.year>1800&&x.year<latestYear&&(i===0||y[i-1].year>x.year))&&y.reduce((a,x)=>a+x.count,0)===r.count;
+ const bands=r.distanceBands,ends=[1,3,5].filter(n=>n<=radius);
+ const validB=Array.isArray(bands)&&bands.length===ends.length&&bands.every((x,i)=>segment(x)&&x.fromKm===(ends[i-1]||0)&&x.toKm===ends[i])&&bands.reduce((a,x)=>a+x.count,0)===r.count;
+ return {distribution:validD?d:null,buildYears:validY?y:null,distanceBands:validB?bands:null};
+}
+export function reliabilityNotes(trade,snapshot){
+ const notes=[];
+ if(trade.count<5)notes.push("5건 미만 · 분위수 및 가격 분포 산출 보류");
+ else if(trade.count<10)notes.push("10건 미만 · 표본 변화에 민감");
+ if(trade.parcelCount===null)notes.push("필지 수 미확인");
+ else if(trade.parcelCount<3)notes.push("3필지 미만 · 일부 단지에 표본 집중 가능");
+ const c=snapshot.districtCoverage,g=snapshot.coverage;
+ if(!c)notes.push("해당 시군구 수집률 미확인");
+ else if(c.freshMonths<c.totalMonths)notes.push("해당 시군구 미수집·갱신 필요 월 존재");
+ if(g&&g.freshMonths<g.totalMonths)notes.push("전체 대상지역 수집 미완료");
+ if(!g||!g.validTrades)notes.push("전체 좌표 확인률 미확인");
+ else if(g.locatedTrades<g.validTrades)notes.push("좌표 미확인 거래 제외");
+ if(snapshot.originVerification!=="forward-reverse")notes.push("기준 단지 정·역검색 교차 검증 미확인");
+ if(!trade.coordinateVerification)notes.push("표본 좌표 검증 구분 미확인");
+ else if(trade.coordinateVerification["forward-reverse"]<trade.count)notes.push("표본 일부 또는 전체 정·역검색 교차 검증 미확인");
+ return notes.length?notes:["현재 확인된 수집·좌표 항목에서 추가 경고 없음"];
+}
 function quality(r,radius){
  const v=r.coordinateVerification,d=r.distanceKm;
  const validV=v&&verificationKinds.every(k=>count(v[k]))&&verificationKinds.reduce((sum,k)=>sum+v[k],0)===r.count;
@@ -35,7 +62,7 @@ export function attachRadiusTrades(notices,data,today){
     if(!r||!Number.isInteger(r.count)||r.count<0||(r.count>=3?!validPrice(r.medianPrice):r.medianPrice!==null)||!Array.isArray(r.trend)||r.trend.length!==12||!Array.isArray(r.recent)||r.recent.length!==Math.min(r.count,10))continue;
     if(!r.trend.every((t,i)=>t.month===data.months[11-i]&&Number.isInteger(t.count)&&t.count>=0&&(t.count>=3?validPrice(t.medianPrice):t.medianPrice===null))||r.trend.reduce((s,t)=>s+t.count,0)!==r.count)continue;
     if(!r.recent.every(t=>typeof t.apartment==="string"&&typeof t.address==="string"&&t.address!==row.originAddress&&/^[a-f0-9]{24}$/.test(t.locationId)&&Number.isFinite(t.distanceKm)&&t.distanceKm>=0&&t.distanceKm<=radius&&validPrice(t.price)&&Number.isFinite(t.area)&&Math.floor(t.area)===+g&&Number.isInteger(t.floor)&&Number.isInteger(t.buildYear)&&/^\d{4}-\d{2}-\d{2}$/.test(t.contractDate)&&t.contractDate<=today&&t.buildYear<+t.contractDate.slice(0,4)&&data.months.includes(t.contractDate.slice(0,7).replace("-",""))&&t.cancelled!==true))continue;
-    clean[radius]={...r,...quality(r,radius),recent:r.recent.map(t=>({...t,coordinateVerification:verificationKinds.includes(t.coordinateVerification)?t.coordinateVerification:"unverified"}))};
+    clean[radius]={...r,...quality(r,radius),...validateBreakdown(r,radius,+data.months[0].slice(0,4)+1),recent:r.recent.map(t=>({...t,coordinateVerification:verificationKinds.includes(t.coordinateVerification)?t.coordinateVerification:"unverified"}))};
    }
    if(Object.keys(clean).length)groups[g]=clean;
   }

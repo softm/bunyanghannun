@@ -427,7 +427,32 @@ def coordinate_verification(registry,a):
     if r.get("validation")=="official-dual-code-forward-reverse" and r.get("officialLegalCode")==r.get("reverseLegalCode") and r.get("reverseLot"):return "forward-reverse"
     if r.get("validation")=="official-alias-forward":return "official-alias"
     return "forward-only"
-def summarise(rows,months):
+def price_distribution(rows):
+    # Inclusive linear interpolation (type 7); small groups do not expose ranges.
+    prices=sorted(r["price"] for r in rows)
+    if len(prices)<5:return None
+    q1,_,q3=statistics.quantiles(prices,n=4,method="inclusive")
+    low,high=prices[0],prices[-1]
+    # At most nine readable half-open price bins, aligned to 5,000만원.
+    step=max(5000,math.ceil((high-low+1)/8/5000)*5000)
+    start=math.floor(low/step)*step
+    bins=[{"lower":x,"upper":x+step,"count":0} for x in range(start,math.floor(high/step)*step+1,step)]
+    for price in prices:bins[math.floor((price-start)/step)]["count"]+=1
+    return {"minPrice":low,"q1":q1,"q3":q3,"maxPrice":high,"histogram":bins}
+def segment_summary(rows):
+    return {"count":len(rows),"medianPrice":statistics.median(r["price"] for r in rows) if len(rows)>=3 else None}
+def breakdown(rows,radius):
+    years=defaultdict(list)
+    for r in rows:years[r["buildYear"]].append(r)
+    bands=[]
+    previous=0
+    for upper in (1,3,5):
+        if upper>radius:break
+        group=[r for r in rows if (previous<r["distanceKm"] or previous==0 and r["distanceKm"]==0) and r["distanceKm"]<=upper]
+        bands.append({"fromKm":previous,"toKm":upper,**segment_summary(group)})
+        previous=upper
+    return {"distribution":price_distribution(rows),"buildYears":[{"year":y,**segment_summary(ys)} for y,ys in sorted(years.items(),reverse=True)],"distanceBands":bands}
+def summarise(rows,months,radius=5):
     # Missing months and sparse samples are gaps, not zero-price observations.
     latest=sorted(rows,key=lambda r:r["contractDate"],reverse=True)
     distances=[r["distanceKm"] for r in rows if "distanceKm" in r]
@@ -436,7 +461,7 @@ def summarise(rows,months):
       "parcelCount":len({r["locationId"] for r in rows if "locationId" in r}),
       "distanceKm":{"min":min(distances),"median":statistics.median(distances),"max":max(distances)} if distances else None,
       "coordinateVerification":{k:validation[k] for k in ("forward-reverse","official-alias","forward-only","unverified")},
-      "recent":latest[:10],"trend":[{"month":m,"count":len(rs),"medianPrice":statistics.median(r["price"] for r in rs) if len(rs)>=3 else None} for m in reversed(months) for rs in [[r for r in rows if r["contractDate"][:7].replace("-","")==m]]]}
+      **breakdown(rows,radius),"recent":latest[:10],"trend":[{"month":m,"count":len(rs),"medianPrice":statistics.median(r["price"] for r in rs) if len(rs)>=3 else None} for m in reversed(months) for rs in [[r for r in rows if r["contractDate"][:7].replace("-","")==m]]]}
 def build(data,cache,registry,today):
     months=api.months_before(today,12);prefixes=scoped_targets(data,cache)
     index=defaultdict(list);all_count=0;located=0;district_counts=defaultdict(Counter)
@@ -471,7 +496,7 @@ def build(data,cache,registry,today):
                     if addr==a or re.sub(r"[^가-힣a-zA-Z0-9]","",row["apartment"]).lower()==re.sub(r"[^가-힣a-zA-Z0-9]","",n.get("title","")).lower():continue
                     distance=km(pt,target)
                     if distance<=5:rows.append({**row,"address":addr,"distanceKm":distance,"locationId":hashlib.sha256(addr.encode()).hexdigest()[:24]})
-                groups[str(g)]={str(radius):summarise([r for r in rows if r["distanceKm"]<=radius],months) for radius in (1,3,5)}
+                groups[str(g)]={str(radius):summarise([r for r in rows if r["distanceKm"]<=radius],months,radius) for radius in (1,3,5)}
             if groups:result["notices"][n["id"]]={"originAddress":a,"reportedOriginAddress":re.sub(r"번지$","",n.get("address","").strip()).strip(),"originVerification":coordinate_verification(registry,a),"districtCoverage":coverage_by_district[p],"groups":groups}
     return result
 def status_report(data,cache,registry,today,codes):

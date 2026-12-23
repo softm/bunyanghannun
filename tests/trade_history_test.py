@@ -13,6 +13,19 @@ def row(price=50000):return {"apartment":"기존","dong":"반포동","parcel":"1
 def record(rows,checked="2026-12-23"):return {"status":"ready","checked":checked,"rows":rows,"counts":{}}
 def point(address,lat=37.5):return {"status":"matched","address":address,"matchedAddress":address,"source":"naver-geocoder","lat":lat,"lng":127}
 class Test(unittest.TestCase):
+ def test_distribution_year_and_disjoint_distance_bands(self):
+    rows=[{**row(price),"distanceKm":distance,"buildYear":year,"locationId":str(i)} for i,(price,distance,year) in enumerate([(10000,0,2010),(20000,1,2010),(30000,1,2010),(40000,1.01,2020),(50000,3,2020),(60000,3.01,2021),(70000,5,2021)])]
+    r=h.summarise(rows,["202611"],5)
+    self.assertEqual((r["distribution"]["q1"],r["medianPrice"],r["distribution"]["q3"]),(25000,40000,55000))
+    self.assertEqual(sum(b["count"] for b in r["distribution"]["histogram"]),7)
+    self.assertEqual([x["count"] for x in r["distanceBands"]],[3,2,2])
+    self.assertEqual([x["medianPrice"] for x in r["distanceBands"]],[20000,None,None])
+    self.assertEqual([x["year"] for x in r["buildYears"]],[2021,2020,2010])
+    self.assertEqual(r["buildYears"][-1]["medianPrice"],20000)
+    self.assertIsNone(h.price_distribution(rows[:4]))
+    identical=[{**rows[0],"price":10000} for _ in range(5)]
+    d=h.price_distribution(identical);self.assertEqual(d["q1"],10000);self.assertEqual(d["histogram"],[{"lower":10000,"upper":15000,"count":5}])
+    self.assertEqual(h.breakdown([],1),{"distribution":None,"buildYears":[],"distanceBands":[{"fromKm":0,"toKm":1,"count":0,"medianPrice":None}]})
  def test_radius_and_gaps(self):
     cache={"districts":{prefix:{"months":{"202611":record([row(40000),row(),row(60000)]),"202610":record([row()],checked="2026-10-01")}}}}
     result=h.build({"notices":[n]},cache,{a:point(a),b:point(b,37.52)},today)
