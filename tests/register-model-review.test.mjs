@@ -32,3 +32,17 @@ test("complete match updates only isolated data; provenance checks and no privat
 test("pagination must be complete",async()=>{
  await assert.rejects(fetchRegisterRows(p,"getBrExposInfo","key",async()=>new Response(JSON.stringify({response:{header:{resultCode:"00"},body:{totalCount:2,items:{item:[u]}}}}))),/incomplete-page/);
 });
+test("register transient retry, credential and quota fail closed without leaking secret",async()=>{
+ let calls=0;
+ const result=await fetchRegisterRows(p,"getBrExposInfo","secret",async()=>++calls===1?new Response("",{status:503}):new Response(JSON.stringify({response:{header:{resultCode:"00"},body:{totalCount:1,items:{item:[u]}}}})));
+ assert.equal(result.length,1);assert.equal(calls,2);
+ calls=0;
+ await assert.rejects(fetchRegisterRows(p,"getBrExposInfo","secret",async()=>{calls++;return new Response("<returnReasonCode>22</returnReasonCode>");}),e=>e.diagnostic.resultCode==="22"&&!JSON.stringify(e.diagnostic).includes("secret"));
+ assert.equal(calls,1);
+});
+test("nearest register exclusive area is evidence only, never automatic match",()=>{
+ const r=check(title,[u],[{...rows[0],area:59.98},...rows.slice(1)]);
+ assert.equal(r.models[0].nearestRegisteredArea,59.98);
+ assert.equal(r.models[0].exclusiveDifference,-0.0054);
+ assert.equal(r.models[0].status,"no-exact-exclusive-match");
+});

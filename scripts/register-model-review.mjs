@@ -27,21 +27,53 @@ function commonKind(r){
  if(String(r.mainAtchGbCdNm??"").trim()==="주건축물"&&/^(?:계단실|계단|복도|승강기홀|승강기|엘리베이터홀|엘리베이터|공동현관)+$/.test(circulation)&&!/지하/.test(String(r.flrGbCdNm??"")))return "residential";
  return "unknown";
 }
-export async function fetchRegisterRows(project,endpoint,key,fetcher=fetch){
+// Limit concurrency, pace requests and retain only safe diagnostics (never URLs, keys or raw rows).
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function registerError(reason,endpoint,page,details={}){
+ const e=new Error(reason);e.diagnostic={reason,endpoint,page,...details};return e;
+}
+export async function fetchRegisterRows(project,endpoint,key,fetcher=fetch,{pause=fetcher===fetch?wait:async()=>{},delayMs=350}={}){
  const {sigunguCd,bjdongCd,bun,ji}=project;
- let total=null, rows=[];
- for(let page=1;page<=30;page++){
-  const u=new URL(base+endpoint);u.search=new URLSearchParams({sigunguCd,bjdongCd,bun,ji,platGbCd:"0",serviceKey:key,_type:"json",pageNo:String(page),numOfRows:"100"});
-  const res=await fetcher(u,{signal:AbortSignal.timeout(15000)});
-  if(!res.ok)throw Error("http-response");
-  const j=await res.json(),h=j.response?.header,b=j.response?.body,c=Number(b?.totalCount);
-  if(!["00","0","0000"].includes(String(h?.resultCode))||!Number.isSafeInteger(c)||c<0||c>3000||total!==null&&c!==total)throw Error("invalid-response");
-  total=c;const item=b.items?.item, pageRows=Array.isArray(item)?item:item?[item]:[];
-  if(pageRows.length!==Math.min(100,total-rows.length))throw Error("incomplete-page");
+ let total=null, rows=[],pageSize=100;
+ for(let page=1;page<=60;page++){
+  const u=new URL(base+endpoint);u.search=new URLSearchParams({sigunguCd,bjdongCd,bun,ji,platGbCd:"0",serviceKey:key,_type:"json",pageNo:String(page),numOfRows:String(pageSize)});
+  let body;
+  for(let attempt=1;attempt<=3;attempt++){
+   await pause(delayMs*(attempt===1?1:2**(attempt-1)));
+   let res;
+   try{res=await fetcher(u,{signal:AbortSignal.timeout(20000)});}catch{
+    if(attempt<3)continue;throw registerError("network-or-timeout",endpoint,page,{attempt});
+   }
+   if(!res.ok){
+    if([408,500,502,503,504].includes(res.status)&&attempt<3)continue;
+    throw registerError("http-response",endpoint,page,{http:res.status,attempt});
+   }
+   const raw=await res.text().catch(()=>"");
+   let j;
+   try{j=JSON.parse(raw);}catch{
+    const code=raw.match(/<(?:returnReasonCode|resultCode)>\s*(\d{1,4})\s*<\//)?.[1];
+    if(!code&&attempt<3)continue;
+    throw registerError("non-json-response",endpoint,page,{...(code?{resultCode:code}:{}),attempt});
+   }
+   const h=j.response?.header,b=j.response?.body,code=String(h?.resultCode??j?.OpenAPI_ServiceResponse?.cmmMsgHeader?.returnReasonCode??"");
+   if(!["00","0","0000"].includes(code)){
+    if(["01","02","04","05"].includes(code)&&attempt<3)continue;
+    throw registerError("api-result",endpoint,page,{...(/^\d{1,4}$/.test(code)?{resultCode:code}:{}),attempt});
+   }
+   body=b;break;
+  }
+  const c=Number(body?.totalCount);
+  if(body?.totalCount==null||!Number.isSafeInteger(c)||c<0||c>3000||total!==null&&c!==total)throw registerError("invalid-total",endpoint,page);
+  total=c;const item=body.items?.item,pageRows=Array.isArray(item)?item:item?[item]:[];
+  // Honour an explicit server-side page-size cap; restart only before accepting any rows.
+  const advertised=Number(body.numOfRows);
+  if(page===1&&Number.isInteger(advertised)&&advertised>=50&&advertised<pageSize&&pageRows.length===Math.min(advertised,total))pageSize=advertised;
+  if(pageRows.length!==Math.min(pageSize,total-rows.length))throw registerError("incomplete-page",endpoint,page,{expected:Math.min(pageSize,total-rows.length),received:pageRows.length});
+  if(body.pageNo!=null&&Number(body.pageNo)!==page)throw registerError("wrong-page",endpoint,page);
   rows.push(...pageRows);
   if(rows.length===total)return rows;
  }
- throw Error("page-limit");
+ throw registerError("page-limit",endpoint,60);
 }
 export function matchRegisterModels(project,notice,title,units,areas,asOf){
  const output={id:notice.id,status:"unverified",models:[],counts:{titles:title.length,units:units.length,areaRows:areas.length},classification:{},unknownPurposeSummary:{},exclusiveAreaFrequency:{}};
@@ -79,6 +111,10 @@ export function matchRegisterModels(project,notice,title,units,areas,asOf){
    if(equal(sum,exact))candidates.push({u,rows,ex});
   }
   model.unitCount=candidates.length;
+  if(!candidates.length&&Object.keys(output.exclusiveAreaFrequency).length){
+   const nearest=Object.keys(output.exclusiveAreaFrequency).map(Number).sort((a,b)=>Math.abs(a-exact)-Math.abs(b-exact))[0];
+   model.nearestRegisteredArea=nearest;model.exclusiveDifference=round(nearest-exact);
+  }
   if(candidates.length){
    const commonValues=[];
    for(const {u,rows,ex} of candidates){
@@ -107,13 +143,16 @@ export function validRegisterEvidence(n,m){
  return e&&projects.some(p=>p.ids.includes(n.id.split(":")[2])&&p.address===n.address&&p.name===e.project)&&n.source==="applyhome"&&e.method==="register-model-exact"&&e.noticeId===n.id&&e.housingType===m.housingType&&e.sourceUrl===REGISTER_SOURCE&&/^[a-f0-9]{64}$/.test(e.responseSha256)&&Array.isArray(e.approvalDates)&&e.approvalDates.length>0&&e.approvalDates.every(d=>date(d)&&d<=String(n.publishedAt).replaceAll("-",""))&&Number.isInteger(e.unitCount)&&e.unitCount>0&&equal(e.exclusiveArea,m.exclusiveArea)&&e.commonArea===m.commonArea&&e.supplyArea===m.supplyArea&&m.commonArea>0&&equal(m.exclusiveArea+m.commonArea,m.supplyArea);
 }
 export async function enrichRegisterSnapshot(data,key,fetcher=fetch,asOf=new Date().toISOString().slice(0,10).replaceAll("-","")){
- const evidence=[];
+ const evidence=[];let blocked=null;
  if(!key)return {status:"no-key",evidence};
  for(const p of projects){
   const notices=data.notices.filter(n=>n.source==="applyhome"&&!n.stale&&!n.supersededBy&&!n.minSupplyAreaSquareMeter&&n.address===p.address&&p.ids.includes(n.id.split(":")[2]));
   if(!notices.length)continue;
+  if(blocked){for(const n of notices)evidence.push({id:n.id,status:"api-blocked",diagnostic:blocked});continue;}
   try{
-   const [title,units,areas]=await Promise.all(["getBrTitleInfo","getBrExposInfo","getBrExposPubuseAreaInfo"].map(e=>fetchRegisterRows(p,e,key,fetcher)));
+   const title=await fetchRegisterRows(p,"getBrTitleInfo",key,fetcher);
+   const units=await fetchRegisterRows(p,"getBrExposInfo",key,fetcher);
+   const areas=await fetchRegisterRows(p,"getBrExposPubuseAreaInfo",key,fetcher);
    const digest=createHash("sha256").update(JSON.stringify([title,units,areas])).digest("hex");
    for(const n of notices){
     const r=matchRegisterModels(p,n,title,units,areas,asOf);evidence.push(r);
@@ -121,7 +160,7 @@ export async function enrichRegisterSnapshot(data,key,fetcher=fetch,asOf=new Dat
     for(const m of n.models){const x=r.models.find(x=>x.housingType===m.housingType);m.commonArea=x.commonArea;m.supplyArea=x.supplyArea;m.registerAreaEvidence={method:"register-model-exact",noticeId:n.id,project:p.name,sourceUrl:REGISTER_SOURCE,responseSha256:digest,approvalDates:r.approvalDates,unitCount:x.unitCount,housingType:m.housingType,exclusiveArea:m.exclusiveArea,commonArea:x.commonArea,supplyArea:x.supplyArea};}
     n.minSupplyAreaSquareMeter=Math.min(...n.models.map(m=>m.supplyArea));n.maxSupplyAreaSquareMeter=Math.max(...n.models.map(m=>m.supplyArea));n.areaVerification={status:"register-model-verified"};
    }
-  }catch{for(const n of notices)evidence.push({id:n.id,status:"api-or-pagination-unavailable"});}
+  }catch(e){const diagnostic=e.diagnostic||{reason:"internal-error"};for(const n of notices)evidence.push({id:n.id,status:"api-or-pagination-unavailable",diagnostic});if([401,403,429].includes(diagnostic.http)||["20","21","22","30","31","32"].includes(diagnostic.resultCode))blocked=diagnostic;}
  }
  return {status:"reviewed",evidence};
 }
