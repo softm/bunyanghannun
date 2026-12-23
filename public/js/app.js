@@ -274,7 +274,7 @@ function renderFeed() {
     phase: state.phase,
     query: state.query
   }), state.sort);
-  atlas ??= createAtlas(openDetail, renderFeed, state.saved);
+  atlas ??= createAtlas(openDetail, renderFeed, state.saved, showToast);
   const filtered = atlas.update(matches, JSON.stringify([state.query,state.type,state.phase,state.region]));
   const visible = filtered.slice(0, state.visibleCount);
   els.noticeGrid.innerHTML = visible.map(renderNoticeCard).join("");
@@ -331,7 +331,11 @@ function handleNoticeGridClick(event) {
     return;
   }
   const open = event.target.closest("[data-open-notice]");
-  if (open) openDetail(open.dataset.openNotice);
+  if (open) {
+    const id=open.dataset.openNotice;
+    if (state.view==="feed" && atlas?.selectCard(id)) return;
+    openDetail(id);
+  }
 }
 
 function toggleSaved(id) {

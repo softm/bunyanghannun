@@ -56,7 +56,7 @@ function lookup(maps,query) {
   });
 }
 
-export function createAtlas(detail, refresh, saved) {
+export function createAtlas(detail, refresh, saved, notify) {
   const byId = id=>document.getElementById(id);
   const host=byId("estateMap"), panel=host.parentElement, sheet=byId("mapSheet");
   const note=byId("mapNote"), feed=byId("feedView"), tools=byId("mapTools");
@@ -75,7 +75,7 @@ export function createAtlas(detail, refresh, saved) {
     layers:"m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5M3 18l9 5 9-5",
     full:"M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6",
     back:"m15 5-7 7 7 7",search:"M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0Zm-2 4 7 7",
-    saved:"M6 3h12v18l-6-4-6 4Z",list:"M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1",
+    saved:"M6 3h12v18l-6-4-6 4Z",
     home:"M12 2v4m0 12v4M2 12h4m12 0h4M19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0"
   };
   function control(name,label,action) {
@@ -87,12 +87,47 @@ export function createAtlas(detail, refresh, saved) {
   }
   const full=control("full","전체 지도",()=>switchMode(mode==="full"?"split":"full"));
   control("search","단지 검색",()=>{switchMode("split");byId("searchInput").focus();});
-  control("home","전국 보기",()=>{reset();refresh();});
+  let currentPin, requestId=0, initial=true, selectedRow=null;
+  const home=control("home","현위치로 이동",()=>locateUser());
+  function cancelLocation() {
+    requestId++;
+    home.removeAttribute("aria-busy");
+  }
+  function locateUser() {
+    if(!map || home.hasAttribute("aria-busy"))return;
+    if(!navigator.geolocation)return notify("이 환경에서는 위치를 확인할 수 없어요.");
+    const id=++requestId;
+    home.setAttribute("aria-busy","true");
+    const failed=reason=>{
+      if(id!==requestId)return;
+      cancelLocation();
+      notify(reason?.code===1?"위치 권한이 꺼져 있어요. 지역을 선택하거나 설정에서 허용해 주세요.":"현위치를 확인하지 못했어요. 현위치 버튼으로 다시 시도하세요.");
+    };
+    navigator.geolocation.getCurrentPosition(({coords})=>{
+      if(id!==requestId)return;
+      cancelLocation();
+      if(feed.hidden || mode==="list")return;
+      const position=new maps.LatLng(coords.latitude,coords.longitude);
+      currentPin?.setMap(null);
+      currentPin=new maps.Marker({map,position,title:"현재 위치",zIndex:90,
+        icon:{content:'<span class="user-position"></span>',anchor:new maps.Point(10,10)}});
+      close();
+      bounded=true;
+      map.setCenter(position);
+      map.setZoom(14);
+      refresh();
+    },failed,{enableHighAccuracy:false,maximumAge:60000,timeout:10000});
+  }
+  function browse() {
+    cancelLocation();
+    selectedRow=null;
+    bounded=true;
+  }
   const bookmark=control("saved","관심 단지만 표시",()=>{
     savedOnly=!savedOnly; bookmark.setAttribute("aria-pressed",String(savedOnly)); close(); refresh();
   });
-  control("plus","확대",()=>{bounded=true;map?.setZoom(map.getZoom()+1);});
-  control("minus","축소",()=>{bounded=true;map?.setZoom(map.getZoom()-1);});
+  control("plus","확대",()=>{browse();map?.setZoom(map.getZoom()+1);});
+  control("minus","축소",()=>{browse();map?.setZoom(map.getZoom()-1);});
   const layer=control("layers","기본지도로 전환",()=>{
     hybrid=!hybrid;
     map?.setMapTypeId(hybrid?maps.MapTypeId.HYBRID:maps.MapTypeId.NORMAL);
@@ -101,18 +136,24 @@ export function createAtlas(detail, refresh, saved) {
     layer.setAttribute("aria-label",layer.title);
   });
   layer.setAttribute("aria-pressed","true");
-  const list=control("list","목록 보기",()=>switchMode("list"));
-  byId("returnMap").onclick=()=>switchMode("split");
+  const choices=byId("browseModes").querySelectorAll("button");
+  for(const choice of choices)choice.onclick=()=>switchMode(choice.dataset.modeChoice);
 
   function resize() {
     if (map && host.clientWidth && (map.getSize().width!==host.clientWidth || map.getSize().height!==host.clientHeight)) map.setSize(new maps.Size(host.clientWidth,host.clientHeight));
+    if(initial && map && !feed.hidden && mode!=="list" && signature){
+      initial=false;
+      const [query,,,region]=JSON.parse(signature);
+      if(!query && region==="전체")locateUser();
+    }
   }
   new ResizeObserver(resize).observe(host);
   function switchMode(next) {
     if(mode==="split") origin=scrollY;
     mode=next;
     feed.dataset.mode=mode;
-    byId("returnMap").hidden=mode!=="list";
+    if(mode==="list"){cancelLocation();close();}
+    for(const choice of choices)choice.setAttribute("aria-pressed",String(choice.dataset.modeChoice===(mode==="list"?"list":"split")));
     full.querySelector("path").setAttribute("d",mode==="full"?paths.back:paths.full);
     full.title=mode==="full"?"전체 지도 닫기":"전체 지도";
     full.setAttribute("aria-label",full.title);
@@ -122,9 +163,11 @@ export function createAtlas(detail, refresh, saved) {
     refresh();
   }
   function close() {
+    selectedRow=null;
     sheet.hidden=true; selected=""; sheet.replaceChildren();
   }
   function reset() {
+    cancelLocation();
     close(); bounded=false; savedOnly=false;
     bookmark.setAttribute("aria-pressed","false");
     if(map) {map.setCenter(new maps.LatLng(36.1,127.8));map.setZoom(7);}
@@ -134,8 +177,10 @@ export function createAtlas(detail, refresh, saved) {
     if(!sheet.hidden){close();refresh();}
     else if(mode!=="split")switchMode("split");
   });
-  function show(group) {
+  function show(group,focusedRow=null) {
+    cancelLocation();
     close();
+    selectedRow=focusedRow;
     selected=group.id;
     if(mode==="split" && innerWidth<=760)switchMode("full");
     sheet.hidden=false;
@@ -150,7 +195,10 @@ export function createAtlas(detail, refresh, saved) {
       name.textContent=row.title;
       const location=group.approximate ? (row.address || areaOf(row))+" · 단지 위치 미확인"
         : group.address+(group.representative?" · 단지 대표 위치":"");
-      b.append(name,document.createTextNode(location+" · "+(row.totalUnits?row.totalUnits+"세대":row.type)+" · 상세 보기"));
+      const period=document.createElement("span");
+      period.className="period";
+      period.textContent="접수 "+([...new Set([row.applyStart,row.applyEnd].filter(Boolean))].join(" ~ ") || "일정 원문 확인");
+      b.append(name,period,document.createTextNode(location+" · "+(row.totalUnits?row.totalUnits+"세대":row.type)+" · 상세 보기"));
       b.onclick=()=>detail(row.id);
       sheet.append(b);
     }
@@ -189,7 +237,8 @@ export function createAtlas(detail, refresh, saved) {
       const pixel=map.getProjection()?.fromCoordToOffset(pos);
       if(active || (zoom>=13 && pixel && !labels.some(p=>Math.abs(p.x-pixel.x)<160&&Math.abs(p.y-pixel.y)<60))){
         if(pixel)labels.push(pixel);
-        const label=document.createElement("span");label.textContent=group.approximate?"권역 · "+areaOf(group.rows[0]):group.rows[0].title;
+        const label=document.createElement("span");
+        label.textContent=group.approximate?"권역 · "+areaOf(group.rows[0]):(active && selectedRow ? selectedRow.title : group.rows[0].title);
         el.append(label);
       }
       const marker=new maps.Marker({map,position:pos,title:group.rows[0].title,zIndex:active?4200:100,
@@ -198,19 +247,21 @@ export function createAtlas(detail, refresh, saved) {
       markers.push(marker);
     }
   }
-  function locate(id) {
+  function locate(id,expand=true) {
     const row=items.find(r=>r.id===id), site=row && positions(row)[0];
-    if(!site||!map){note.textContent="지도 연결을 확인하세요";return;}
-    switchMode("full");
+    if(!site||!map){if(expand)notify("지도를 표시할 수 없어요.");return false;}
+    if(mode!=="full" && (expand || innerWidth<=760))switchMode("full");
     map.setCenter(point(site));map.setZoom(site.approximate?11:16);
-    show({...site,id:key(site),rows:[row]});
+    show({...site,id:key(site),rows:[row]},row);
+    return true;
   }
   async function resolveSites(){
     if(pending || !maps?.Service?.geocode)return;
     pending=true;
     try {
       while(true){
-        const row=items.find(r=>!r.sites?.length&&!attempted.has(r.id));
+        const needsLookup=r=>!r.sites?.length&&!attempted.has(r.id);
+        const row=selectedRow && needsLookup(selectedRow) ? selectedRow : items.find(needsLookup);
         if(!row)break;
         attempted.add(row.id);
         for(const query of new Set([...queries(row.siteQuery),...queries(row.address)])){
@@ -221,7 +272,8 @@ export function createAtlas(detail, refresh, saved) {
           const site=cache.get(query);
           if(site){row.sites=[{...site,sourceUrl:query===row.siteQuery ? row.siteSource : row.officialUrl}];break;}
         }
-        if(attempted.size%8===0)refresh();
+        if(row===selectedRow && row.sites?.length && !feed.hidden)locate(row.id,false);
+        else if(attempted.size%8===0)refresh();
       }
     } catch {error="주소 변환 연결 실패";}
     finally {
@@ -236,6 +288,7 @@ export function createAtlas(detail, refresh, saved) {
   function update(rows,filter) {
     items=rows;
     if(signature!==filter){
+      if(signature)cancelLocation();
       signature=filter;bounded=false;close();
       const center=centers[JSON.parse(filter)[3]];
       if(map && center){map.setCenter(new maps.LatLng(...center));map.setZoom(10);}
@@ -243,16 +296,14 @@ export function createAtlas(detail, refresh, saved) {
     const source=savedOnly?rows.filter(r=>saved.has(r.id)):rows;
     const located=source.filter(r=>r.sites?.length);
     const bounds=map?.getBounds();
-    const visible=bounded&&bounds?source.filter(r=>positions(r).some(s=>bounds.hasLatLng(point(s)))):source;
+    const inMap=mode!=="list" && bounded && bounds;
+    const visible=inMap?source.filter(r=>positions(r).some(s=>bounds.hasLatLng(point(s)))):source;
     if(map && map.getProjection() && host.clientWidth)draw(visible);
-    list.title="목록 보기 · "+visible.length+"건";
-    list.setAttribute("aria-label",list.title);
-    list.dataset.count=visible.length;
     const missing=source.filter(r=>!r.sites?.length);
     note.disabled=!map || !missing.length || !!error;
     note.onclick=()=>show({id:"unlocated",approximate:true,rows:missing});
     note.textContent=error||(!map?"네이버 지도 연결 중":("단지 "+located.length+"/"+source.length+"건"+(missing.length?" · 위치 미확인 "+missing.length+"건 보기":"")+(pending?" · 변환 중":"")));
-    byId("areaTitle").textContent=savedOnly?"관심":bounded?"지도 안":JSON.parse(filter)[3]==="전체"?"전국":JSON.parse(filter)[3];
+    byId("areaTitle").textContent=savedOnly?"관심":inMap?"지도 안":JSON.parse(filter)[3]==="전체"?"전국":JSON.parse(filter)[3];
     if(map && !pending && !error && rows.some(r=>!r.sites?.length&&!attempted.has(r.id)))queueMicrotask(resolveSites);
     return selected ? [...visible].sort((a,b)=>Number(positions(b).some(s=>key(s)===selected)||false)-Number(positions(a).some(s=>key(s)===selected)||false)) : visible;
   }
@@ -266,8 +317,9 @@ export function createAtlas(detail, refresh, saved) {
     maps=window.naver?.maps;
     if(!maps?.Map || error)return script.onerror();
     map=new maps.Map(host,{center:new maps.LatLng(36.1,127.8),zoom:7,minZoom:6,maxZoom:19,mapTypeId:maps.MapTypeId.HYBRID});
-    host.addEventListener("wheel",()=>{bounded=true;},{passive:true});
-    maps.Event.addListener(map,"dragstart",()=>{bounded=true;close();});
+    host.addEventListener("wheel",browse,{passive:true});
+    host.addEventListener("touchstart",cancelLocation,{passive:true});
+    maps.Event.addListener(map,"dragstart",()=>{browse();close();});
     maps.Event.addListener(map,"idle",refresh);
     maps.Event.addListener(map,"click",()=>{close();refresh();});
     let retries=0;
@@ -280,7 +332,8 @@ export function createAtlas(detail, refresh, saved) {
     },500);
     signature=null;
     refresh();
+    resize();
   };
   document.head.append(script);
-  return {update,resize,locate,reset};
+  return {update,resize,locate,reset,selectCard:id=>mode==="split" && locate(id,false)};
 }
