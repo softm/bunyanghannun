@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
       pages: read
@@ -92,7 +92,7 @@ jobs:
   isolated-data-preview:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/bunyang-data-quality-and-explorer'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     permissions:
       contents: read
     steps:
@@ -116,6 +116,7 @@ jobs:
       - name: Collect official notices only into isolated copy
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+          APPLYHOME_AREA_AUDIT_PATH: ${{ runner.temp }}/bunyang-audit/evidence/applyhome-area-audit.json
           SH_ATTACHMENT_EVIDENCE_DIR: ${{ runner.temp }}/bunyang-audit/evidence
         working-directory: ${{ runner.temp }}/bunyang-audit/repo
         run: |

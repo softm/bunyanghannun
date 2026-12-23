@@ -393,9 +393,11 @@ function openDetail(id) {
     </div></section>
     ${notice.models?.length ? `<section class="detail-section"><h3>${notice.priceBasis === "lh-average" ? "주택형별 평균분양가격" : "주택형별 공급금액"}</h3><div class="detail-facts">${notice.models.map(model => renderFact(model.housingType || "주택형 원문 확인", [
       model.exclusiveArea ? "전용 "+model.exclusiveArea+"㎡" : "전용 원문 확인",
+      model.commonArea ? "주거공용 "+model.commonArea+"㎡"+(model.areaEvidence?.method==="original-api"?" (공급−전용)":"") : "",
       model.supplyArea ? "공급 "+model.supplyArea+"㎡" : "공급 원문 확인",
       formatPrice(notice.priceBasis === "lh-average" ? model.averagePriceTenThousand : model.priceTenThousand)
-    ].join(" · "))).join("")}</div></section>` : ""}
+    ].filter(Boolean).join(" · "))).join("")}</div></section>` : ""}
+    ${(notice.models||[]).filter(m=>m.areaEvidence).map(m=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">${escapeHtml(m.housingType)} 면적 근거 · ${escapeHtml(evidencePosition(m.areaEvidence))}</a>${m.areaEvidence.method==="original-api"?` · <a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.originalUrl))}" target="_blank" rel="noopener">최초 공고 참조</a>`:""}</p>`).join("")}
     ${[["공고문 가격 근거",notice.documentPriceEvidence],["토지임대료 근거",notice.landRentEvidence],["입주월 근거",notice.moveInEvidence],["공급면적 근거",notice.documentSupplyEvidence]].filter(([,e])=>e).map(([label,e])=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(e.attachmentUrl))}" target="_blank" rel="noopener">${escapeHtml(label)} · ${escapeHtml(evidencePosition(e.min || e))}${e.max && evidencePosition(e.max)!==evidencePosition(e.min)?" ~ "+escapeHtml(evidencePosition(e.max)):""}</a></p>`).join("")}
     ${notice.officialAttachment && notice.officialAttachment.status!=="verified" ? `<p class="detail-caution">첨부 원문 자동 수집 미확인 · <a href="${escapeAttribute(safeOfficialUrl(notice.officialAttachment.viewerUrl))}" target="_blank" rel="noopener">기관 PDF 미리보기</a> · <a href="${escapeAttribute(safeOfficialUrl(notice.officialUrl))}" target="_blank" rel="noopener">직접 다운로드</a></p>` : ""}
     ${notice.priceUnitIssue ? `<p class="detail-caution">이전 공고 가격 단위 오류 확인 · <a href="${escapeAttribute(safeOfficialUrl(notice.priceUnitIssue.referenceUrl))}" target="_blank" rel="noopener">정정공고 확인</a></p>` : ""}

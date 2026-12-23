@@ -1,4 +1,5 @@
 import { sanitiseNotice } from "../public/js/quality.js";
+import { enrichApplyhomeAreas } from "./applyhome-areas.mjs";
 import { enrichLhDetails } from "./lh-detail.mjs";
 import { enrichAttachments, markEarlierRevisions } from "./attachments.mjs";
 import { officialIdentity, linkOfficialNotices, quarantinePriceUnits } from "./notice-identity.mjs";
@@ -51,7 +52,7 @@ for (const source of sourceJobs) {
   }
   try {
     const rows = await source.run();
-    results.push({ source, status: "ready", rows, message: `${rows.length.toLocaleString("ko-KR")}건 수집` });
+    results.push({ source, status: "ready", rows, message: `${rows.length.toLocaleString("ko-KR")}건 수집${rows.some(n=>n.collectionMethod==="official-board")?" (LH API 장애 · 공식 게시판 대체)":""}` });
   } catch (error) {
     results.push({ source, status: "error", rows: [], message: error instanceof Error ? error.message : "수집 실패" });
   }
@@ -70,6 +71,7 @@ const notices = dedupeNotices(results.flatMap((result) => {
 
 const { htmlByUrl } = await enrichLhDetails(notices);
 await enrichAttachments(notices,{htmlByUrl});
+await enrichApplyhomeAreas(notices,{serviceKey:key});
 markEarlierRevisions(notices);
 for(const n of notices){const h=htmlByUrl.get(n.officialUrl);if(h&&!n.stale){const identity=officialIdentity(n,h);if(identity)n.houseIdentity=identity;}}
 quarantinePriceUnits(notices);

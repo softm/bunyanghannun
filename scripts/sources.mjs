@@ -349,7 +349,7 @@ export async function enrichApplyhomeNotice(notice, serviceKey) {
   }
 }
 
-export async function fetchLh(serviceKey, options = {}) {
+async function fetchLhApi(serviceKey, options = {}) {
   if (!serviceKey) throw new Error("DATA_GO_KR_SERVICE_KEY is required for LH");
   const start = options.startDate || new Date(Date.now() - 120 * 86_400_000).toISOString().slice(0, 10);
   const end = options.endDate || new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10);
@@ -365,11 +365,61 @@ export async function fetchLh(serviceKey, options = {}) {
       url.searchParams.set("CLSG_DT", end.replaceAll("-", "."));
       const payload = await fetchJson(url);
       const rows = extractLhRows(payload).filter((row) => text(row.PAN_NM || row.panNm));
+      if (!rows.length && !JSON.stringify(payload).includes('"dsList"')) throw new Error("Invalid LH API response");
       all.push(...rows.map(normaliseLhRow));
       if (rows.length < 100) break;
     }
   }
   return all.filter(isBunyangNotice);
+}
+
+// Public LH board is a separately identified fallback, not a successful API call.
+export function parseLhBoard(html, typeCode) {
+  const count=html.match(/class="bbs_total"[^>]*>\s*전체\s*<strong>\s*([\d,]+)\s*<\/strong>건\s*&nbsp;\s*<strong>\s*(\d+)\s*<\/strong>\s*\/\s*(\d+)페이지/);
+  if(!count||!html.includes('name="srchUppAisTpCd" value="'+typeCode+'"')||!html.includes('name="panSs" value=""')) throw Error("Invalid LH board/count");
+  const rows=[];
+  for(const [row] of html.matchAll(/<tr\b[\s\S]*?<\/tr>/gi)){
+    const a=row.match(/<a\b[^>]*class="wrtancInfoBtn"[^>]*>[\s\S]*?<\/a>/i)?.[0];
+    if(!a)continue;
+    const ids=[1,2,3,4].map(i=>a.match(new RegExp('data-id'+i+'="(\\d+)"'))?.[1]);
+    const c=[...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(m=>decodeHtml(m[1]));
+    const title=decodeHtml(a.replace(/<em\b[^>]*>[\s\S]*?<\/em>/gi,""));
+    if(ids.some(x=>!x)||ids[2]!==typeCode||c.length!==9||!title||!normaliseDate(c[5]))throw Error("Unexpected LH board row");
+    const u=new URL("https://apply.lh.or.kr/lhapply/apply/wt/wrtanc/selectWrtancInfo.do");
+    ["panId","ccrCnntSysDsCd","uppAisTpCd","aisTpCd"].forEach((k,i)=>u.searchParams.set(k,ids[i]));u.searchParams.set("mi","1027");
+    rows.push(normaliseLhRow({PAN_ID:ids[0],PAN_NM:title,UPP_AIS_TP_NM:c[1],CNP_CD_NM:c[3],PAN_NT_ST_DT:c[5],CLSG_DT:c[6],PAN_SS:c[7],DTL_URL:u.href}));
+  }
+  return {rows,total:Number(count[1].replaceAll(",","")),page:+count[2],pages:+count[3]};
+}
+export async function fetchLhBoard({startDate,endDate,fetcher=fetch}={}){
+  const start=startDate||new Date(Date.now()-120*86400000).toISOString().slice(0,10);
+  const end=endDate||new Date().toISOString().slice(0,10);
+  const rows=[];
+  for(const code of ["05","39"]){
+    let count=0,total=null,pages=1;const seen=new Set();
+    for(let page=1;page<=pages;page++){
+      const url=new URL("https://apply.lh.or.kr/lhapply/apply/wt/wrtanc/selectWrtancList.do");
+      url.search=new URLSearchParams({mi:"1027",srchUppAisTpCd:code,startDt:start,endDt:end,listCo:"100",panSs:"",srchY:"Y",schTy:"0",currPage:String(page)}).toString();
+      const res=await fetcher(url,{signal:AbortSignal.timeout(20000),redirect:"error"});
+      if(!res.ok)throw Error("LH board HTTP "+res.status);
+      const parsed=parseLhBoard(await res.text(),code);
+      if(parsed.page!==page||parsed.pages>20||parsed.pages<1||total!==null&&total!==parsed.total)throw Error("LH board pagination mismatch");
+      total=parsed.total;pages=parsed.pages;count+=parsed.rows.length;
+      for(const row of parsed.rows){if(seen.has(row.id))throw Error("Duplicate LH board row");seen.add(row.id);if(row.publishedAt>=start&&row.publishedAt<=end&&isBunyangNotice(row))rows.push({...row,collectionMethod:"official-board"});}
+    }
+    if(count!==total)throw Error("Incomplete LH board");
+  }
+  return dedupeNotices(rows);
+}
+export async function fetchLh(serviceKey,options={}){
+  try{return await fetchLhApi(serviceKey,options);}
+  catch(error){
+    if(!/Official API connection failed|HTTP (?:429|5\d\d) /.test(error.message))throw error;
+    console.warn("LH API temporarily unavailable; using official LH board");
+    const rows=await fetchLhBoard({startDate:options.startDate});
+    if(!rows.length)throw Error("LH API unavailable and official board returned no sale notices");
+    return rows;
+  }
 }
 
 export async function fetchSh(options = {}) {

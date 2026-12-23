@@ -22,6 +22,7 @@ def row(id, title, start, end, area, price, month):
                 models=[dict(housingType="084.9200A",exclusiveArea=area,supplyArea=area+25,priceTenThousand=price)],
                 tags=["분양주택"],officialUrl="https://www.applyhome.co.kr/")
 rows=[row("a","검증 A",0,2,84.92,45000,"2029-03"),row("b","검증 B",3,4,59.92,30000,"2028-01"),row("c","마감 C",-10,-5,84.92,20000,"2027-01")]
+rows[0]["models"][0].update(commonArea=25,areaEvidence=dict(method="original-api",page=2,attachmentUrl="https://static.applyhome.co.kr/ai/aia/getAtchmnfl.do",originalUrl="https://www.applyhome.co.kr/"))
 lh=row("lh","LH 평균 검증",1,3,59.98,50200,"2029-07")
 lh.update(source="lh",sourceName="LH청약플러스",priceBasis="lh-average",minPriceTenThousand=None,maxPriceTenThousand=None,minAveragePriceTenThousand=50200,maxAveragePriceTenThousand=50200,models=[dict(housingType="59A",exclusiveArea=59.98,averagePriceTenThousand=50200)])
 lh.update(minDocumentPriceTenThousand=48000,maxDocumentPriceTenThousand=53000,documentPriceBasis="lh-listed-floor",documentPriceEvidence=dict(attachmentUrl="https://apply.lh.or.kr/lhapply/lhFile.do?fileid=123",min=dict(page=2),max=dict(page=3)))
@@ -73,6 +74,8 @@ try:
             expect(page.locator("#detailDialog")).to_be_visible()
             expect(page.locator("#detailContent")).to_contain_text("2029년 3월")
             expect(page.locator("#detailContent")).to_contain_text("109.9㎡")
+            expect(page.locator("#detailContent")).to_contain_text("주거공용 25㎡ (공급−전용)")
+            expect(page.locator("#detailContent")).to_contain_text("최초 공고 참조")
             page.locator("#closeDetailButton").click()
             page.locator("#noticeGrid .save-button").click()
             page.locator("#savedTab" if width>=680 else ".bottom-nav [data-view-target=saved]").click()

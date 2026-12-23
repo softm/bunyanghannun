@@ -36,9 +36,9 @@ export function selectAttachments(n,html){
   if(stems.size!==1)return [];
   return list.sort((a,b)=>Number(/\.pdf$/i.test(b.name))-Number(/\.pdf$/i.test(a.name))).slice(0,3);
 }
-async function bytes(url,fetcher,limit=MAX){
-  let res=await fetcher(url,{signal:AbortSignal.timeout(20000),redirect:"error",headers:{Accept:"*/*"}});
-  if([502,503,504].includes(res.status)){await res.body?.cancel();await pause(1000);res=await fetcher(url,{signal:AbortSignal.timeout(20000),redirect:"error"});}
+export async function bytes(url,fetcher,limit=MAX){
+  let res=await fetcher(url,{signal:AbortSignal.timeout(20000),redirect:"error",headers:{Accept:"*/*","User-Agent":"Mozilla/5.0"}});
+  if([502,503,504].includes(res.status)){await res.body?.cancel();await pause(1000);res=await fetcher(url,{signal:AbortSignal.timeout(20000),redirect:"error",headers:{Accept:"*/*","User-Agent":"Mozilla/5.0"}});}
   if(!res.ok)throw Error("http-"+res.status);
   if(Number(res.headers.get("content-length"))>limit){await res.body?.cancel();throw Error("size-limit");}
   const reader=res.body.getReader(),chunks=[];let length=0;
@@ -46,7 +46,7 @@ async function bytes(url,fetcher,limit=MAX){
   finally{await reader.cancel().catch(()=>{});}
   return Buffer.concat(chunks,length);
 }
-async function extract(buffer) {
+export async function extract(buffer) {
   const dir=await mkdtemp(join(tmpdir(),"bunyang-doc-"));
   try{
     const path=join(dir,"notice");await writeFile(path,buffer);
