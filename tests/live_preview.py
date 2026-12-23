@@ -25,7 +25,7 @@ def route_asset(route):
         if root not in target.parents or not target.is_file():
             return route.fulfill(status=404,body="Not in isolated preview")
         return route.fulfill(path=str(target),content_type=mimetypes.guess_type(target)[0] or "application/octet-stream")
-    if url.scheme=="https" and any(url.hostname==h or url.hostname.endswith("."+h) for h in ["naver.com","pstatic.net","naver.net","naverncp.com","ncloud.com"]):
+    if url.scheme=="https" and any(url.hostname==h or url.hostname.endswith("."+h) for h in ["naver.com","pstatic.net","naver.net","naverncp.com","ncloud.com","ntruss.com"]):
         return route.continue_()
     return route.abort()
 with sync_playwright() as p:
@@ -35,18 +35,18 @@ with sync_playwright() as p:
         context.route("**/*",route_asset)
         page=context.new_page()
         responses=[]
-        page.on("response",lambda r: responses.append((urlparse(r.url).hostname,r.status,r.request.resource_type)) if "naver" in r.url or "pstatic" in r.url else None)
+        page.on("response",lambda r: responses.append((urlparse(r.url).hostname,r.status,r.request.resource_type)) if any(h in r.url for h in ["naver","pstatic","ntruss","ncloud"]) else None)
         result={"viewport":f"{width}x{height}","noticeId":sample["id"],"address":sample["address"]}
         try:
             page.goto(base+"?"+urlencode({"phase":"all","q":sample["title"]}),wait_until="domcontentloaded")
             expect(page.locator("#noticeGrid h3").first).to_be_visible(timeout=30000)
             page.wait_for_function("typeof window.naver?.maps?.Map === 'function'",timeout=30000)
-            page.wait_for_function("JSON.parse(localStorage.getItem('bunyanghannun:map-address:v3')||'{}').points?.length > 0",timeout=45000)
+            page.wait_for_function("JSON.parse(localStorage.getItem('bunyanghannun:map-address:v4')||'{}').points?.length > 0",timeout=45000)
             result["mapNote"]=page.locator("#mapNote").inner_text()
             result["sdkNetworkResponses"]=sum(200<=status<300 for _,status,_ in responses)
             assert result["sdkNetworkResponses"]>0,"No real map network response"
             # Real geocoder only populates cache after address validation.
-            cache=page.evaluate("JSON.parse(localStorage.getItem('bunyanghannun:map-address:v3')||'{}').points||[]")
+            cache=page.evaluate("JSON.parse(localStorage.getItem('bunyanghannun:map-address:v4')||'{}').points||[]")
             result["verifiedGeocodes"]=[{"address":q,"lat":v["lat"],"lng":v["lng"]} for q,v in cache]
             assert result["verifiedGeocodes"],"No verified actual geocode"
             page.locator("#noticeGrid .locate").first.click()
@@ -68,6 +68,9 @@ with sync_playwright() as p:
         except Exception as error:
             result["status"]="failed"
             result["error"]=str(error)[:500]
+            result["mapNote"]=page.locator("#mapNote").inner_text() if page.locator("#mapNote").count() else None
+            result["sdkNetworkResponses"]=sum(200<=status<300 for _,status,_ in responses)
+            result["tileImageResponses"]=sum(200<=status<300 and kind=="image" for _,status,kind in responses)
             page.screenshot(path=str(out/f"failure-{width}.png"))
         finally:
             result["networkHosts"]=sorted({host for host,status,_ in responses if host})

@@ -13,7 +13,7 @@ export function areaOf(notice) {
 
 
 export function queries(address="") {
-  const raw = address.replace(/\s+/g," ").trim().replace(/전남광주통합특별시|광주특별시/g,"광주광역시");
+  const raw = address.replace(/\s+/g," ").trim().replace(/(\d)\.\s*-\s*(?=\d)/g,"$1-").replace(/전남광주통합특별시|광주특별시/g,"광주광역시");
   const parts = [raw,...Array.from(raw.matchAll(/\(([^)]+)\)/g),m=>m[1])];
   const result = new Set();
   for (const part of parts) {
@@ -27,6 +27,10 @@ export function queries(address="") {
   }
   if (!result.size && /[A-Z0-9-]+\s*(?:BL|블록)/i.test(raw)) result.add(raw);
   return [...result];
+}
+
+export function isRepresentativeAddress(address) {
+  return /\d(?:[-.]\d+)?\s*(?:번지)?\s*(?:,|외\s*\d|및|일원|일대)/.test(address || "");
 }
 
 export function matchesSite(query,address) {
@@ -83,7 +87,7 @@ export function createAtlas(detail, refresh, saved, notify) {
   let maps,map,items=[],signature,selected="",mode="split",bounded=false,hybrid=true;
   let markers=[], pending=false, error="", savedOnly=false, origin=0;
   const attempted=new Set(), cache=new Map();
-  const cacheKey="bunyanghannun:map-address:v3";
+  const cacheKey="bunyanghannun:map-address:v4";
   try {
     const stored=JSON.parse(localStorage.getItem(cacheKey));
     if(stored?.until>Date.now()) for(const [q,site] of stored.points) {
@@ -293,7 +297,7 @@ export function createAtlas(detail, refresh, saved, notify) {
             cache.set(query,await lookup(maps,query));
           }
           const site=cache.get(query);
-          if(site){row.sites=[{...site,sourceUrl:row.officialUrl}];break;}
+          if(site){row.sites=[{...site,sourceUrl:row.officialUrl,representative:isRepresentativeAddress(row.address)}];break;}
         }
         if(row===selectedRow && row.sites?.length && !feed.hidden)locate(row.id,false);
         else if(attempted.size%8===0)refresh();
