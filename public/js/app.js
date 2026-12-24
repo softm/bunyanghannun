@@ -565,6 +565,7 @@ function renderTray(){
  document.getElementById("trayCount").textContent="비교함 "+selected.length+"/4";
  document.getElementById("trayNames").textContent=selected.map(n=>n.title).join(" · ");
  document.getElementById("compareNav").textContent="비교함"+(selected.length?" "+selected.length:"");
+ explorer?.updateTray(state.sharedCompare?[]:selected.map(n=>({id:n.id,name:n.title})));
 }
 function openComparison(){setView("saved",{scroll:true});document.getElementById("comparisonPanel").scrollIntoView({block:"start"});}
 function toggleCompare(id){
@@ -1053,6 +1054,7 @@ function applyConditions() {
   state.conditions = next;
   state.visibleCount = 24;
   renderFeed();
+  explorer?.closeFilters();
 }
 function resetFilters() {
   atlas?.reset();

@@ -12,9 +12,9 @@ test("default build retains production SDK and PWA manifest",()=>{
 });
 test("Preview SDK uses only isolated public ID and exact origin; manifest root scope",()=>{
   const out=configurePreviewAtlas(source,config);
-  assert.match(out,/ncpKeyId=testid1234&submodules=geocoder/);
-  assert.doesNotMatch(out,/ncpKeyId=etfcybk8vf/);
-  assert.match(out,/if\(window\.location\.origin==="https:\/\/example\.chatgpt\.site"\)document\.head\.append\(script\);else queueMicrotask/);
+  assert.match(out, /"key":"testid1234","origin":"https:\/\/example\.chatgpt\.site"/);
+  assert.doesNotMatch(out,/etfcybk8vf/);
+  assert.match(out,/window\.location\.origin!==mapConfig\.origin/);
   assert.deepEqual(configurePreviewManifest(manifest,config),{...manifest,id:"/",scope:"/",start_url:"/?source=pwa"});
 });
 test("reject incomplete, invalid, production or path-bearing configurations",()=>{

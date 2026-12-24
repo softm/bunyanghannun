@@ -1,3 +1,4 @@
+import {verifyMapVendor} from "./verify-map-vendor.mjs";
 import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
@@ -8,6 +9,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const publicRoot = resolve(root, "public");
 const distRoot = resolve(root, "dist");
 
+await verifyMapVendor();
 const preview = previewMapConfig(process.env);
 await rm(distRoot, { recursive: true, force: true });
 await mkdir(distRoot, { recursive: true });

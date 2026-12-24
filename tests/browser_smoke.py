@@ -37,15 +37,16 @@ months=[(today.replace(day=1)-timedelta(days=i)).strftime("%Y%m") for i in (1,32
 trade_fixture=dict(schemaVersion=1,status="partial",generatedAt=today.isoformat(),months=months,districts={"서울특별시 서초구":dict(status="ready",sourceUrl="https://www.data.go.kr/data/15126468/openapi.do",cancelledCount=1,unknownCancellationCount=0)},notices={"a":dict(district="서울특별시 서초구",locality="서울특별시 서초구 반포동",groups={"84":"a|84"})},groups={"a|84":dict(count=3,medianPrice=40000,minPrice=38000,maxPrice=42000,recent=[dict(apartment="실거래 검증",dong="반포동",parcel="99",area=84.2,price=p,floor=7,contractDate=months[0][:4]+"-"+months[0][4:]+"-15",buildYear=2020,tradeType="중개거래") for p in (38000,40000,42000)])})
 sdk = r"""
 (()=>{const ev=new WeakMap();class Pt{constructor(x,y){this.x=x;this.y=y}}
-class Map{constructor(host,opts){this.host=host;this.zoom=opts.zoom;this.size={width:host.clientWidth,height:host.clientHeight}}
-getSize(){return this.size} setSize(s){this.size=s;this.host.style.width=s.width+"px";this.host.style.height=s.height+"px"} setCenter(){} getZoom(){return this.zoom}
+class Map{constructor(host,opts){this.host=host;this.zoom=opts.zoom;this.center=opts.center;this.size={width:host.clientWidth,height:host.clientHeight}}
+getSize(){return this.size} setSize(s){this.size=s;this.host.style.width=s.width+"px";this.host.style.height=s.height+"px"} setCenter(p){this.center=p} getCenter(){return {lat:()=>this.center.x,lng:()=>this.center.y}} getZoom(){return this.zoom}
 setZoom(v){this.zoom=v;ev.get(this)?.idle?.()} setMapTypeId(){} getBounds(){return {hasLatLng:()=>true}}
 getProjection(){return {fromCoordToOffset:()=>({x:100,y:100})}}}
 class Marker{constructor(opts){this.el=document.createElement("div");this.el.innerHTML=opts.icon.content;opts.map.host.append(this.el);this.el.style.display="inline-block"}
+setOptions(opts){if(opts.icon)this.el.innerHTML=opts.icon.content}
 setMap(v){if(!v)this.el.remove()}}
 window.naver={maps:{Map,Marker,LatLng:Pt,Point:Pt,Size:class{constructor(width,height){this.width=width;this.height=height}},
-MapTypeId:{HYBRID:1,NORMAL:2},Event:{addListener(obj,name,fn){if(name==="click"&&obj.el)obj.el.onclick=fn;else {if(!ev.has(obj))ev.set(obj,{});ev.get(obj)[name]=fn}}},
-Service:{Status:{OK:"OK"},geocode({query},fn){fn("OK",{v2:{addresses:[{jibunAddress:query,y:37.5,x:127+Number(query.split(" ").at(-1))/1000}]}})}}}};
+MapTypeId:{HYBRID:1,NORMAL:2},Event:{addListener(obj,name,fn){if(name==="click"&&obj.el)obj.el.onclick=fn;else {if(!ev.has(obj))ev.set(obj,{});ev.get(obj)[name]=fn}return {obj,name}},removeListener(h){if(h?.obj?.el)h.obj.el.onclick=null}},
+Service:{reverseGeocode(){},Status:{OK:"OK"},geocode({query},fn){fn("OK",{v2:{addresses:[{jibunAddress:query,y:37.5,x:127+Number(query.split(" ").at(-1))/1000}]}})}}}};
 })();
 """
 class Handler(SimpleHTTPRequestHandler):
@@ -71,13 +72,13 @@ try:
             # Actual SDK uses inline pixel dimensions; mock that behavior and verify
             # parent-driven resizing instead of reading the stale SDK host size.
             page.locator(".atlas[data-map-state=ready]").wait_for()
-            page.evaluate("""()=>{const e=document.querySelector('#estateMap');e.style.width=e.clientWidth+'px';e.style.height=e.clientHeight+'px'}""")
+            page.evaluate("""()=>{const e=document.querySelector('.hn-naver-surface');e.style.width=e.clientWidth+'px';e.style.height=e.clientHeight+'px'}""")
             page.locator("#mapTools .full").click()
             expect(page.locator("#feedView")).to_have_attribute("data-mode","full")
-            page.wait_for_function("""()=>{const h=document.querySelector('#estateMap'),p=h.parentElement;return p.clientHeight>0 && Math.abs(h.clientHeight-p.clientHeight)<=1 && Math.abs(h.clientWidth-p.clientWidth)<=1}""")
+            page.wait_for_function("""()=>{const h=document.querySelector('.hn-naver-surface'),p=h.parentElement;return p.clientHeight>0 && Math.abs(h.clientHeight-p.clientHeight)<=1 && Math.abs(h.clientWidth-p.clientWidth)<=1}""")
             page.locator("#mapTools .full").click()
             expect(page.locator("#feedView")).to_have_attribute("data-mode","split")
-            page.wait_for_function("""()=>{const h=document.querySelector('#estateMap'),p=h.parentElement;return p.clientHeight>0 && Math.abs(h.clientHeight-p.clientHeight)<=1 && Math.abs(h.clientWidth-p.clientWidth)<=1}""")
+            page.wait_for_function("""()=>{const h=document.querySelector('.hn-naver-surface'),p=h.parentElement;return p.clientHeight>0 && Math.abs(h.clientHeight-p.clientHeight)<=1 && Math.abs(h.clientWidth-p.clientWidth)<=1}""")
             # Map-first entry, responsive sheet and split detail.
             expect(page.locator("#mapPriceMode")).to_be_visible()
             if width<500:
@@ -94,6 +95,9 @@ try:
             page.locator("#closeDetailButton").click()
             page.locator('#noticeGrid [data-card-id="a"] [data-add-compare]').click()
             expect(page.locator("#trayCount")).to_have_text("비교함 1/4")
+            if not page.locator(".hn-compare-tray").is_visible():page.locator(".hn-compare-restore").click()
+            expect(page.locator(".hn-compare-count")).to_have_text("담은 장소 1곳")
+            page.locator(".hn-compare-close").click()
             page.locator('#noticeGrid [data-card-id="a"] [data-add-compare]').click()
             page.locator('#noticeGrid [data-card-id="a"] .save-button').click()
             page.locator('[data-list-style="table"]').click()
@@ -104,6 +108,8 @@ try:
             expect(page.locator("#resultSummary")).to_contain_text("3개")
             page.locator("#resetFiltersButton").click()
             page.locator("#browseModes [data-mode-choice=list]").click()
+            page.locator("#toggleAdvanced").click()
+            expect(page.locator(".hn-filter-dialog")).to_be_visible()
             page.locator("#conditionFilters summary").click()
             page.locator("#maxPrice").fill("50000")
             page.locator("#minArea").fill("84")
@@ -203,6 +209,7 @@ try:
             expect(page.locator("#noticeGrid h3")).to_have_count(4)
             page.locator("#resetFiltersButton").click()
             page.locator("#browseModes [data-mode-choice=list]").click()
+            page.locator("#toggleAdvanced").click()
             if not page.locator("#maxAveragePrice").is_visible(): page.locator("#conditionFilters summary").click()
             page.locator("#maxAveragePrice").fill("55000")
             page.locator("#applyConditions").click()

@@ -763,3 +763,23 @@ html:has(#feedView.active){scroll-behavior:auto;scroll-padding-top:76px}
 /* Keep underlying list out of the full-map canvas while SDK tiles resize. */
 #feedView[data-mode=full] .atlas{background:#dce8ed;overflow:hidden}
 #estateMap{width:100%}
+
+/* Shared 0.4.8 controls, scoped to the existing sale explorer. No shared
+   workspace shell: the PC grid and three-level mobile sheet remain unchanged. */
+#toggleAdvanced,.list-mode-controls button{display:inline-flex;align-items:center;justify-content:center;gap:4px}
+#toggleAdvanced svg,.list-mode-controls svg{width:17px;height:17px;flex:none}
+.hn-filter-dialog{--hn-primary:#087f73;--hn-text:#173f35;font-family:inherit}
+.hn-filter-dialog #advancedFilters{max-height:none;overflow:visible;margin:0}
+.hn-filter-dialog .condition-grid input{max-width:100%;min-width:0}
+#commonCompareOverlay{position:absolute;inset:0;z-index:4;pointer-events:none;background:transparent;overflow:visible;isolation:auto;font:inherit;--hn-primary:#087f73}
+#commonCompareOverlay :is(.hn-compare-tray,.hn-compare-restore){pointer-events:auto}
+#commonCompareOverlay .hn-compare-tray{background:#174d46;top:54px;bottom:auto;left:8px;width:min(320px,calc(100% - 65px));max-height:calc(100% - 65px);overflow:auto}
+#commonCompareOverlay .hn-compare-restore{top:54px;bottom:auto;left:8px;transform:none;writing-mode:horizontal-tb;width:auto;min-height:40px;padding:6px 12px}
+#feedView:not([data-mode=list]) .comparison-tray{display:none}
+#feedView[data-mode=list] #commonCompareOverlay{display:none}
+#feedView[data-detail-open=true] #commonCompareOverlay .hn-compare-tray{display:none}
+@media(max-width:850px){
+ #feedView[data-detail-open=true] #commonCompareOverlay{display:none}
+ #commonCompareOverlay .hn-compare-restore{top:50%;left:0;transform:translateY(-50%);writing-mode:vertical-rl;width:30px;min-height:88px;padding:6px 3px}
+ #commonCompareOverlay .hn-compare-tray{top:6px;max-height:calc(100% - 12px)}
+}

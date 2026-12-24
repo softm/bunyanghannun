@@ -5,7 +5,7 @@
   "type": "module",
   "description": "분양한눈: 공식 신규 분양 단지를 가격·면적·세대수·일정과 함께 비교하는 PWA",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "dev": "node server/index.mjs",

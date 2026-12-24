@@ -13,11 +13,9 @@ export function previewMapConfig(env) {
 }
 export function configurePreviewAtlas(source, config) {
   if (!config) return source;
-  const sdk = /script\.src="https:\/\/oapi\.map\.naver\.com\/openapi\/v3\/maps\.js\?ncpKeyId=[A-Za-z0-9_-]+&submodules=geocoder";/g;
-  const append = /document\.head\.append\(script\);/g;
-  if ([...source.matchAll(sdk)].length !== 1 || [...source.matchAll(append)].length !== 1) throw new Error("Preview SDK injection target changed");
-  return source.replace(sdk, 'script.src='+JSON.stringify('https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId='+config.id+'&submodules=geocoder')+';')
-    .replace(append, 'if(window.location.origin==='+JSON.stringify(config.origin)+')document.head.append(script);else queueMicrotask(()=>script.onerror());');
+  const target = /const mapConfig=\{key:"[A-Za-z0-9_-]+",origin:null\};/g;
+  if ([...source.matchAll(target)].length !== 1) throw new Error("Preview SDK injection target changed");
+  return source.replace(target, 'const mapConfig='+JSON.stringify({key:config.id,origin:config.origin})+';');
 }
 export function configurePreviewManifest(manifest, config) {
   if (!config) return manifest;
