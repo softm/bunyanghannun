@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {previewMapConfig, configurePreviewAtlas, configurePreviewManifest} from "../scripts/preview-map-config.mjs";
+import {previewMapConfig, configurePreviewAtlas, configurePreviewManifest, configurePreviewWorker} from "../scripts/preview-map-config.mjs";
 const source=await readFile(new URL("../public/js/atlas.js",import.meta.url),"utf8");
 const manifest=JSON.parse(await readFile(new URL("../public/manifest.webmanifest",import.meta.url),"utf8"));
 const config=previewMapConfig({BUNYANG_PREVIEW_NAVER_MAP_CLIENT_ID:"testid1234",BUNYANG_PREVIEW_ORIGIN:"https://example.chatgpt.site"});
@@ -24,4 +24,14 @@ test("reject incomplete, invalid, production or path-bearing configurations",()=
     assert.throws(()=>previewMapConfig(e));
   }
   assert.throws(()=>configurePreviewAtlas("unexpected",config));
+});
+
+test("root Preview worker recognizes only known extensionless shell aliases",async()=>{
+  const worker=await readFile(new URL("../public/sw.js",import.meta.url),"utf8");
+  assert.equal(configurePreviewWorker(worker,null),worker);
+  const out=configurePreviewWorker(worker,config);
+  assert.ok(out.includes('path.endsWith(".html")'));
+  assert.ok(out.includes('path!=="./index.html"'));
+  assert.match(out,/url\.pathname\.includes\('\/data\/'\)/);
+  assert.throws(()=>configurePreviewWorker("unexpected",config));
 });

@@ -23,3 +23,11 @@ export function configurePreviewManifest(manifest, config) {
   if (!config) return manifest;
   return {...manifest, id:"/", scope:"/", start_url:"/?source=pwa"};
 }
+export function configurePreviewWorker(source, config) {
+  if (!config) return source;
+  const target = "const page=PAGES.find(path=>new URL(path,scope).pathname===url.pathname);";
+  if (source.split(target).length!==2) throw new Error("Preview worker navigation target changed");
+  // The isolated host canonicalizes /privacy.html etc. to /privacy.
+  // Map only known shell aliases to the same precached request; never data routes.
+  return source.replace(target, 'const page=PAGES.find(path=>new URL(path,scope).pathname===url.pathname||(path.endsWith(".html")&&path!=="./index.html"&&new URL(path.slice(0,-5),scope).pathname===url.pathname));');
+}

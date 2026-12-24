@@ -2,12 +2,22 @@
 import json, os, re, shutil, subprocess, tempfile, threading
 from functools import partial
 from pathlib import Path
+from urllib.parse import urlsplit
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from playwright.sync_api import sync_playwright, expect
 
 ROOT=Path(__file__).resolve().parents[1]
 class Handler(SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
+    def do_GET(self):
+        # Mimic the isolated hosting canonical redirects (production subpath unchanged).
+        u=urlsplit(self.path)
+        names={"/privacy","/delete-account","/data-status"}
+        if u.path in {n+".html" for n in names}|{"/index.html"}:
+            target="/" if u.path=="/index.html" else u.path[:-5]
+            self.send_response(308); self.send_header("Location",target+("?" + u.query if u.query else "")); self.end_headers(); return
+        if u.path in names:self.path=u.path+".html"+("?" + u.query if u.query else "")
+        super().do_GET()
     def end_headers(self):
         self.send_header("Cache-Control","no-store")
         super().end_headers()
@@ -57,6 +67,12 @@ with tempfile.TemporaryDirectory() as tmp:
                     page.goto(base+path,wait_until="domcontentloaded")
                     expect(page).to_have_title(re.compile(title))
                     expect(page.locator("html")).to_have_attribute("data-build",original)
+                if preview:
+                    for path,title in [("privacy","개인정보처리방침"),("delete-account","삭제"),("data-status","데이터 수집 현황")]:
+                        page.goto(base+path,wait_until="domcontentloaded")
+                        expect(page).to_have_title(re.compile(title))
+                        expect(page.locator("html")).to_have_attribute("data-build",original)
+                    page.goto(base+"?source=pwa",wait_until="domcontentloaded")
                 expect(page.locator("#dataStatusCopy")).to_contain_text("오프라인")
                 assert page.evaluate("localStorage.getItem('bunyanghannun:saved:v1')")=='["offline-sentinel"]'
                 assert page.evaluate("async()=>{for(const k of await caches.keys())for(const r of await (await caches.open(k)).keys())if(new URL(r.url).pathname.includes('/data/'))return false;return true}")
@@ -83,7 +99,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 page.goto(base)
                 expect(page.locator("html")).to_have_attribute("data-build",rollback)
                 assert page.evaluate("localStorage.getItem('bunyanghannun:saved:v1')")=='["offline-sentinel"]'
-                results.append({"width":width,"previewRoot":preview,"old":original,"new":new,"rollback":rollback,"offlinePages":5,"dataCached":False,"savedPreserved":True,"status":"passed"})
+                results.append({"width":width,"previewRoot":preview,"old":original,"new":new,"rollback":rollback,"offlinePages":8 if preview else 5,"dataCached":False,"savedPreserved":True,"status":"passed"})
                 c.close()
             b.close()
     finally:server.shutdown()

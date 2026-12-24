@@ -2,7 +2,7 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { previewMapConfig, configurePreviewAtlas, configurePreviewManifest } from "./preview-map-config.mjs";
+import { previewMapConfig, configurePreviewAtlas, configurePreviewManifest, configurePreviewWorker } from "./preview-map-config.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const publicRoot = resolve(root, "public");
@@ -15,6 +15,8 @@ await cp(publicRoot, distRoot, { recursive: true });
 if (preview) {
   const atlas = resolve(distRoot, "js/atlas.js");
   await writeFile(atlas, configurePreviewAtlas(await readFile(atlas, "utf8"), preview));
+  const worker = resolve(distRoot, "sw.js");
+  await writeFile(worker, configurePreviewWorker(await readFile(worker, "utf8"), preview));
   const manifest = resolve(distRoot, "manifest.webmanifest");
   await writeFile(manifest, JSON.stringify(configurePreviewManifest(JSON.parse(await readFile(manifest, "utf8")), preview), null, 2)+"\n");
 }
