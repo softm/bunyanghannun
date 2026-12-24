@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {buildSeo} from '../scripts/seo.mjs';
+test('지역 경로, 데이터 이스케이프, FAQ',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'seo-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const read=p=>readFile(join(dir,p),'utf8');
+  await buildSeo(dir,{notices:[{region:'서울',title:'<bad>',officialUrl:'javascript:alert(1)'}]});
+  const page=await read('region/서울/index.html');
+  assert.doesNotMatch(page,/javascript:/);
+  assert.match(page,/bunyanghannun\/\?region=/);
+  await assert.rejects(read('robots.txt'),{code:'ENOENT'});
+  assert.doesNotMatch(page,/<bad>/);
+  assert.match(page,/&#60;bad&#62;/);
+  assert.match(page,/ItemList/);
+  assert.match(await read('guide/index.html'),/FAQPage/);
+  assert.match(await read('llms.txt'),/guide\//);
+  assert.match(await read('sitemap.xml'),/region\/%/);
+});
