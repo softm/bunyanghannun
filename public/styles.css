@@ -728,3 +728,23 @@ body:has(#feedView.active[data-mode=full]) {overflow:hidden}
 /* Fixed mobile navigation must not obscure controls when a list item is scrolled into view. */
 html:has(#feedView.active){scroll-behavior:auto;scroll-padding-top:76px}
 @media(max-width:680px){html{scroll-padding-bottom:calc(84px + var(--safe-bottom) + var(--adfit-bottom-ad-space,0px))}#feedView[data-mode=list] .notice-card,#feedView[data-mode=list] .notice-table tr{scroll-margin-block:70px 84px}#feedView[data-mode=list] #listingScroll{padding-bottom:76px}}
+/* A dedicated mobile full-list scrollport keeps every row above the navigation,
+   including short lists where document scrolling cannot move a covered button. */
+@media(max-width:680px){
+ body:has(#feedView.active[data-mode=list]){display:flex;flex-direction:column;height:100dvh;overflow:hidden;padding-bottom:var(--adfit-bottom-ad-space,0px)}
+ body:has(#feedView.active[data-mode=list])>.app-header{flex:none;position:relative;top:auto}
+ body:has(#feedView.active[data-mode=list])>#mainContent{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding:12px 0}
+ body:has(#feedView.active[data-mode=list])>.bottom-nav{position:relative;flex:none;inset:auto}
+ body:has(#feedView.active[data-mode=list])>.site-footer{display:none}
+ #feedView[data-mode=list] .comparison-tray{position:static}
+ #feedView[data-mode=list] #listingScroll{padding-bottom:12px}
+ #feedView[data-mode=list] .notice-card,#feedView[data-mode=list] .notice-table tr{scroll-margin:8px}
+}
+@media(max-width:850px){
+ #feedView[data-sheet-level="1"]:not([data-mode=full]) .atlas{overflow:hidden}
+ #feedView[data-sheet-level="1"]:not([data-mode=full]) .atlas .map-price-mode,
+ #feedView[data-sheet-level="1"]:not([data-mode=full]) #searchMapArea,
+ #feedView[data-sheet-level="1"]:not([data-mode=full]) #mapTools .layers{display:none}
+ #feedView[data-sheet-level="1"]:not([data-mode=full]) #mapNote{bottom:4px}
+ #feedView[data-sheet-level="1"]:not([data-mode=full]) .price-map-legend{display:none}
+}
