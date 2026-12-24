@@ -133,7 +133,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
   const tradeGroupControl=byId("tradeMapGroup");
   tradeGroupControl.addEventListener("change",()=>{refresh();});
   priceControl.addEventListener("change",()=>{priceMode=priceControl.value;byId("tradeMapGroupLabel").hidden=!["trade","difference"].includes(priceMode);legend.textContent=priceMode==="difference"?"동일 법정동·전용면적급 실거래 중앙값 대비 최저 공식 주택형 분양가 차이율 (3건 이상) · 반경 비교 아님":priceMode==="trade"?"분양 단지 위치에 동일 법정동·전용면적급 매매 중위가 표시(3건 이상) · 거래 위치 아님":priceMode==="total"?baseLegend:(priceMode==="exclusive"?"전용":"공급")+"면적 기준 최저 평당가 (만원/평) · LH 평균, 청약홈 최고액 기준 · 대표/권역 별도";refresh();});
-  let markers=[], pending=false, error="", savedOnly=false, origin=0;
+  let markers=[], pending=false, error="", mapUnavailable=false, savedOnly=false, origin=0;
   const attempted=new Set(), cache=new Map();
   let calls=0, stopped=false;
   // NAVER terms prohibit separately persisting returned coordinates. Only hold
@@ -212,6 +212,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
   for(const choice of choices)choice.onclick=()=>switchMode(choice.dataset.modeChoice);
 
   function resize() {
+    panel.dataset.mapCompact=String(host.clientHeight>0&&host.clientHeight<285);
     if (map && host.clientWidth && (map.getSize().width!==host.clientWidth || map.getSize().height!==host.clientHeight)) map.setSize(new maps.Size(host.clientWidth,host.clientHeight));
     if(initial && map && !feed.hidden && mode!=="list" && signature){
       initial=false;
@@ -344,8 +345,10 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
           if(!cache.has(query)){
             if(calls>=GEOCODE_LIMIT){stopped=true;break;}
             await new Promise(done=>setTimeout(done,GEOCODE_INTERVAL));
+            if(stopped||!map)break;
             calls++;
             const result=await lookup(maps,query);
+            if(stopped||!map)break;
             cache.set(query,result);
             if(["api-error","timeout"].includes(result.status)){stopped=true;break;}
           }
@@ -391,8 +394,8 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
     const visible=inMap?source.filter(r=>positions(r).some(s=>bounds.hasLatLng(point(s)))):source;
     if(map && !error && map.getProjection() && host.clientWidth)draw(visible);
     const missing=source.filter(r=>!r.sites?.length);
-    note.disabled=!map || !missing.length || !!error;
-    note.onclick=()=>show({id:"unlocated",approximate:true,rows:missing});
+    note.disabled=!mapUnavailable&&(!map || !missing.length || !!error);
+    note.onclick=mapUnavailable?()=>switchMode("list"):()=>show({id:"unlocated",approximate:true,rows:missing});
     note.textContent=error||(!map?"네이버 지도 연결 중":("단지 "+located.length+"/"+source.length+"건"+(representative?" · 대표 "+representative+"건":"")+(missing.length?" · 위치 미확인 "+missing.length+"건 보기":"")+(pending?" · 변환 중":stopped?" · 이번 화면 호출 한도/연결 확인":"")));
     byId("areaTitle").textContent=savedOnly?"관심":inMap?"지도 안":JSON.parse(filter)[3]==="전체"?"전국":JSON.parse(filter)[3];
     if(map && mode!=="list" && !pending && !stopped && !error && rows.some(r=>!r.sites?.length&&!attempted.has(r.id)))queueMicrotask(resolveSites);
@@ -403,11 +406,21 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
   }));
   const script=document.createElement("script");
   script.src="https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=etfcybk8vf&submodules=geocoder";
-  script.onerror=window.navermap_authFailure=()=>{error="네이버 지도 연결 실패 · 목록을 이용하세요";map=null;note.textContent=error;};
+  script.onerror=window.navermap_authFailure=()=>{
+    error="네이버 지도 연결 실패 · 목록으로 보기";mapUnavailable=true;stopped=true;
+    cancelLocation();bounded=false;updateSearchButton();close();map=null;
+    panel.dataset.mapState="unavailable";
+    for(const b of tools.querySelectorAll(".home,.plus,.minus,.layers"))b.disabled=true;
+    searchArea.disabled=true;priceControl.disabled=true;tradeGroupControl.disabled=true;
+    note.textContent=error;note.disabled=false;note.onclick=()=>switchMode("list");
+    refresh();
+  };
   script.onload=()=>{
     maps=window.naver?.maps;
     if(!maps?.Map || error)return script.onerror();
     map=new maps.Map(host,{center:new maps.LatLng(36.1,127.8),zoom:7,minZoom:6,maxZoom:19,mapTypeId:maps.MapTypeId.HYBRID});
+    if(mapUnavailable){map=null;return;}
+    panel.dataset.mapState="ready";
     host.addEventListener("wheel",browse,{passive:true});
     host.addEventListener("touchstart",cancelLocation,{passive:true});
     maps.Event.addListener(map,"dragstart",()=>{browse();close();});
@@ -417,7 +430,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
     const ready=setInterval(()=>{
       if(maps.Service?.geocode || ++retries>20){
         clearInterval(ready);
-        if(!maps.Service?.geocode)error="네이버 주소 변환 모듈 연결 실패";
+        if(!maps.Service?.geocode&&!mapUnavailable)error="네이버 주소 변환 모듈 연결 실패";
         refresh();
       }
     },500);

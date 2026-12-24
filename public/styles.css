@@ -748,3 +748,14 @@ html:has(#feedView.active){scroll-behavior:auto;scroll-padding-top:76px}
  #feedView[data-sheet-level="1"]:not([data-mode=full]) #mapNote{bottom:4px}
  #feedView[data-sheet-level="1"]:not([data-mode=full]) .price-map-legend{display:none}
 }
+
+/* Keep map controls reachable when expanded filters shrink the mobile map. */
+.atlas[data-map-state="unavailable"] #searchMapArea{display:none}
+.atlas[data-map-state="unavailable"] #mapTools button:disabled,
+.atlas[data-map-state="unavailable"] .map-price-mode select:disabled{opacity:.45;cursor:not-allowed}
+.atlas[data-map-state="unavailable"] #mapNote{border:1px solid #c5d9d1;font-weight:800}
+@media(max-width:850px){
+ #feedView:not([data-mode=list]):not([data-mode=full]) .atlas[data-map-compact=true] #searchMapArea,
+ #feedView:not([data-mode=list]):not([data-mode=full]) .atlas[data-map-compact=true] #mapTools .layers{display:none}
+ #feedView:not([data-mode=list]):not([data-mode=full]) .atlas[data-map-compact=true] #mapTools .minus{top:41px}
+}

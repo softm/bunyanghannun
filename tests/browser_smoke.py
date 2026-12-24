@@ -280,6 +280,29 @@ try:
             assert not errors, errors
             print(f"PASS Chromium {width}x{height}: filters, detail, saved, calendar, sorting, search, map markers")
             context.close()
+        # Verify the actual failure path without making any requests to Naver.
+        for width,height in [(1440,900),(360,800)]:
+            context=browser.new_context(viewport={"width":width,"height":height},is_mobile=width<500,has_touch=width<500,service_workers="block")
+            page=context.new_page()
+            errors=[]
+            page.on("pageerror",lambda exc:errors.append(str(exc)))
+            page.route("**/data/notices.json?*",lambda route:route.fulfill(json=fixture))
+            page.route("**/data/trades.json?*",lambda route:route.fulfill(json=trade_fixture))
+            page.route("https://**",lambda route:route.abort())
+            page.goto(base)
+            expect(page.locator(".atlas")).to_have_attribute("data-map-state","unavailable",timeout=10000)
+            expect(page.locator("#mapTools .plus")).to_be_disabled()
+            expect(page.locator("#mapPriceMode")).to_be_disabled()
+            expect(page.locator("#searchMapArea")).to_be_hidden()
+            expect(page.locator("#mapNote")).to_be_enabled()
+            page.locator("#mapNote").click()
+            expect(page.locator("#feedView")).to_have_attribute("data-mode","list")
+            expect(page.locator("#noticeGrid h3")).to_have_count(3)
+            page.locator("#noticeGrid .notice-open").first.click()
+            expect(page.locator("#detailDialog")).to_be_visible()
+            assert not errors,errors
+            print(f"PASS Chromium {width}x{height}: map authentication/network failure, list recovery, detail")
+            context.close()
         browser.close()
 finally:
     server.shutdown()
