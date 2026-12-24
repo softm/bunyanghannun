@@ -6,7 +6,7 @@ c=importlib.util.module_from_spec(spec);spec.loader.exec_module(c)
 def deployed(runs,jobs,current):
     candidates=[]
     for r in runs:
-        if str(r["id"])==current or r["event"]=="pull_request" or r["conclusion"]!="success":continue
+        if str(r["id"])==current or r["event"]=="pull_request" or r.get("status")!="completed":continue
         for j in jobs(str(r["id"]),r["run_attempt"]):
             if j["name"]=="deploy" and j["conclusion"]=="success":
                 candidates.append((j["completed_at"],str(r["id"])))
@@ -14,7 +14,7 @@ def deployed(runs,jobs,current):
     return max(candidates)[1]
 if __name__=="__main__":
     repo=os.environ["GITHUB_REPOSITORY"];base=f"repos/{repo}/actions"
-    runs=c.api(f"{base}/workflows/pages.yml/runs?branch=main&status=success&per_page=100")["workflow_runs"]
+    runs=c.api(f"{base}/workflows/pages.yml/runs?branch=main&status=completed&per_page=100")["workflow_runs"]
     rid=deployed(runs,lambda id,a:c.api(f"{base}/runs/{id}/attempts/{a}/jobs?per_page=100")["jobs"],os.environ["GITHUB_RUN_ID"])
     artifacts=c.api(f"{base}/runs/{rid}/artifacts?per_page=100")["artifacts"]
     names={x["name"] for x in artifacts if not x["expired"]}

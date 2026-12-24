@@ -2,14 +2,24 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { previewMapConfig, configurePreviewAtlas, configurePreviewManifest, configurePreviewWorker } from "./preview-map-config.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const publicRoot = resolve(root, "public");
 const distRoot = resolve(root, "dist");
 
+const preview = previewMapConfig(process.env);
 await rm(distRoot, { recursive: true, force: true });
 await mkdir(distRoot, { recursive: true });
 await cp(publicRoot, distRoot, { recursive: true });
+if (preview) {
+  const atlas = resolve(distRoot, "js/atlas.js");
+  await writeFile(atlas, configurePreviewAtlas(await readFile(atlas, "utf8"), preview));
+  const worker = resolve(distRoot, "sw.js");
+  await writeFile(worker, configurePreviewWorker(await readFile(worker, "utf8"), preview));
+  const manifest = resolve(distRoot, "manifest.webmanifest");
+  await writeFile(manifest, JSON.stringify(configurePreviewManifest(JSON.parse(await readFile(manifest, "utf8")), preview), null, 2)+"\n");
+}
 
 const hash = createHash("sha256");
 const immutablePaths = ["js", "data-status.js", "data-status.css", "data-status-font.css", "adfit-config.js", "styles.css", "assets/fonts/SUIT-Variable.woff2"];

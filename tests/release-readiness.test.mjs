@@ -41,7 +41,20 @@ test("stale, wrong date, mismatched origin, missing cells, inconsistent status a
   const b=bundle();change(b);assert.equal(validateReleaseBundle(b,today).ready,false);
  }
 });
-test("release guard is placed before Pages upload and cannot run on PR previews",async()=>{
+test("release guard runs on real snapshot previews and before Pages upload",async()=>{
  const y=await readFile(new URL("../.github/workflows/pages.yml",import.meta.url),"utf8");
- assert.match(y,/name: Block incomplete production release bundle\s+if: github.event_name != 'pull_request'\s+run: node scripts\/release-readiness.mjs dist[\s\S]*?- name: Upload Pages artifact/);
+ assert.match(y,/name: Block incomplete production release bundle\s+if: github.event_name != 'pull_request' \|\| env.UI_ONLY == 'true'\s+run: node scripts\/release-readiness.mjs dist[\s\S]*?- name: Upload Pages artifact/);
+});
+
+test("UI-only main pushes cannot touch collectors, caches or quota, and keep schedule",async()=>{
+ const y=await readFile(new URL("../.github/workflows/pages.yml",import.meta.url),"utf8");
+ assert.match(y,/UI_ONLY:.*github.event_name == 'push'.*inputs.release_mode == 'ui-only'/);
+ assert.match(y,/release_mode:[\s\S]*?options: \[collect, ui-only\][\s\S]*?default: collect/);
+ assert.match(y,/cron: '17 \*\/6 \* \* \*'/);
+ for(const name of ["Restore the latest official notice snapshot","Install official attachment extractors","Collect official sale notices from ApplyHome, LH and SH","Restore production RTMS checkpoint","Reject stale production checkpoint","Build all comparisons from the exact official notice snapshot","Save the official notice snapshot"]){
+  const step=y.split("- name: "+name)[1].split(/\n      - /)[0];
+  assert.match(step,/if: .*env.UI_ONLY != 'true'/,name);
+ }
+ assert.match(y,/Restore exact published snapshot and compare every live data hash[\s\S]*?ui-snapshot.py preserve[\s\S]*?Block incomplete production release bundle[\s\S]*?Upload Pages artifact/);
+ assert.match(y,/verify-ui-production:[\s\S]*?needs: deploy[\s\S]*?ui-snapshot.py verify-live/);
 });

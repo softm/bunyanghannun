@@ -38,7 +38,7 @@ trade_fixture=dict(schemaVersion=1,status="partial",generatedAt=today.isoformat(
 sdk = r"""
 (()=>{const ev=new WeakMap();class Pt{constructor(x,y){this.x=x;this.y=y}}
 class Map{constructor(host,opts){this.host=host;this.zoom=opts.zoom;this.size={width:host.clientWidth,height:host.clientHeight}}
-getSize(){return this.size} setSize(s){this.size=s} setCenter(){} getZoom(){return this.zoom}
+getSize(){return this.size} setSize(s){this.size=s;this.host.style.width=s.width+"px";this.host.style.height=s.height+"px"} setCenter(){} getZoom(){return this.zoom}
 setZoom(v){this.zoom=v;ev.get(this)?.idle?.()} setMapTypeId(){} getBounds(){return {hasLatLng:()=>true}}
 getProjection(){return {fromCoordToOffset:()=>({x:100,y:100})}}}
 class Marker{constructor(opts){this.el=document.createElement("div");this.el.innerHTML=opts.icon.content;opts.map.host.append(this.el);this.el.style.display="inline-block"}
@@ -68,6 +68,41 @@ try:
             page.goto(base)
             expect(page.locator("#resultSummary")).to_contain_text("3개")
             expect(page.locator("#noticeGrid h3")).to_have_text(["검증 A","LH 평균 검증","검증 B"])
+            # Actual SDK uses inline pixel dimensions; mock that behavior and verify
+            # parent-driven resizing instead of reading the stale SDK host size.
+            page.locator(".atlas[data-map-state=ready]").wait_for()
+            page.evaluate("""()=>{const e=document.querySelector('#estateMap');e.style.width=e.clientWidth+'px';e.style.height=e.clientHeight+'px'}""")
+            page.locator("#mapTools .full").click()
+            expect(page.locator("#feedView")).to_have_attribute("data-mode","full")
+            page.wait_for_function("""()=>{const h=document.querySelector('#estateMap'),p=h.parentElement;return p.clientHeight>0 && Math.abs(h.clientHeight-p.clientHeight)<=1 && Math.abs(h.clientWidth-p.clientWidth)<=1}""")
+            page.locator("#mapTools .full").click()
+            expect(page.locator("#feedView")).to_have_attribute("data-mode","split")
+            page.wait_for_function("""()=>{const h=document.querySelector('#estateMap'),p=h.parentElement;return p.clientHeight>0 && Math.abs(h.clientHeight-p.clientHeight)<=1 && Math.abs(h.clientWidth-p.clientWidth)<=1}""")
+            # Map-first entry, responsive sheet and split detail.
+            expect(page.locator("#mapPriceMode")).to_be_visible()
+            if width<500:
+                handle=page.locator("#listGrabber")
+                expect(page.locator("#feedView")).to_have_attribute("data-sheet-level","0")
+                handle.focus()
+                handle.press("ArrowUp")
+                expect(page.locator("#feedView")).to_have_attribute("data-sheet-level","1")
+                handle.press("End")
+                expect(page.locator("#feedView")).to_have_attribute("data-sheet-level","2")
+            page.locator('#noticeGrid [data-card-id="a"] .notice-open').click()
+            expect(page.locator("#detailDialog")).to_be_visible()
+            assert page.locator("#detailDialog").evaluate("(d)=>d.matches(':modal')")== (width<500)
+            page.locator("#closeDetailButton").click()
+            page.locator('#noticeGrid [data-card-id="a"] [data-add-compare]').click()
+            expect(page.locator("#trayCount")).to_have_text("비교함 1/4")
+            page.locator('#noticeGrid [data-card-id="a"] [data-add-compare]').click()
+            page.locator('#noticeGrid [data-card-id="a"] .save-button').click()
+            page.locator('[data-list-style="table"]').click()
+            expect(page.locator("#noticeGrid table tbody tr")).to_have_count(3)
+            page.locator('[data-list-style="cards"]').click()
+            page.locator("#quickRegion").select_option("서울")
+            page.locator("#quickDistrict").select_option("서초구")
+            expect(page.locator("#resultSummary")).to_contain_text("3개")
+            page.locator("#resetFiltersButton").click()
             page.locator("#browseModes [data-mode-choice=list]").click()
             page.locator("#conditionFilters summary").click()
             page.locator("#maxPrice").fill("50000")
@@ -122,6 +157,8 @@ try:
             page.locator("#feedTab" if width>=680 else ".bottom-nav [data-view-target=feed]").click()
             page.locator("#resetFiltersButton").click()
             page.locator("#browseModes [data-mode-choice=list]").click()
+            # Scroll the target above the fixed mobile menu, then use a real click.
+            page.locator('#noticeGrid [data-card-id="b"] .save-button').evaluate("(e)=>e.scrollIntoView({block:'center',behavior:'instant'})")
             page.locator('#noticeGrid [data-card-id="b"] .save-button').click()
             page.locator("#savedTab" if width>=680 else ".bottom-nav [data-view-target=saved]").click()
             page.locator('#compareChoices [data-compare-id="b"]').check()
@@ -179,6 +216,7 @@ try:
             page.locator("#closeDetailButton").click()
             page.locator("#resetFiltersButton").click()
             page.locator("#browseModes [data-mode-choice=split]").click()
+            if width<500: page.locator("#listGrabber").press("Home")
             # Geocoding and full map marker render use mock SDK, not live Naver.
             expect(page.locator("#mapNote")).to_contain_text("3/3건",timeout=12000)
             page.locator("#mapTools .plus").click()
@@ -193,6 +231,8 @@ try:
             page.locator("#mapPriceMode").select_option("trade")
             page.locator("#tradeMapGroup").select_option("84")
             expect(page.locator(".salePin.price i").first).to_contain_text("실거래")
+            page.locator("#mapPriceMode").select_option("difference")
+            expect(page.locator(".salePin.price i").first).to_contain_text("+12.5%")
             page.locator("#mapPriceMode").select_option("total")
             expect(page.locator(".salePin.price i").first).to_contain_text("억")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
@@ -249,6 +289,29 @@ try:
             fixture["notices"].remove(variant)
             assert not errors, errors
             print(f"PASS Chromium {width}x{height}: filters, detail, saved, calendar, sorting, search, map markers")
+            context.close()
+        # Verify the actual failure path without making any requests to Naver.
+        for width,height in [(1440,900),(360,800)]:
+            context=browser.new_context(viewport={"width":width,"height":height},is_mobile=width<500,has_touch=width<500,service_workers="block")
+            page=context.new_page()
+            errors=[]
+            page.on("pageerror",lambda exc:errors.append(str(exc)))
+            page.route("**/data/notices.json?*",lambda route:route.fulfill(json=fixture))
+            page.route("**/data/trades.json?*",lambda route:route.fulfill(json=trade_fixture))
+            page.route("https://**",lambda route:route.abort())
+            page.goto(base)
+            expect(page.locator(".atlas")).to_have_attribute("data-map-state","unavailable",timeout=10000)
+            expect(page.locator("#mapTools .plus")).to_be_disabled()
+            expect(page.locator("#mapPriceMode")).to_be_disabled()
+            expect(page.locator("#searchMapArea")).to_be_hidden()
+            expect(page.locator("#mapNote")).to_be_enabled()
+            page.locator("#mapNote").click()
+            expect(page.locator("#feedView")).to_have_attribute("data-mode","list")
+            expect(page.locator("#noticeGrid h3")).to_have_count(3)
+            page.locator("#noticeGrid .notice-open").first.click()
+            expect(page.locator("#detailDialog")).to_be_visible()
+            assert not errors,errors
+            print(f"PASS Chromium {width}x{height}: map authentication/network failure, list recovery, detail")
             context.close()
         browser.close()
 finally:

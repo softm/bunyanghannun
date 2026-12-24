@@ -91,10 +91,40 @@
           <button id="feedTab" type="button" role="tab" aria-controls="feedView" aria-selected="true" tabindex="0" data-view="feed">분양 지도</button>
           <button id="calendarTab" type="button" role="tab" aria-controls="calendarView" aria-selected="false" tabindex="-1" data-view="calendar">분양 일정</button>
           <button id="savedTab" type="button" role="tab" aria-controls="savedView" aria-selected="false" tabindex="-1" data-view="saved">관심 단지 <span id="savedCountBadge">0</span></button>
-          <button id="prepareTab" type="button" role="tab" aria-controls="prepareView" aria-selected="false" tabindex="-1" data-view="prepare">비교 가이드</button>
+          <button id="prepareTab" type="button" role="tab" aria-controls="prepareView" aria-selected="false" tabindex="-1" data-view="prepare">비교 가이드</button><button type="button" id="compareNav">비교함</button>
         </div>
 
         <section class="view active" id="feedView" data-view-panel="feed" role="tabpanel" aria-labelledby="feedTab">
+          <div class="explore-top"><div class="integrated-search">          <form class="search-box" id="searchForm" role="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+            <input id="searchInput" type="search" placeholder="지역, 단지명, 시행사 검색" autocomplete="off" aria-label="분양 단지 검색">
+            <button type="submit">검색</button>
+          </form>
+
+<div class="quick-selects">
+<label>지역<select id="quickRegion" aria-label="지역"><option value="전체">전국</option></select></label>
+<label>시군구<select id="quickDistrict" aria-label="시군구"><option value="전체">시군구 전체</option></select></label>
+<label>가격<select id="quickBudget" aria-label="분양가"><option value="">가격 전체</option><optgroup label="청약홈 최고 공급금액"><option value="maxPrice:30000">3억 이하 (청약홈)</option><option value="maxPrice:50000">5억 이하 (청약홈)</option><option value="maxPrice:80000">8억 이하 (청약홈)</option><option value="maxPrice:100000">10억 이하 (청약홈)</option></optgroup><optgroup label="LH 평균분양가격"><option value="maxAveragePrice:30000">3억 이하 (LH)</option><option value="maxAveragePrice:50000">5억 이하 (LH)</option><option value="maxAveragePrice:80000">8억 이하 (LH)</option></optgroup></select></label>
+<label>전용면적<select id="quickArea" aria-label="전용면적급"><option value="">면적 전체</option><option value="49">49㎡급</option><option value="59">59㎡급</option><option value="74">74㎡급</option><option value="84">84㎡급</option></select></label>
+<label>입주 예정<select id="quickMove" aria-label="입주 예정"><option value="">입주 전체</option></select></label>
+<button type="button" id="toggleAdvanced" aria-expanded="false" aria-controls="advancedFilters">상세 조건</button>
+</div></div><div id="activeConditions" aria-live="polite"></div><div id="advancedFilters" hidden>          <details class="moreFilters"><summary>지역 · 주택 유형</summary>
+          <div class="filter-row" id="regionFilters" aria-label="지역 필터"></div>
+          <div class="filter-row type-filters" id="typeFilters" aria-label="주택 유형 필터"></div>
+          </details>
+          <details class="moreFilters" id="conditionFilters">
+            <summary>가격 · 전용면적 · 입주 예정</summary>
+            <div class="condition-grid">
+              <label>청약홈 최고액 한도 (만원)<input id="maxPrice" type="number" min="1" step="1" inputmode="numeric" placeholder="예: 50000"></label>
+              <label>LH 평균가격 한도 (만원)<input id="maxAveragePrice" type="number" min="1" step="1" inputmode="numeric" placeholder="예: 50000"></label>
+              <label>최소 전용면적 (㎡)<input id="minArea" type="number" min="1" step="any" inputmode="decimal" placeholder="예: 59"></label>
+              <label>최대 전용면적 (㎡)<input id="maxArea" type="number" min="1" step="any" inputmode="decimal" placeholder="예: 85"></label>
+              <label>입주 예정월까지<input id="moveInBy" type="month"></label>
+            </div>
+            <p class="condition-help" id="conditionHelp">가격 기준은 하나만 선택하세요. 청약홈은 주택형별 최고 공급금액, LH는 주택형별 평균분양가격입니다. 미확인값은 제외됩니다.</p>
+            <button type="button" id="applyConditions">조건 적용</button>
+          </details>
+</div></div>
           <div class="browse-bar">
             <div id="browseModes" role="group" aria-label="분양 탐색 모드">
               <button type="button" data-mode-choice="list" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>목록</button>
@@ -104,13 +134,13 @@
           </div>
           <section class="atlas" aria-label="지역별 분양 지도">
             <div id="estateMap"></div>
-            <div id="mapTools"></div>
+            <div id="mapTools"></div><button id="searchMapArea" type="button" aria-pressed="false">이 지도에서 다시 검색</button>
             <div id="mapSheet" role="region" aria-label="선택한 분양 정보" hidden></div>
             <button type="button" id="mapNote" aria-controls="mapSheet" disabled>단지 위치 확인 중</button>
-            <label class="map-price-mode"><span>지도 가격</span><select id="mapPriceMode" aria-label="지도 가격 표시"><option value="total">총 분양가</option><option value="exclusive">전용 평당가</option><option value="supply">공급 평당가</option><option value="trade">주변 실거래 중위가</option></select></label><label class="map-price-mode" id="tradeMapGroupLabel" hidden><span>전용면적급</span><select id="tradeMapGroup" aria-label="실거래가 전용면적급"><option value="59">59㎡급</option><option value="84" selected>84㎡급</option></select></label>
+            <label class="map-price-mode"><span>지도 가격</span><select id="mapPriceMode" aria-label="지도 가격 표시"><option value="total">총 분양가</option><option value="exclusive">전용 평당가</option><option value="supply">공급 평당가</option><option value="trade">동일 법정동 실거래 중위가</option><option value="difference">동일 법정동 차이율</option></select></label><label class="map-price-mode" id="tradeMapGroupLabel" hidden><span>전용면적급</span><select id="tradeMapGroup" aria-label="실거래가 전용면적급"><option value="59">59㎡급</option><option value="84" selected>84㎡급</option></select></label>
             <span class="price-map-legend">가격: 주택형별 최고액 중 최저 · 대표: 다필지·개발지 · 권역: 위치 미확인</span>
           </section>
-          <div class="listing">
+          <div class="listing" id="explorerListing"><button type="button" id="listGrabber" aria-label="목록 높이 조절" aria-controls="listingScroll"><span aria-hidden="true"></span><b>목록 펼치기</b></button>
           <div class="feed-heading">
             <div><p class="eyebrow">공식 분양 공고</p><h2><span id="areaTitle">전국</span> 분양</h2></div>
             <label class="sort-control">정렬
@@ -142,35 +172,13 @@
             </label>
           </div>
 
-          <form class="search-box" id="searchForm" role="search">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-            <input id="searchInput" type="search" placeholder="지역, 단지명, 시행사 검색" autocomplete="off" aria-label="분양 단지 검색">
-            <button type="submit">검색</button>
-          </form>
-
-          <details class="moreFilters"><summary>지역 · 주택 유형</summary>
-          <div class="filter-row" id="regionFilters" aria-label="지역 필터"></div>
-          <div class="filter-row type-filters" id="typeFilters" aria-label="주택 유형 필터"></div>
-          </details>
-          <details class="moreFilters" id="conditionFilters">
-            <summary>가격 · 전용면적 · 입주 예정</summary>
-            <div class="condition-grid">
-              <label>청약홈 최고액 한도 (만원)<input id="maxPrice" type="number" min="1" step="1" inputmode="numeric" placeholder="예: 50000"></label>
-              <label>LH 평균가격 한도 (만원)<input id="maxAveragePrice" type="number" min="1" step="1" inputmode="numeric" placeholder="예: 50000"></label>
-              <label>최소 전용면적 (㎡)<input id="minArea" type="number" min="1" step="any" inputmode="decimal" placeholder="예: 59"></label>
-              <label>최대 전용면적 (㎡)<input id="maxArea" type="number" min="1" step="any" inputmode="decimal" placeholder="예: 85"></label>
-              <label>입주 예정월까지<input id="moveInBy" type="month"></label>
-            </div>
-            <p class="condition-help" id="conditionHelp">가격 기준은 하나만 선택하세요. 청약홈은 주택형별 최고 공급금액, LH는 주택형별 평균분양가격입니다. 미확인값은 제외됩니다.</p>
-            <button type="button" id="applyConditions">조건 적용</button>
-          </details>
-          <div class="filter-row phase-filters" id="phaseFilters" aria-label="접수 상태 필터"></div>
+          <div class="listing-tools"><div class="phase-brief" id="phaseBrief" aria-label="접수 상태 요약"></div><div class="filter-row phase-filters" id="phaseFilters" aria-label="접수 상태 필터"></div>
 
           <div class="result-bar">
             <span id="resultSummary" role="status" aria-live="polite">공고를 불러오는 중</span>
             <button type="button" id="resetFiltersButton">필터 초기화</button>
           </div>
-          <div class="notice-grid" id="noticeGrid"></div>
+          <div class="list-mode-controls" role="group" aria-label="목록 표시"><button type="button" data-list-style="cards" aria-pressed="true">카드형</button><button type="button" data-list-style="table" aria-pressed="false">표형</button></div></div><div id="listingScroll"><div class="notice-grid" id="noticeGrid"></div>
           <button class="load-more-button" id="loadMoreButton" type="button" hidden>공고 더 보기</button>
           <div class="empty-state" id="noticeEmpty" hidden>
             <span aria-hidden="true">⌕</span>
@@ -178,7 +186,7 @@
             <p>지역이나 유형을 넓혀 다시 찾아보세요.</p>
             <button type="button" id="emptyResetButton">전체 공고 보기</button>
           </div>
-          </div>
+          </div></div><div id="comparisonTray" class="comparison-tray" hidden><strong id="trayCount"></strong><span id="trayNames"></span><button id="openCompareTray" type="button">비교함 열기</button></div>
         </section>
 
         <section class="view" id="calendarView" data-view-panel="calendar" role="tabpanel" aria-labelledby="calendarTab" hidden>
@@ -202,7 +210,7 @@
 
         <section class="view" id="savedView" data-view-panel="saved" role="tabpanel" aria-labelledby="savedTab" hidden>
           <div class="feed-heading">
-            <div><p class="eyebrow">비교할 단지만 모아</p><h2>내 관심 단지</h2></div>
+            <div><p class="eyebrow">비교할 단지만 모아</p><h2>내 관심 단지</h2></div><button type="button" data-view-target="prepare">비교 가이드</button>
           </div>
           <section id="comparisonPanel" class="comparison-panel" hidden>
             <div class="compare-heading"><h3>관심 단지 비교함</h3><span id="compareCount" aria-live="polite"></span></div>
@@ -292,7 +300,8 @@
     <button type="button" class="active" data-view-target="feed"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 10.5 9-7.5 9 7.5"/><path d="M5 9v11h14V9M9 20v-6h6v6"/></svg><small>지도</small></button>
     <button type="button" data-view-target="calendar"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></svg><small>일정</small></button>
     <button type="button" data-view-target="saved"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/></svg><small>관심</small></button>
-    <button type="button" data-view-target="prepare"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5H6a2 2 0 0 0-2 2v13h16V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m8 13 2 2 5-5M8 19h8"/></svg><small>비교</small></button>
+    <button type="button" id="mobileCompareNav"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5H6a2 2 0 0 0-2 2v13h16V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m8 13 2 2 5-5M8 19h8"/></svg><small>비교</small></button>
+    <button type="button" data-view-target="prepare"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 16h5"/></svg><small>가이드</small></button>
   </nav>
 
   <footer class="site-footer">
@@ -329,7 +338,7 @@
         <div><p class="eyebrow" id="detailSource">공식 공고</p><h2 id="detailDialogTitle">공고 상세</h2></div>
         <button class="icon-button" id="closeDetailButton" aria-label="닫기" type="button">×</button>
       </header>
-      <div id="detailContent"></div>
+      <div id="detailNav" class="detail-nav" role="group" aria-label="상세 정보 바로가기"><button type="button" data-detail-section="summary">요약</button><button type="button" data-detail-section="models">주택형·가격</button><button type="button" data-detail-section="trade">실거래</button><button type="button" data-detail-section="schedule">일정</button><button type="button" data-detail-section="evidence">공식 근거</button></div><div id="detailContent"></div>
     </article>
   </dialog>
 

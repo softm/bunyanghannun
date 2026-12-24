@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      release_mode:
+        description: "collect = existing collection; ui-only = preserve published data"
+        type: choice
+        options: [collect, ui-only]
+        default: collect
   schedule:
     - cron: '17 */6 * * *'
 
@@ -29,6 +35,8 @@ jobs:
       contents: read
       pages: read
       actions: read
+    env:
+      UI_ONLY: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_mode == 'ui-only') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/bunyang-map-first-ui-ux') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,31 +46,31 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Restore the latest official notice snapshot
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && env.UI_ONLY != 'true'
         uses: actions/cache/restore@v6
         with:
           path: public/data/notices.json
           key: bunyang-notices-v2-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: bunyang-notices-v2-
       - name: Install official attachment extractors
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && env.UI_ONLY != 'true'
         run: |
           sudo apt-get update -qq && sudo apt-get install -y poppler-utils
           python -m pip install olefile==0.47
       - name: Collect official sale notices from ApplyHome, LH and SH
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && env.UI_ONLY != 'true'
         env:
           DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
         run: npm run collect
       - name: Resolve exact latest production checkpoint (read-only)
         id: checkpoint
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && env.UI_ONLY != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/verify-production-checkpoint.py resolve production --expected "$RUNNER_TEMP/expected-state.json"
       - name: Restore production RTMS checkpoint (read-only)
         id: restored
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && env.UI_ONLY != 'true'
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -71,12 +79,12 @@ jobs:
           key: ${{ steps.checkpoint.outputs.key }}
           fail-on-cache-miss: true
       - name: Reject stale production checkpoint before compilation
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && env.UI_ONLY != 'true'
         env:
           RESTORED_KEY: ${{ steps.restored.outputs.cache-matched-key }}
         run: python scripts/verify-production-checkpoint.py verify production --expected "$RUNNER_TEMP/expected-state.json" --combined "$RESTORED_KEY"
       - name: Build all comparisons from the exact official notice snapshot
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && env.UI_ONLY != 'true'
         run: python scripts/release-state.py compile .cache public/data
       - name: Verify and build the PWA
         run: npm run verify
@@ -93,31 +101,28 @@ jobs:
           python tests/browser_smoke.py
           python tests/pwa_browser.py
       - name: Save the official notice snapshot
-        if: always() && github.event_name != 'pull_request'
+        if: always() && github.event_name != 'pull_request' && env.UI_ONLY != 'true'
         uses: actions/cache/save@v6
         with:
           path: public/data/notices.json
           key: bunyang-notices-v2-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Block incomplete production release bundle
-        if: github.event_name != 'pull_request'
-        run: node scripts/release-readiness.mjs dist
       - name: Resolve actual previous production rollback baseline
         id: previous-deployment
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' || env.UI_ONLY == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           APPROVED_BACKUP_RUN: ${{ vars.BUNYANG_ROLLBACK_BASELINE_RUN }}
           APPROVED_BACKUP_SHA: ${{ vars.BUNYANG_ROLLBACK_BASELINE_SHA256 }}
         run: python scripts/rollback-source.py
       - uses: actions/download-artifact@v4
-        if: github.event_name != 'pull_request' && steps.previous-deployment.outputs.kind == 'pages'
+        if: (github.event_name != 'pull_request' || env.UI_ONLY == 'true') && steps.previous-deployment.outputs.kind == 'pages'
         with:
           name: github-pages
           run-id: ${{ steps.previous-deployment.outputs.source }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/previous-pages
       - name: Verify and archive actual previous Pages artifact
-        if: github.event_name != 'pull_request' && steps.previous-deployment.outputs.kind == 'pages'
+        if: (github.event_name != 'pull_request' || env.UI_ONLY == 'true') && steps.previous-deployment.outputs.kind == 'pages'
         env:
           PREVIOUS_RUN: ${{ steps.previous-deployment.outputs.run }}
         run: python scripts/rollback-build.py preserve-pages "$RUNNER_TEMP/previous-pages" "$RUNNER_TEMP/previous-rollback" --run "$PREVIOUS_RUN"
@@ -129,30 +134,52 @@ jobs:
           retention-days: 90
           if-no-files-found: error
       - uses: actions/download-artifact@v4
-        if: github.event_name != 'pull_request' && steps.previous-deployment.outputs.kind == 'archive'
+        if: (github.event_name != 'pull_request' || env.UI_ONLY == 'true') && steps.previous-deployment.outputs.kind == 'archive'
         with:
           name: bunyang-rollback-build
           run-id: ${{ steps.previous-deployment.outputs.source }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/previous-rollback
       - name: Verify previously deployed rollback archive
-        if: github.event_name != 'pull_request' && steps.previous-deployment.outputs.kind == 'archive'
+        if: (github.event_name != 'pull_request' || env.UI_ONLY == 'true') && steps.previous-deployment.outputs.kind == 'archive'
         run: |
           SHA=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["archiveSha256"])' "$RUNNER_TEMP/previous-rollback/manifest.json")
           python scripts/rollback-build.py restore "$RUNNER_TEMP/previous-rollback" "$RUNNER_TEMP/previous-restored" --sha "$SHA"
       - uses: actions/download-artifact@v4
-        if: github.event_name != 'pull_request' && steps.previous-deployment.outputs.kind == 'backup'
+        if: (github.event_name != 'pull_request' || env.UI_ONLY == 'true') && steps.previous-deployment.outputs.kind == 'backup'
         with:
           name: bunyang-production-baseline-rollback
           run-id: ${{ steps.previous-deployment.outputs.source }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/previous-rollback
       - name: Verify approved backup belongs to previous deployment
-        if: github.event_name != 'pull_request' && steps.previous-deployment.outputs.kind == 'backup'
+        if: (github.event_name != 'pull_request' || env.UI_ONLY == 'true') && steps.previous-deployment.outputs.kind == 'backup'
         env:
           PREVIOUS_RUN: ${{ steps.previous-deployment.outputs.run }}
           BACKUP_SHA: ${{ vars.BUNYANG_ROLLBACK_BASELINE_SHA256 }}
         run: python scripts/rollback-build.py verify-preserved "$RUNNER_TEMP/previous-rollback" unused --run "$PREVIOUS_RUN" --sha "$BACKUP_SHA"
+      - name: Exercise UI snapshot mismatch and preservation guards
+        run: python tests/ui_snapshot_test.py
+      - name: Restore exact published snapshot and compare every live data hash
+        if: env.UI_ONLY == 'true'
+        run: |
+          if [ ! -d "$RUNNER_TEMP/previous-restored" ]; then
+            SHA=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["archiveSha256"])' "$RUNNER_TEMP/previous-rollback/manifest.json")
+            python scripts/rollback-build.py restore "$RUNNER_TEMP/previous-rollback" "$RUNNER_TEMP/previous-restored" --sha "$SHA"
+          fi
+          python scripts/ui-snapshot.py preserve "$RUNNER_TEMP/previous-restored" dist "$RUNNER_TEMP/ui-data-hashes.json"
+      - name: Block incomplete production release bundle
+        if: github.event_name != 'pull_request' || env.UI_ONLY == 'true'
+        run: node scripts/release-readiness.mjs dist
+      - name: Preserve UI-only data hash evidence
+        if: env.UI_ONLY == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bunyang-ui-data-hashes
+          path: |
+            ${{ runner.temp }}/ui-data-hashes.json
+            ${{ runner.temp }}/ui-index-sha256.txt
+          if-no-files-found: error
       - name: Archive and verify rollback candidate before Pages upload
         if: github.event_name != 'pull_request'
         run: python scripts/rollback-build.py rehearse dist "$RUNNER_TEMP/release-rollback"
@@ -185,6 +212,40 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  verify-ui-production:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_mode == 'ui-only')
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: bunyang-ui-data-hashes
+          path: ${{ runner.temp }}/ui-data-hashes
+      - name: Compare deployed data against pre-deployment SHA-256
+        run: python scripts/ui-snapshot.py verify-live "$RUNNER_TEMP/ui-data-hashes/ui-data-hashes.json" --attempts 12
+      - name: Verify actual production map and responsive UI
+        run: |
+          python -m pip install playwright
+          export CHROMIUM_BIN="$(command -v google-chrome || command -v chromium || true)"
+          if [ -z "$CHROMIUM_BIN" ]; then
+            unset CHROMIUM_BIN
+            python -m playwright install --with-deps chromium
+          fi
+          python tests/ui_live_production.py "$RUNNER_TEMP/ui-live"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bunyang-ui-live-evidence
+          path: ${{ runner.temp }}/ui-live/
+          if-no-files-found: ignore
 
 
   isolated-data-preview:

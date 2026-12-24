@@ -52,7 +52,7 @@ body.adfit-bottom-ad-active { padding-bottom:var(--adfit-bottom-ad-space,0px); }
 * { box-sizing:border-box; }
 html { scroll-behavior:smooth; }
 body { margin:0; min-width:320px; background:var(--canvas); color:var(--ink); font-size:16px; line-height:1.62; font-weight:400; letter-spacing:-.006em; -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
-body:has(dialog[open]) { overflow:hidden; }
+body:has(dialog:modal) { overflow:hidden; }
 button,input,select { font:inherit; }
 button,a { -webkit-tap-highlight-color:transparent; }
 button { color:inherit; }
@@ -578,3 +578,188 @@ body:has(#feedView.active[data-mode=full]) {overflow:hidden}
 .price-rank b,.price-rank strong{font-size:.82rem;color:var(--navy)}
 .price-rank small{font-size:.73rem;color:var(--muted)}
 .price-rank strong{font-variant-numeric:tabular-nums}
+
+/* Map-first explorer layout. Existing data and detail components remain intact. */
+#feedView.active{--explorer-height:calc(100dvh - 160px);display:grid;grid-template-columns:clamp(300px,28vw,390px) minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;align-items:stretch;height:var(--explorer-height);min-height:310px;gap:0;background:#edf3f2}
+#feedView.active[data-detail-open=true][data-mode=split],#feedView.active[data-detail-open=true]:not([data-mode]){grid-template-columns:clamp(285px,25vw,370px) minmax(0,1fr) clamp(325px,29vw,450px)}
+#feedView .explore-top{grid-column:1/-1;grid-row:1;background:white;border-bottom:1px solid #dbe5e2;padding:8px 12px;min-width:0}
+.integrated-search{display:flex;align-items:flex-end;gap:10px;min-width:0}
+.integrated-search .search-box{flex:1 1 230px;margin:0;min-width:180px;max-width:420px}
+.integrated-search .search-box button{flex:none;white-space:nowrap;min-width:55px;padding-inline:12px}
+.quick-selects{display:flex;flex:2 1 680px;align-items:flex-end;gap:7px;min-width:0}
+.quick-selects label{display:grid;gap:3px;min-width:0;flex:1;font-size:11px;font-weight:700;color:#47655e}
+.quick-selects select,.quick-selects button{min-height:41px;width:100%;min-width:0;border:1px solid #ccdcd7;border-radius:8px;background:white;color:#163f37;font:inherit;padding:7px 8px;font-size:13px}
+.quick-selects button{width:auto;flex:none;white-space:nowrap;cursor:pointer;font-weight:700}
+#activeConditions{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+#activeConditions span{border-radius:5px;background:#e8f5ef;color:#075e60;padding:3px 8px;font-size:12px}
+#advancedFilters{margin-top:6px;background:#f8fbfa;padding:6px 10px;border:1px solid #dce9e4;border-radius:8px;max-height:36vh;overflow:auto}
+#advancedFilters .moreFilters summary{padding:4px 0;min-height:28px}
+#advancedFilters .condition-grid{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+#feedView .browse-bar{grid-column:1/-1;grid-row:2;padding:3px 10px;min-height:40px}
+#browseModes button{min-height:35px}
+#feedView .atlas{grid-row:3;grid-column:2;position:relative;top:auto;height:100%;min-height:0;min-width:0}
+#feedView .listing{grid-row:3;grid-column:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;border-right:1px solid #dce7e3;padding:10px;gap:5px}
+#feedView .listing .feed-heading{align-items:center}
+#feedView .listing .feed-heading h2{font-size:18px}
+#feedView .listing .eyebrow{display:none}
+#feedView .listing .sort-control{min-width:100px;width:50%;font-size:10px}
+#feedView .listing .sort-control select{font-size:12px;padding:6px 8px;min-height:35px;max-width:100%}
+.listing-tools{flex:none;min-width:0}
+#listingScroll{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.phase-brief{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.phase-brief button{background:#edf6f1;color:#175d51;border:1px solid #d3e7dd;border-radius:8px;padding:8px 4px;font-size:12px;font-weight:700;cursor:pointer}
+.phase-brief button:nth-child(2){background:#eaf2f9;color:#245888}.phase-brief button:nth-child(3){background:#fff4e3;color:#83551e}
+.phase-brief button[aria-pressed=true]{outline:2px solid #087f73}
+#feedView .listing .phase-filters button{font-size:12px;min-height:32px;padding:0 8px;white-space:nowrap}
+#feedView .listing .result-bar{margin:4px 0;min-height:30px}
+.list-mode-controls{display:flex;justify-content:flex-end;gap:4px;margin:3px 0}
+.list-mode-controls button{border:1px solid #c6dfd7;border-radius:5px;background:white;padding:5px 8px;font-size:11px;color:#075e60;cursor:pointer}
+.list-mode-controls button[aria-pressed=true]{background:#087f73;color:#fff}
+#feedView .notice-card{overflow:hidden}
+#feedView .notice-card.selected-card{border-color:#087f73;background:#edf8f3}
+#feedView .notice-card .notice-open{padding:11px}
+#feedView .notice-card .notice-open h3{font-size:17px;margin:4px 0}
+.card-area-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px;overflow-wrap:anywhere}
+.card-area-grid span{display:grid;text-align:left;font-size:12px}.card-area-grid small{font-size:11px;color:var(--muted)}
+#feedView .card-footer{padding:5px 9px;gap:6px;flex-wrap:wrap}
+#feedView .card-footer>span{flex-basis:100%;font-size:11px}
+.compare-add,.map-add-compare{min-height:40px;padding:4px 10px;border:1px solid #bcd9d0;border-radius:7px;color:#087f73;background:#f2fbf7;font-weight:750;cursor:pointer}
+.compare-add[aria-pressed=true]{color:#fff;background:#087f73}
+#feedView .table-mode .notice-card{border-radius:3px}.table-mode .notice-card .tag-row{display:none}
+.table-mode .notice-open .card-area-grid{grid-template-columns:repeat(3,minmax(0,1fr));font-size:11px}
+.table-mode .card-schedule{margin-top:3px}.table-mode .card-footer>span{display:none}.table-mode .notice-open{padding:7px}
+#searchMapArea{position:absolute;bottom:72px;left:50%;transform:translateX(-50%);background:white;color:#075e60;border:1px solid #c5d9d1;border-radius:22px;padding:9px 12px;white-space:nowrap;cursor:pointer;font-weight:750;font-size:12px;box-shadow:0 2px 7px #1233}
+#searchMapArea[aria-pressed=true]{background:#087f73;color:white}
+.atlas:has(#mapSheet:not([hidden])) #searchMapArea{visibility:hidden}
+#mapSheet .map-result-row{display:flex;align-items:center;gap:5px;clear:both}
+#mapSheet .map-result-row button:first-child{float:none;text-align:left;width:auto;flex:1;font-size:13px}
+#mapSheet .map-result-row button.map-add-compare{flex:none;width:auto;font-size:12px;padding:5px}
+#feedView .comparison-tray{grid-column:1/-1;grid-row:4;display:flex;align-items:center;gap:10px;padding:6px 12px;background:white;border-top:1px solid #dbe5e2;min-width:0}
+#feedView .comparison-tray[hidden]{display:none}
+.comparison-tray strong{white-space:nowrap;font-size:13px}.comparison-tray span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
+.comparison-tray button{margin-left:auto;background:#087f73;color:#fff;border:0;border-radius:7px;min-height:35px;padding:5px 11px;cursor:pointer;font-weight:750}
+#listGrabber{display:none}
+#feedView #detailDialog[open]{grid-column:3;grid-row:3;position:relative;inset:auto;margin:0;width:100%;max-width:none;max-height:none;height:100%;min-width:0;overflow:auto;border:0;border-left:1px solid #dce7e3;border-radius:0;box-shadow:none;background:white;z-index:1}
+#feedView #detailDialog .dialog-shell{padding:12px}
+#feedView #detailDialog .dialog-handle{display:none}
+.detail-nav{position:sticky;top:0;z-index:3;background:white;display:flex;gap:4px;overflow:auto;padding:7px 0;border-bottom:1px solid #e3ebe7;margin-bottom:8px}
+.detail-nav button{border:1px solid #cfded8;background:#f2f7f4;color:#075e60;border-radius:6px;font-size:12px;white-space:nowrap;padding:8px;min-height:36px;cursor:pointer}
+[data-detail-anchor]{scroll-margin-top:60px}
+#detailDialog .detail-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
+#detailDialog .detail-actions button,#detailDialog .detail-actions a{font-size:12px;min-width:0;text-align:center;padding:5px}
+#feedView #detailDialog .detail-title{font-size:20px}
+#feedView #detailDialog .detail-hero{padding:12px}
+#feedView #detailDialog .detail-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+#feedView #detailDialog .detail-fact{overflow-wrap:anywhere;padding:8px}
+#feedView #detailDialog .detail-actions{bottom:-12px}
+#feedView.active[data-mode=list]{height:auto;min-height:0;display:block;max-width:980px;margin:auto}
+#feedView[data-mode=list] .atlas{display:none}
+#feedView[data-mode=list] .listing{overflow:visible;max-width:none;border:0}
+#feedView[data-mode=list] #listingScroll{overflow:visible;min-height:180px}
+#feedView[data-mode=list] .notice-grid{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+#feedView[data-mode=list] .table-mode{grid-template-columns:1fr}
+#feedView[data-mode=list] .comparison-tray{position:sticky;bottom:var(--adfit-bottom-ad-space,0px);z-index:10}
+#feedView[data-mode=full] .atlas{position:fixed;inset:0 0 var(--adfit-bottom-ad-space,0px);z-index:80;height:auto;min-height:0}
+#mainContent:has(#feedView.active) .hero-shell{display:none}
+#mainContent:has(#feedView.active) .side-panel{display:none}
+#compareNav{font-weight:750}
+.view-tabs{max-width:1000px;padding:2px}
+.view-tabs button{min-height:38px;font-size:13px}
+@media(max-width:1100px){
+ .integrated-search{flex-wrap:wrap;gap:5px}.integrated-search .search-box{max-width:none;flex:1 0 100%}
+ .quick-selects{flex:1 0 100%}
+}
+@media(max-width:850px){
+ #feedView.active,#feedView.active[data-detail-open=true][data-mode=split]{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(70px,1fr) auto auto;min-height:310px}
+ #feedView .explore-top{padding:6px 8px}
+ .quick-selects{overflow-x:auto;padding-bottom:3px;gap:4px;align-items:center}
+ .quick-selects label{flex:none;width:100px}.quick-selects label:nth-child(2){width:110px}.quick-selects label:nth-child(3){width:138px}
+ .quick-selects label select{min-height:36px}.quick-selects label{font-size:10px}
+ .integrated-search .search-box{min-width:0}
+ #feedView .browse-bar{padding:2px 8px}
+ #feedView .atlas{grid-column:1;grid-row:3;min-height:70px}
+ #feedView .listing{grid-column:1;grid-row:4;border:1px solid #c7d9d1;border-radius:12px 12px 0 0;padding:0 9px 5px;box-shadow:0 -3px 12px #102f4520;height:var(--sheet-drag-height,100px)}
+ #feedView[data-sheet-level="1"] .listing{height:var(--sheet-drag-height,clamp(207px,31dvh,285px))}
+ #feedView[data-sheet-level="2"] .listing{height:var(--sheet-drag-height,clamp(260px,53dvh,480px))}
+ #feedView .comparison-tray{grid-row:5;min-height:36px;padding:3px 10px}
+ .comparison-tray span{display:none}
+ #listGrabber{display:flex;align-items:center;justify-content:center;gap:6px;min-height:26px;flex:none;width:100%;border:0;background:white;color:#52746b;touch-action:none;cursor:ns-resize;font-size:11px}
+ #listGrabber span{height:4px;width:29px;background:#a4bfb5;border-radius:4px}
+ #feedView[data-sheet-level="0"]:not([data-mode=list]) .listing-tools,#feedView[data-sheet-level="0"]:not([data-mode=list]) #listingScroll{display:none}
+ #feedView[data-sheet-level="0"]:not([data-mode=list]) .listing .feed-heading{min-height:45px}
+ #feedView .listing .sort-control{width:45%}
+ #feedView[data-mode=list] .listing{height:auto;border-radius:0}
+ #feedView[data-mode=list] #listGrabber{display:none}
+ #feedView[data-mode=list] .comparison-tray{bottom:calc(64px + var(--safe-bottom) + var(--adfit-bottom-ad-space,0px))}
+ #mapTools{top:6px;gap:4px;left:6px;right:6px}
+ #mapTools button{width:37px;height:37px;min-height:37px}#mapTools svg{width:19px;height:19px}
+ #mapTools .minus{top:41px}#mapTools .layers{top:82px}
+ #mapNote{font-size:10px;min-height:30px;bottom:26px;padding:5px 7px}
+ #searchMapArea{bottom:58px;font-size:11px;padding:6px 9px}
+ .price-map-legend{font-size:10px}
+ #feedView[data-sheet-level="2"] #mapTools .layers,#feedView[data-sheet-level="2"] #searchMapArea{display:none}
+ #feedView .atlas .map-price-mode{max-width:calc(100% - 46px)}
+}
+@media(max-width:680px){.view-tabs{display:none}.bottom-nav{display:grid}.app-header{gap:4px}.app-header .brand small{display:none}.header-alert-button{padding-inline:6px}#mainContent .data-banner{font-size:11px;min-height:30px}.data-banner p{font-size:11px}.data-banner p span{font-size:10px}}
+@media(max-width:400px){#feedView .listing .feed-heading h2{font-size:16px}.phase-brief button{font-size:11px}.quick-selects button{font-size:12px}.detail-nav button{font-size:11px;padding:6px}}
+#feedView #detailDialog .dialog-shell{max-height:none;overflow:visible}
+#feedView .notice-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;background:white}
+.notice-table th,.notice-table td{padding:6px;border-bottom:1px solid #dce7e3;vertical-align:top;text-align:left;overflow-wrap:anywhere}
+.notice-table th{background:#edf6f1;color:#175d51;position:sticky;top:0;z-index:1}
+.notice-table td small,.notice-table td b{display:block;margin-bottom:3px}
+.notice-table .notice-open{padding:0;color:#123b50;font-weight:750;text-align:left;white-space:normal;width:100%;background:transparent;border:0}
+.notice-table .compare-add{font-size:11px;padding:3px;min-height:33px}.notice-table .save-button{width:32px;min-height:33px}
+.notice-table .selected-card{background:#edf8f3}
+@media(max-width:850px){
+ #feedView[data-sheet-level="1"] .listing{height:var(--sheet-drag-height,clamp(240px,39dvh,330px))}
+ #feedView[data-sheet-level="2"] .listing{height:var(--sheet-drag-height,clamp(260px,51dvh,480px))}
+ #feedView .listing .feed-heading{margin-bottom:0}
+ #feedView .listing .phase-brief button{padding:4px;min-height:29px}
+ #feedView .listing .phase-filters{margin:0}
+ #feedView .atlas .map-price-mode{bottom:62px}
+ #feedView .atlas #tradeMapGroupLabel{bottom:104px}
+ #feedView .atlas #searchMapArea{bottom:108px;left:auto;right:8px;transform:none}
+ #feedView .atlas:has(#tradeMapGroupLabel:not([hidden])) #searchMapArea{bottom:148px}
+ #feedView[data-sheet-level="2"]:not([data-mode=full]) .atlas .map-price-mode,#feedView[data-sheet-level="2"]:not([data-mode=full]) #mapTools{display:none}
+}
+
+@media(max-width:680px){.bottom-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.bottom-nav button small{font-size:11px}}
+
+/* Fixed mobile navigation must not obscure controls when a list item is scrolled into view. */
+html:has(#feedView.active){scroll-behavior:auto;scroll-padding-top:76px}
+@media(max-width:680px){html{scroll-padding-bottom:calc(84px + var(--safe-bottom) + var(--adfit-bottom-ad-space,0px))}#feedView[data-mode=list] .notice-card,#feedView[data-mode=list] .notice-table tr{scroll-margin-block:70px 84px}#feedView[data-mode=list] #listingScroll{padding-bottom:76px}}
+/* A dedicated mobile full-list scrollport keeps every row above the navigation,
+   including short lists where document scrolling cannot move a covered button. */
+@media(max-width:680px){
+ body:has(#feedView.active[data-mode=list]){display:flex;flex-direction:column;height:100dvh;overflow:hidden;padding-bottom:var(--adfit-bottom-ad-space,0px)}
+ body:has(#feedView.active[data-mode=list])>.app-header{flex:none;position:relative;top:auto}
+ body:has(#feedView.active[data-mode=list])>#mainContent{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding:12px 0}
+ body:has(#feedView.active[data-mode=list])>.bottom-nav{position:relative;flex:none;inset:auto}
+ body:has(#feedView.active[data-mode=list])>.site-footer{display:none}
+ #feedView[data-mode=list] .comparison-tray{position:static}
+ #feedView[data-mode=list] #listingScroll{padding-bottom:12px}
+ #feedView[data-mode=list] .notice-card,#feedView[data-mode=list] .notice-table tr{scroll-margin:8px}
+}
+@media(max-width:850px){
+ #feedView[data-sheet-level="1"]:not([data-mode=full]) .atlas{overflow:hidden}
+ #feedView[data-sheet-level="1"]:not([data-mode=full]) .atlas .map-price-mode,
+ #feedView[data-sheet-level="1"]:not([data-mode=full]) #searchMapArea,
+ #feedView[data-sheet-level="1"]:not([data-mode=full]) #mapTools .layers{display:none}
+ #feedView[data-sheet-level="1"]:not([data-mode=full]) #mapNote{bottom:4px}
+ #feedView[data-sheet-level="1"]:not([data-mode=full]) .price-map-legend{display:none}
+}
+
+/* Keep map controls reachable when expanded filters shrink the mobile map. */
+.atlas[data-map-state="unavailable"] #searchMapArea{display:none}
+.atlas[data-map-state="unavailable"] #mapTools button:disabled,
+.atlas[data-map-state="unavailable"] .map-price-mode select:disabled{opacity:.45;cursor:not-allowed}
+.atlas[data-map-state="unavailable"] #mapNote{border:1px solid #c5d9d1;font-weight:800}
+@media(max-width:850px){
+ #feedView:not([data-mode=list]):not([data-mode=full]) .atlas[data-map-compact=true] #searchMapArea,
+ #feedView:not([data-mode=list]):not([data-mode=full]) .atlas[data-map-compact=true] #mapTools .layers{display:none}
+ #feedView:not([data-mode=list]):not([data-mode=full]) .atlas[data-map-compact=true] #mapTools .minus{top:41px}
+}
+
+/* Keep underlying list out of the full-map canvas while SDK tiles resize. */
+#feedView[data-mode=full] .atlas{background:#dce8ed;overflow:hidden}
+#estateMap{width:100%}
