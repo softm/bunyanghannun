@@ -1,6 +1,7 @@
 import { isRentalNotice, normaliseMoveIn, sanitiseNotice, positiveNumber, areaVerification, areaReasonLabels } from "./quality.js";
 import { areaOf, createAtlas } from "./atlas.js";
-let atlas;
+let atlas, explorer;
+import { setupExplorer } from "./explorer-ui.js";
 import {
   REGIONS,
   NOTICE_TYPES,
@@ -41,6 +42,8 @@ const state = {
   notices: [],
   view: "feed",
   region: urlParams.get("region") || "전체",
+  district: urlParams.get("district") || "전체",
+  listStyle: "cards",
   type: urlParams.get("type") || "전체",
   phase: allowedPhases.has(urlParams.get("phase")) ? urlParams.get("phase") : "active",
   query: urlParams.get("q") || "",
@@ -78,6 +81,8 @@ async function init() {
   renderWatchChoices();
   restoreChecklist();
   bindEvents();
+  window.addEventListener("resize",()=>{if(els.detailDialog.open&&els.detailDialog.parentElement.id==="feedView"&&matchMedia("(max-width:850px)").matches){els.detailDialog.close();}});
+  explorer=setupExplorer({refreshMap:()=>atlas?.resize(),closeDetail:()=>els.detailDialog.close(),onCompare:openComparison});
   configureWatchMode();
   configureInstallEntry();
   mountBottomAd();
@@ -127,7 +132,7 @@ function bindEvents() {
   document.querySelectorAll("[data-quick-phase]").forEach((button) => button.addEventListener("click", () => {
     state.phase = button.dataset.quickPhase;
     clearConditions();
-    state.region = "전체";
+    state.region = "전체"; state.district="전체";
     state.type = "전체";
     state.visibleCount = 24;
     setView("feed");
@@ -136,11 +141,31 @@ function bindEvents() {
     document.querySelector("#feedView")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }));
 
+  const quickRegion=document.getElementById("quickRegion"),quickDistrict=document.getElementById("quickDistrict");
+  quickRegion.addEventListener("change",()=>{state.region=quickRegion.value;state.district="전체";state.visibleCount=24;renderFilters();renderFeed();explorer?.expandForResults();});
+  quickDistrict.addEventListener("change",()=>{state.district=quickDistrict.value;state.visibleCount=24;renderFilters();renderFeed();explorer?.expandForResults();});
+  document.getElementById("quickBudget").addEventListener("change",e=>{
+    const [key,value]=e.target.value.split(":"); if(key==="custom")return;
+    state.conditions.maxPrice="";state.conditions.maxAveragePrice="";if(value)state.conditions[key]=Number(value);
+    quickApply();
+  });
+  document.getElementById("quickArea").addEventListener("change",e=>{
+    if(e.target.value==="custom")return;const g=Number(e.target.value);
+    state.conditions.minArea=g||"";state.conditions.maxArea=g?g+0.999999999:"";quickApply();
+  });
+  document.getElementById("quickMove").addEventListener("change",e=>{state.conditions.moveInBy=e.target.value;quickApply();});
+  for(const b of document.querySelectorAll("[data-list-style]"))b.addEventListener("click",()=>{state.listStyle=b.dataset.listStyle;for(const c of document.querySelectorAll("[data-list-style]"))c.setAttribute("aria-pressed",String(c===b));renderFeed();explorer?.expandForResults();});
+  els.detailDialog.addEventListener("close",()=>{if(els.detailDialog.open)return;document.getElementById("feedView").dataset.detailOpen="false";if(els.detailDialog.parentNode!==document.body)document.body.insertBefore(els.detailDialog,document.getElementById("sourceDialog"));atlas?.resize();});
+  document.getElementById("detailNav").addEventListener("click",e=>{
+    const b=e.target.closest("[data-detail-section]");if(!b)return;
+    els.detailContent.querySelector('[data-detail-anchor="'+b.dataset.detailSection+'"]')?.scrollIntoView({block:"start",behavior:"smooth"});
+  });
+  els.detailContent.addEventListener("click",e=>{const b=e.target.closest("[data-add-compare]");if(b){toggleCompare(b.dataset.addCompare);b.textContent=state.compared?.includes(b.dataset.addCompare)?"✓ 비교함 담김":"＋ 비교함 담기";}});
   els.searchForm.addEventListener("submit", (event) => {
     event.preventDefault();
     state.query = els.searchInput.value.trim();
     state.visibleCount = 24;
-    renderFeed();
+    renderFeed();explorer?.expandForResults();
   });
   els.searchInput.addEventListener("input", () => {
     state.query = els.searchInput.value.trim();
@@ -324,26 +349,40 @@ function renderFilters() {
   const availableRegions = [...new Set(state.notices.map((notice) => notice.region).filter(Boolean))];
   const regions = ["전체", ...REGIONS.filter((region) => availableRegions.includes(region)), ...availableRegions.filter((region) => !REGIONS.includes(region))];
   els.regionFilters.innerHTML = regions.map((region) => `<button type="button" class="${state.region === region ? "active" : ""}" aria-pressed="${state.region === region}" data-region="${escapeAttribute(region)}">${escapeHtml(region)}</button>`).join("");
-  els.regionFilters.querySelectorAll("button").forEach((button) => button.addEventListener("click", () => { state.region = button.dataset.region; state.visibleCount = 24; renderFilters(); renderFeed(); }));
+  els.regionFilters.querySelectorAll("button").forEach((button) => button.addEventListener("click", () => { state.region = button.dataset.region; state.district="전체"; state.visibleCount = 24; renderFilters(); renderFeed(); }));
+  const quickRegion=document.getElementById("quickRegion"),quickDistrict=document.getElementById("quickDistrict");
+  quickRegion.replaceChildren(...regions.map(r=>new Option(r==="전체"?"전국":r,r)));
+  if(!regions.includes(state.region)){state.region="전체";state.district="전체";}
+  quickRegion.value=state.region;
+  const districts=["전체",...new Set(state.notices.filter(n=>state.region==="전체"||n.region===state.region).map(n=>n.district).filter(Boolean))];
+  if(!districts.includes(state.district))state.district="전체";
+  quickDistrict.replaceChildren(...districts.map(d=>new Option(d==="전체"?"시군구 전체":d,d)));quickDistrict.value=state.district;
   const featuredTypes = ["전체", "민간분양", "공공분양", "무순위", "오피스텔", "임의공급"];
   els.typeFilters.innerHTML = featuredTypes.map((type) => `<button type="button" class="${state.type === type ? "active" : ""}" aria-pressed="${state.type === type}" data-type="${escapeAttribute(type)}">${escapeHtml(type)}</button>`).join("");
   els.typeFilters.querySelectorAll("button").forEach((button) => button.addEventListener("click", () => { state.type = button.dataset.type; state.visibleCount = 24; renderFilters(); renderFeed(); }));
   const phases = [["active", "분양중·예정"], ["open", "접수중"], ["upcoming", "분양예정"], ["announced", "신규단지"], ["closed", "마감단지"], ["all", "전체"]];
+  const phaseCounts=state.notices.reduce((out,n)=>{const k=getNoticePhase(n).id;out[k]=(out[k]||0)+1;return out;},{});
+  document.getElementById("phaseBrief").replaceChildren(...phases.slice(1,4).map(([value,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label+" "+(phaseCounts[value]||0)+"건";b.setAttribute("aria-pressed",String(state.phase===value));b.onclick=()=>{state.phase=value;state.visibleCount=24;renderFilters();renderFeed();explorer?.expandForResults();};return b;}));
   els.phaseFilters.innerHTML = phases.map(([value, label]) => `<button type="button" class="${state.phase === value ? "active" : ""}" aria-pressed="${state.phase === value}" data-phase="${value}">${label}</button>`).join("");
   els.phaseFilters.querySelectorAll("button").forEach((button) => button.addEventListener("click", () => { state.phase = button.dataset.phase; state.visibleCount = 24; renderFilters(); renderFeed(); }));
 }
 
 function renderFeed() {
   const matches = sortNotices(filterNotices(state.notices, {
-    region: state.region,
+    region: state.region, district:state.district,
     type: state.type,
     phase: state.phase,
     query: state.query, ...state.conditions
   }), state.sort);
-  atlas ??= createAtlas(openDetail, renderFeed, state.saved, showToast);
-  const filtered = atlas.update(matches, JSON.stringify([state.query,state.type,state.phase,state.region,state.conditions]));
+  atlas ??= createAtlas(openDetail, renderFeed, state.saved, showToast, toggleCompare);
+  const filtered = atlas.update(matches, JSON.stringify([state.query,state.type,state.phase,state.region,state.conditions,state.district]));
   const visible = filtered.slice(0, state.visibleCount);
-  els.noticeGrid.innerHTML = visible.map(renderNoticeCard).join("");
+  const scroll=document.getElementById("listingScroll"),prevScroll=scroll.scrollTop;
+  els.noticeGrid.classList.toggle("table-mode",state.listStyle==="table");
+  els.noticeGrid.innerHTML = state.listStyle==="table"?renderNoticeTable(visible):visible.map(renderNoticeCard).join("");
+  if(els.detailDialog.open){const id=els.detailDialog.dataset.noticeId;[...els.noticeGrid.querySelectorAll("[data-card-id]")].find(c=>c.dataset.cardId===id)?.classList.add("selected-card");}
+  scroll.scrollTop=prevScroll;
+  renderQuickConditions();renderTray();
   els.noticeEmpty.hidden = filtered.length > 0;
   els.loadMoreButton.hidden = visible.length >= filtered.length;
   els.loadMoreButton.textContent = `분양 단지 더 보기 (${(filtered.length - visible.length).toLocaleString("ko-KR")}개 남음)`;
@@ -369,7 +408,7 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
   document.getElementById("compareShareFallback").hidden=true;
   document.getElementById("exitSharedCompare").hidden=!shared;status.hidden=!shared;
   if(!state.dataLoaded)return;
-  if(!shared&&!saved.length){choices.innerHTML="";table.innerHTML="";if(state.saved.size===0){state.compared=null;persistJson(STORAGE.compared,null);}return;}
+  if(!shared&&!saved.length){renderTray();choices.innerHTML="";table.innerHTML="";if(state.saved.size===0){state.compared=null;persistJson(STORAGE.compared,null);}return;}
   if(!shared){state.compared=selectCompared(saved,state.compared);persistJson(STORAGE.compared,state.compared);}
   const selected=shared?shared.ids.map(id=>state.notices.find(n=>n.id===id)).filter(Boolean):saved.filter(n=>state.compared.includes(n.id));
   if(shared)status.textContent="공유받은 비교표 · 최신 공고 기준 · 내 관심 단지는 변경되지 않습니다."+ (selected.length<shared.ids.length?" · "+(shared.ids.length-selected.length)+"건은 현재 공고에서 미확인":"");
@@ -383,7 +422,7 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
   const radiusControl=document.getElementById("compareRadius");radiusControl.value=state.compareRadius;radiusControl.disabled=!state.compareArea;
   const yc=document.getElementById("compareYear"),bc=document.getElementById("compareBand");yc.disabled=bc.disabled=true;
   choices.innerHTML=shared?"":saved.map(n=>`<label class="compare-choice"><input type="checkbox" data-compare-id="${escapeAttribute(n.id)}" ${state.compared.includes(n.id)?"checked":""}> <span>${escapeHtml(n.title)}</span></label>`).join("");
-  document.getElementById("compareCount").textContent=selected.length+"/4개 선택";
+  document.getElementById("compareCount").textContent=selected.length+"/4개 선택";renderTray();
   if(!selected.length){table.innerHTML='<p class="detail-caution">비교할 관심 단지를 선택하세요.</p>';return;}
   const values=selected.map(n=>({n,price:unitPriceSummary(n)}));
   const differences=state.compareArea?sameAreaPriceDifferences(selected,state.compareArea):new Map();
@@ -471,13 +510,21 @@ function renderNoticeCard(notice) {
           <span class="schedule-cell"><small>${priceLabel(notice)}</small><strong>${escapeHtml(formatPriceRange(notice))}</strong></span>
         </span>
         ${UNIT_SORT_MODES[state.sort]?'<p class="card-location">'+(UNIT_SORT_MODES[state.sort].area==="supply"?"공급":"전용")+' 기준 최저 평당가: '+(unitSortValue(notice,state.sort)==null?"산출 불가":Math.round(unitSortValue(notice,state.sort)).toLocaleString("ko-KR")+"만원/평")+'</p>':""}
+        <span class="card-area-grid"><span><small>전용면적</small><b>${escapeHtml(formatAreaRange(notice))}</b></span><span><small>공급면적</small><b>${escapeHtml(formatAreaRange({minAreaSquareMeter:notice.minSupplyAreaSquareMeter,maxAreaSquareMeter:notice.maxSupplyAreaSquareMeter}))}</b></span><span><small>입주 예정</small><b>${escapeHtml(formatMoveIn(notice.moveIn))}</b></span></span>
         <span class="tag-row">${tags.map((tag) => `<span>#${escapeHtml(tag)}</span>`).join("")}</span>
       </button>
-      <footer class="card-footer"><span>${notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : escapeHtml(notice.provider || "공식 분양")} · 전용 ${formatAreaRange(notice)} <small class="area-status ${areaVerification(notice).tone}">${escapeHtml(areaVerification(notice).label)}</small></span>${(notice.sites?.length || areaOf(notice)) ? `<button class="locate" data-locate="${escapeAttribute(notice.id)}">${notice.sites?.length?"지도 보기":"권역 보기"}</button>` : notice.sites?.length ? "" : '<small>좌표 미확인</small>'}<button class="save-button ${saved ? "saved" : ""}" type="button" data-save-notice="${escapeAttribute(notice.id)}" aria-label="${saved ? "관심 단지에서 삭제" : "관심 단지로 저장"}" aria-pressed="${saved}">${saved ? "♥" : "♡"}</button></footer>
+      <footer class="card-footer"><span>${notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : escapeHtml(notice.provider || "공식 분양")} · 전용 ${formatAreaRange(notice)} <small class="area-status ${areaVerification(notice).tone}">${escapeHtml(areaVerification(notice).label)}</small></span>${(notice.sites?.length || areaOf(notice)) ? `<button class="locate" data-locate="${escapeAttribute(notice.id)}">${notice.sites?.length?"지도 보기":"권역 보기"}</button>` : notice.sites?.length ? "" : '<small>좌표 미확인</small>'}<button class="compare-add" type="button" data-add-compare="${escapeAttribute(notice.id)}" aria-pressed="${!!state.compared?.includes(notice.id)}">${state.compared?.includes(notice.id)?"✓ 비교":"＋ 비교"}</button><button class="save-button ${saved ? "saved" : ""}" type="button" data-save-notice="${escapeAttribute(notice.id)}" aria-label="${saved ? "관심 단지에서 삭제" : "관심 단지로 저장"}" aria-pressed="${saved}">${saved ? "♥" : "♡"}</button></footer>
     </article>`;
 }
 
+function renderNoticeTable(rows){
+ if(!rows.length)return "";
+ return `<table class="notice-table"><thead><tr><th scope="col">단지 · 상태</th><th scope="col">분양가 · 면적</th><th scope="col">입주 · 비교</th></tr></thead><tbody>${rows.map(n=>{const id=escapeAttribute(n.id),checked=!!state.compared?.includes(n.id),saved=state.saved.has(n.id);return `<tr data-card-id="${id}"><td><button type="button" class="notice-open" data-open-notice="${id}">${escapeHtml(n.title)}</button><small>${escapeHtml([n.region,n.district,n.sourceName,getNoticePhase(n).label].filter(Boolean).join(" · "))}</small><small>${escapeHtml(formatDateRange(n.applyStart,n.applyEnd))}</small></td><td><small>${escapeHtml(priceLabel(n))}</small><b>${escapeHtml(formatPriceRange(n))}</b><small>전용 ${escapeHtml(formatAreaRange(n))} · 공급 ${escapeHtml(formatAreaRange({minAreaSquareMeter:n.minSupplyAreaSquareMeter,maxAreaSquareMeter:n.maxSupplyAreaSquareMeter}))}</small></td><td><small>${escapeHtml(formatMoveIn(n.moveIn))}</small><button type="button" class="compare-add" data-add-compare="${id}" aria-pressed="${checked}">${checked?"✓ 비교":"＋ 비교"}</button><button type="button" class="save-button" data-save-notice="${id}" aria-pressed="${saved}" aria-label="${saved?"관심 단지 삭제":"관심 단지 저장"}">${saved?"♥":"♡"}</button></td></tr>`;}).join("")}</tbody></table>`;
+}
+
 function handleNoticeGridClick(event) {
+  const compare=event.target.closest("[data-add-compare]");
+  if(compare){toggleCompare(compare.dataset.addCompare);return;}
   const locate = event.target.closest("[data-locate]");
   if (locate) {
     if (state.view !== "feed") { resetFilters(); state.phase = "all"; renderFilters(); renderFeed(); }
@@ -493,11 +540,41 @@ function handleNoticeGridClick(event) {
   const open = event.target.closest("[data-open-notice]");
   if (open) {
     const id=open.dataset.openNotice;
-    if (state.view==="feed" && atlas?.selectCard(id)) return;
     openDetail(id);
+    if(state.view==="feed")atlas?.selectCard(id);
   }
 }
 
+function quickApply(){state.visibleCount=24;renderConditionInputs();renderFeed();explorer?.expandForResults();}
+function renderQuickConditions(){
+ const c=state.conditions,b=document.getElementById("quickBudget"),a=document.getElementById("quickArea"),m=document.getElementById("quickMove");
+ for(const control of [b,a])control.querySelector('option[value="custom"]')?.remove();
+ const budget=c.maxPrice?"maxPrice:"+c.maxPrice:c.maxAveragePrice?"maxAveragePrice:"+c.maxAveragePrice:"";
+ if(budget&&![...b.options].some(o=>o.value===budget)){b.add(new Option("직접 입력","custom"));b.value="custom";}else b.value=budget;
+ const group=c.minArea&&c.maxArea&&Math.abs(c.maxArea-(Number(c.minArea)+.999999999))<.000001?String(c.minArea):"";
+ if((c.minArea||c.maxArea)&&(!group||![...a.options].some(o=>o.value===group))){a.add(new Option("직접 입력","custom"));a.value="custom";}else a.value=group;
+ const months=[...new Set([...state.notices.map(n=>normaliseMoveIn(n.moveIn)),c.moveInBy].filter(Boolean))].sort();
+ if(m.dataset.months!==months.join(",")){m.dataset.months=months.join(",");m.replaceChildren(new Option("입주 전체",""),...months.map(v=>new Option(v+"까지",v)));}
+ m.value=c.moveInBy||"";
+ const labels=[state.query,state.region!=="전체"?state.region:"",state.district!=="전체"?state.district:"",state.type!=="전체"?state.type:"",c.maxPrice?"청약홈 "+formatPrice(c.maxPrice)+" 이하":"",c.maxAveragePrice?"LH 평균 "+formatPrice(c.maxAveragePrice)+" 이하":"",group?group+"㎡급":c.minArea||c.maxArea?(c.minArea||"")+"~"+(c.maxArea||"")+"㎡":"",c.moveInBy?c.moveInBy+"까지":""].filter(Boolean);
+ const host=document.getElementById("activeConditions");host.replaceChildren(...labels.map(label=>{const span=document.createElement("span");span.textContent=label;return span;}));host.hidden=!labels.length;
+}
+function renderTray(){
+ const ids=(state.compared||[]).filter(id=>state.saved.has(id)),selected=ids.map(id=>state.notices.find(n=>n.id===id)).filter(Boolean);
+ const tray=document.getElementById("comparisonTray");tray.hidden=!selected.length||!!state.sharedCompare;
+ document.getElementById("trayCount").textContent="비교함 "+selected.length+"/4";
+ document.getElementById("trayNames").textContent=selected.map(n=>n.title).join(" · ");
+ document.getElementById("compareNav").textContent="비교함"+(selected.length?" "+selected.length:"");
+}
+function openComparison(){setView("saved",{scroll:true});document.getElementById("comparisonPanel").scrollIntoView({block:"start"});}
+function toggleCompare(id){
+ if(state.sharedCompare){showToast("내 관심 단지 보기로 돌아가 비교함을 변경하세요.");return;}
+ if(!state.notices.some(n=>n.id===id))return;
+ const ids=new Set(state.compared||[]);
+ if(ids.has(id)){ids.delete(id);showToast("비교 선택을 해제했습니다.");}
+ else{if(ids.size>=COMPARE_LIMIT){showToast("비교는 최대 4개 단지까지 가능합니다.");return;}ids.add(id);state.saved.add(id);showToast("비교함에 담았습니다.");}
+ state.compared=[...ids];persistJson(STORAGE.compared,state.compared);renderFeed();renderSaved();
+}
 function toggleSaved(id) {
   if (state.saved.has(id)) {
     state.saved.delete(id);
@@ -522,7 +599,7 @@ function openDetail(id) {
   els.detailSource.textContent = `${notice.sourceName || "공식기관"} · ${notice.region || "전국"}`;
   els.detailDialogTitle.textContent = notice.title;
   els.detailContent.innerHTML = `
-    <section class="detail-hero">
+    <section class="detail-hero" data-detail-anchor="summary">
       <div class="detail-badges"><span class="badge phase ${phase.tone}">${escapeHtml(phase.label)}</span><span class="badge">${escapeHtml(notice.type || "공고")}</span>${notice.stale ? '<span class="badge">이전 수집본</span>' : ""}${notice.supersededBy ? '<span class="badge">후속 정정공고 있음</span>' : ""}</div>
       <h3 class="detail-title">${escapeHtml(notice.title)}</h3>
       <p class="detail-address">${escapeHtml(notice.address || [notice.region, notice.district].filter(Boolean).join(" ") || "주소 원문 확인")}</p>
@@ -530,14 +607,14 @@ function openDetail(id) {
       ${notice.address && !notice.sites?.length ? `<a class="address-map" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(notice.address)}">네이버 지도에서 주소 검색 ↗</a>` : ""}
       <div class="detail-primary-date"><span><small>접수 기간</small><strong>${escapeHtml(formatDateRange(notice.applyStart, notice.applyEnd))}</strong></span><b>${escapeHtml(getDday(date))}</b></div>
     </section>
-    <section class="detail-section"><h3>중요 일정</h3><div class="timeline">
+    <section class="detail-section" data-detail-anchor="schedule"><h3>중요 일정</h3><div class="timeline">
       ${renderTimelineRow("모집공고", notice.publishedAt)}
       ${renderTimelineRow("특별공급", notice.specialStart, notice.specialEnd)}
       ${renderTimelineRow("청약 접수", notice.applyStart, notice.applyEnd)}
       ${renderTimelineRow("당첨자 발표", notice.winnerDate)}
       ${renderTimelineRow("계약", notice.contractStart, notice.contractEnd)}
     </div></section>
-    <section class="detail-section"><h3>공급 정보</h3><div class="detail-facts">
+    <section class="detail-section" data-detail-anchor="models"><h3>공급 정보</h3><div class="detail-facts">
       ${renderFact("면적 검증 상태", areaVerification(notice).label)}
       ${renderFact("주택 유형", [notice.type, notice.subtype].filter(Boolean).join(" · ") || "원문 확인")}
       ${renderFact("공급 세대", notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : "원문 확인")}
@@ -563,6 +640,7 @@ function openDetail(id) {
       model.contractArea ? "계약 "+model.contractArea+"㎡" : "",
       formatPrice(notice.priceBasis === "lh-average" ? model.averagePriceTenThousand : model.priceTenThousand)
     ].filter(Boolean).join(" · "))).join("")}</div></section>` : ""}
+    <div data-detail-anchor="evidence"></div>
     ${(notice.models||[]).filter(m=>m.areaVariants?.length).map(m=>`<section class="detail-section"><h3>${escapeHtml(m.housingType)} 세부 타입별 면적</h3><div class="detail-facts">${m.areaVariants.map(v=>renderFact(v.subtype,"전용 "+v.exclusiveArea+"㎡ · 주거공용 "+v.commonArea+"㎡ · 공급 "+v.supplyArea+"㎡")).join("")}</div><p class="detail-caution">세부 타입에 따라 면적이 다릅니다. <a href="${escapeAttribute(safeOfficialUrl(m.areaVariants[0].areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">현재 공식 공고문 · ${escapeHtml(evidencePosition(m.areaVariants[0].areaEvidence))}</a></p></section>`).join("")}
     ${(notice.models||[]).filter(m=>m.registerAreaEvidence).map(m=>`<p class="detail-caution"><a href="https://www.data.go.kr/data/15134735/openapi.do" target="_blank" rel="noopener">${escapeHtml(m.housingType)} 건축물대장 전유·주거공용 근거</a> · 동일 면적 검증 ${m.registerAreaEvidence.unitCount}세대</p>`).join("")}
     ${(notice.models||[]).filter(m=>m.areaEvidence).map(m=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">${escapeHtml(m.housingType)} 면적 근거 · ${escapeHtml(evidencePosition(m.areaEvidence))}</a>${["original-api","original-pdf"].includes(m.areaEvidence.method)?` · <a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.originalAttachmentUrl||m.areaEvidence.originalUrl))}" target="_blank" rel="noopener">최초 공고 참조${m.areaEvidence.originalPosition?" · "+escapeHtml(evidencePosition(m.areaEvidence.originalPosition)):""}</a>`:""}</p>`).join("")}
@@ -574,10 +652,10 @@ function openDetail(id) {
     ${notice.relatedOfficialNotices?.length ? `<p class="detail-caution">동일 주택관리번호 ${escapeHtml(notice.houseIdentity.number)} · ${notice.relatedOfficialNotices.map(o=>`<a href="${escapeAttribute(safeOfficialUrl(o.officialUrl))}" target="_blank" rel="noopener">${escapeHtml(o.sourceName)} 원문</a>`).join(" · ")}</p>` : ""}
     ${notice.linkedOfficialEvidence ? `<p class="detail-caution">청약홈 동일 공고에서 보완: ${escapeHtml(notice.linkedOfficialEvidence.fields.map(f=>({supply:"공급면적",exclusive:"전용면적",moveIn:"입주 예정"})[f]).join(" · "))}</p>` : ""}
     <p class="detail-caution">청약홈은 주택형별 최고 공급금액, LH는 주택형별 평균분양가격으로 기준이 다르며 실제 계약금액과 다를 수 있습니다. 공고문 기재가격은 별도 범위로 표시하며 평균가격·최고액 필터에 혼입하지 않습니다. 공급면적, 전매 조건과 일정 변경은 기관 원문이 최종 기준입니다.${notice.demo ? " 이 공고는 화면 검증용 예시입니다." : ""}</p>
-    ${tradeSection(notice)}
+    <div data-detail-anchor="trade"></div>${tradeSection(notice)}
     ${radiusSection(notice)}
     ${nearbySection(notice)}
-    <div class="detail-actions"><button type="button" data-calendar-download="${escapeAttribute(notice.id)}">캘린더에 저장</button><a href="${escapeAttribute(safeOfficialUrl(notice.officialUrl))}" target="_blank" rel="noopener">기관 원문 확인</a></div>`;
+    <div class="detail-actions"><button type="button" data-add-compare="${escapeAttribute(notice.id)}">${state.compared?.includes(notice.id)?"✓ 비교함 담김":"＋ 비교함 담기"}</button><button type="button" data-calendar-download="${escapeAttribute(notice.id)}">캘린더에 저장</button><a href="${escapeAttribute(safeOfficialUrl(notice.officialUrl))}" target="_blank" rel="noopener">기관 원문 확인</a></div>`;
   els.detailContent.querySelector("[data-calendar-download]")?.addEventListener("click", () => downloadCalendar(notice));
   const trade=els.detailContent.querySelector("#tradeGroup");
   if(trade){const render=()=>renderTrade(notice,trade.value);trade.addEventListener("change",render);render();}
@@ -597,7 +675,12 @@ function openDetail(id) {
     renderFeed();renderSaved();showToast("두 단지를 관심 단지 비교함에 담았어요.");render();
    });
   }
-  showDialog(els.detailDialog);
+  const feed=document.getElementById("feedView"),dialog=els.detailDialog;
+  if(state.view==="feed"&&matchMedia("(min-width:851px)").matches&&feed.dataset.mode!=="list"&&feed.dataset.mode!=="full"){
+    if(dialog.parentNode!==feed){if(dialog.open)dialog.close();feed.append(dialog);}
+    feed.dataset.detailOpen="true";if(!dialog.open)dialog.show();dialog.scrollTop=0;dialog.setAttribute("aria-modal","false");atlas?.resize();
+  }else{if(dialog.parentNode!==document.body){if(dialog.open)dialog.close();document.body.insertBefore(dialog,document.getElementById("sourceDialog"));}dialog.removeAttribute("aria-modal");showDialog(dialog);dialog.scrollTop=0;}
+  for(const c of els.noticeGrid.querySelectorAll("[data-card-id]"))c.classList.toggle("selected-card",c.dataset.cardId===id);
 }
 function tradeSection(n){
  const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔"||/오피스텔|토지임대부/.test(n.title||""))return "";
@@ -894,6 +977,7 @@ function setInitialView() {
 
 function setView(view, options = {}) {
   if (!["feed", "calendar", "saved", "prepare"].includes(view)) view = "feed";
+  if(view!==state.view&&els.detailDialog?.open)els.detailDialog.close();
   state.view = view;
   document.querySelectorAll("[data-view-panel]").forEach((panel) => { const active = panel.dataset.viewPanel === view; panel.hidden = !active; panel.classList.toggle("active", active); });
   document.querySelectorAll("[data-view]").forEach((button) => {
@@ -906,7 +990,7 @@ function setView(view, options = {}) {
     button.classList.toggle("active", active);
     if (active) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current");
   });
-  if (view === "feed") atlas?.resize();
+  if (view === "feed") {atlas?.resize();explorer?.measure();}
   if (view === "calendar") renderCalendar();
   if (view === "saved") renderSaved();
   if (options.history !== false) {
@@ -934,6 +1018,7 @@ function syncBrowseUrl() {
   const url = new URL(location.href);
   const setOrDelete = (key, value, defaultValue) => value && value !== defaultValue ? url.searchParams.set(key, value) : url.searchParams.delete(key);
   setOrDelete("region", state.region, "전체");
+  setOrDelete("district",state.district,"전체");
   setOrDelete("type", state.type, "전체");
   setOrDelete("phase", state.phase, "active");
   for (const [key,value] of Object.entries(state.conditions)) setOrDelete(key,value,"");
@@ -971,7 +1056,7 @@ function applyConditions() {
 }
 function resetFilters() {
   atlas?.reset();
-  state.region = "전체";
+  state.region = "전체";state.district="전체";
   state.type = "전체";
   state.phase = "active";
   clearConditions();

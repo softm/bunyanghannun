@@ -83,3 +83,13 @@ test("공급 위치 시군구 확인 및 권역 마커와 실제 가격 마커 �
   assert.equal(officialSite({lat:37,lng:127,address:"주소",sourceUrl:"https://example.com"},{}),false);
   assert.equal(officialSite({lat:37,lng:127,address:"주소",sourceUrl:"https://apply.lh.or.kr/a"},{source:"lh"}),true);
 });
+
+test("시군구 통합 필터는 동일 이름의 타 지역 구를 배제",()=>{
+ const a={id:"a",region:"인천",district:"서구"},b={id:"b",region:"부산",district:"서구"},c={id:"c",region:"인천",district:"연수구"};
+ assert.deepEqual(filterNotices([a,b,c],{region:"인천",district:"서구"},now),[a]);
+ assert.deepEqual(filterNotices([a,b,c],{region:"인천",district:"전체"},now),[a,c]);
+});
+test("가격 차이율 마커는 미확인 거래와 권역의 가격을 추정하지 않는다",()=>{
+ assert.equal(markerLabel([{minPriceTenThousand:50000}],false,13,"difference","84"),"차이율 미확인");
+ assert.equal(markerLabel([{minPriceTenThousand:50000}],true,13,"difference","84"),"권역");
+});

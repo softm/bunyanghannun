@@ -1,6 +1,6 @@
 import { getNoticePhase } from "./domain.js";
 import { positiveNumber, validSite } from "./quality.js";
-import { tradeMarker } from "./trades.js";
+import { tradeMarker, tradeComparison } from "./trades.js";
 import { unitPriceSummary, sameAreaGroups } from "./compare.js";
 import { centers } from "./centers.js";
 
@@ -89,6 +89,12 @@ export function markerLabel(rows, approximate, zoom, priceMode="total",tradeGrou
   if (rows.length > 1) return String(rows.length);
   if (zoom < 11) return "분";
   if(priceMode==="trade")return tradeMarker(rows[0],tradeGroup);
+  if(priceMode==="difference"){
+    const r=tradeComparison(rows[0],tradeGroup);
+    const models=r?.models?.filter(m=>Number.isFinite(m.percent)).sort((a,b)=>a.price-b.price);
+    if(!models?.length)return "차이율 미확인";
+    const v=models[0].percent;return (v>0?"+":"")+v.toFixed(1)+"%";
+  }
   if(["exclusive","supply"].includes(priceMode)){
     const summary=unitPriceSummary(rows[0]||{}),r=summary[priceMode];
     return r?(rows[0].source==="lh"?"평균 ":"")+Math.round(r.min).toLocaleString("ko-KR")+"만/평":"평당가 미확인";
@@ -116,7 +122,7 @@ export function lookup(maps,query) {
   });
 }
 
-export function createAtlas(detail, refresh, saved, notify) {
+export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
   const byId = id=>document.getElementById(id);
   const host=byId("estateMap"), panel=host.parentElement, sheet=byId("mapSheet");
   const note=byId("mapNote"), feed=byId("feedView"), tools=byId("mapTools");
@@ -125,8 +131,8 @@ export function createAtlas(detail, refresh, saved, notify) {
   const priceControl=byId("mapPriceMode"),legend=panel.querySelector(".price-map-legend");
   const baseLegend=legend.textContent;
   const tradeGroupControl=byId("tradeMapGroup");
-  tradeGroupControl.addEventListener("change",()=>{close();refresh();});
-  priceControl.addEventListener("change",()=>{priceMode=priceControl.value;byId("tradeMapGroupLabel").hidden=priceMode!=="trade";legend.textContent=priceMode==="trade"?"분양 단지 위치에 동일 법정동·전용면적급 매매 중위가 표시(3건 이상) · 거래 위치 아님":priceMode==="total"?baseLegend:(priceMode==="exclusive"?"전용":"공급")+"면적 기준 최저 평당가 (만원/평) · LH 평균, 청약홈 최고액 기준 · 대표/권역 별도";close();refresh();});
+  tradeGroupControl.addEventListener("change",()=>{refresh();});
+  priceControl.addEventListener("change",()=>{priceMode=priceControl.value;byId("tradeMapGroupLabel").hidden=!["trade","difference"].includes(priceMode);legend.textContent=priceMode==="difference"?"동일 법정동·전용면적급 실거래 중앙값 대비 최저 공식 주택형 분양가 차이율 (3건 이상) · 반경 비교 아님":priceMode==="trade"?"분양 단지 위치에 동일 법정동·전용면적급 매매 중위가 표시(3건 이상) · 거래 위치 아님":priceMode==="total"?baseLegend:(priceMode==="exclusive"?"전용":"공급")+"면적 기준 최저 평당가 (만원/평) · LH 평균, 청약홈 최고액 기준 · 대표/권역 별도";refresh();});
   let markers=[], pending=false, error="", savedOnly=false, origin=0;
   const attempted=new Set(), cache=new Map();
   let calls=0, stopped=false;
@@ -175,17 +181,20 @@ export function createAtlas(detail, refresh, saved, notify) {
       currentPin=new maps.Marker({map,position,title:"현재 위치",zIndex:90,
         icon:{content:'<span class="user-position"></span>',anchor:new maps.Point(10,10)}});
       close();
-      bounded=true;
+      bounded=true;updateSearchButton();
       map.setCenter(position);
       map.setZoom(14);
       refresh();
     },failed,{enableHighAccuracy:false,maximumAge:60000,timeout:10000});
   }
   function browse() {
-    cancelLocation();
-    selectedRow=null;
-    bounded=true;
+    cancelLocation();selectedRow=null;
+    // Panning only moves the map. Restrict the list on explicit area search.
+    if(bounded){bounded=false;updateSearchButton();}
   }
+  const searchArea=byId("searchMapArea");
+  function updateSearchButton(){searchArea.setAttribute("aria-pressed",String(bounded));searchArea.textContent=bounded?"지도 범위 해제":"이 지도에서 다시 검색";}
+  searchArea.addEventListener("click",()=>{if(!map||error){notify("지도 연결 후 사용할 수 있어요.");return;}bounded=!bounded;close();updateSearchButton();refresh();});
   const bookmark=control("saved","관심 단지만 표시",()=>{
     savedOnly=!savedOnly; bookmark.setAttribute("aria-pressed",String(savedOnly)); close(); refresh();
   });
@@ -206,8 +215,7 @@ export function createAtlas(detail, refresh, saved, notify) {
     if (map && host.clientWidth && (map.getSize().width!==host.clientWidth || map.getSize().height!==host.clientHeight)) map.setSize(new maps.Size(host.clientWidth,host.clientHeight));
     if(initial && map && !feed.hidden && mode!=="list" && signature){
       initial=false;
-      const [query,,,region]=JSON.parse(signature);
-      if(!query && region==="전체")locateUser();
+      // Initial view is nationwide; location is requested by the explicit control.
     }
   }
   new ResizeObserver(resize).observe(host);
@@ -216,6 +224,7 @@ export function createAtlas(detail, refresh, saved, notify) {
     mode=next;
     feed.dataset.mode=mode;
     if(mode==="list"){cancelLocation();close();}
+    if(byId("detailDialog")?.open&&feed.dataset.detailOpen==="true"&&next!=="split")byId("detailDialog").close();
     for(const choice of choices)choice.setAttribute("aria-pressed",String(choice.dataset.modeChoice===(mode==="list"?"list":"split")));
     full.querySelector("path").setAttribute("d",mode==="full"?paths.back:paths.full);
     full.title=mode==="full"?"전체 지도 닫기":"전체 지도";
@@ -231,7 +240,7 @@ export function createAtlas(detail, refresh, saved, notify) {
   }
   function reset() {
     cancelLocation();
-    close(); bounded=false; savedOnly=false;
+    close(); bounded=false;updateSearchButton(); savedOnly=false;
     bookmark.setAttribute("aria-pressed","false");
     if(map) {map.setCenter(new maps.LatLng(36.1,127.8));map.setZoom(7);}
   }
@@ -245,7 +254,7 @@ export function createAtlas(detail, refresh, saved, notify) {
     close();
     selectedRow=focusedRow;
     selected=group.id;
-    if(mode==="split" && innerWidth<=760)switchMode("full");
+
     sheet.hidden=false;
     sheet.scrollTop=0;
     const dismiss=document.createElement("button");
@@ -263,12 +272,13 @@ export function createAtlas(detail, refresh, saved, notify) {
       period.textContent="접수 "+([...new Set([row.applyStart,row.applyEnd].filter(Boolean))].join(" ~ ") || "일정 원문 확인")+" · "+markerLabel([row],false,13,priceMode,tradeGroupControl.value);
       b.append(name,period,document.createTextNode(location+" · "+(row.totalUnits?row.totalUnits+"세대":row.type)+" · 상세 보기"));
       b.onclick=()=>detail(row.id);
-      sheet.append(b);
+      const add=document.createElement("button");add.type="button";add.className="map-add-compare";add.textContent="＋ 비교";add.setAttribute("aria-label",row.title+" 비교함 담기");add.onclick=()=>compare(row.id);
+      const item=document.createElement("div");item.className="map-result-row";item.append(b,add);sheet.append(item);
     }
     refresh();
     if(mode==="split" && group.id!=="unlocated") {
-      const card=[...byId("noticeGrid").children].find(c=>c.dataset.cardId===group.rows[0].id);
-      card?.scrollIntoView({block:"nearest"});
+      const card=[...byId("noticeGrid").querySelectorAll("[data-card-id]")].find(c=>c.dataset.cardId===group.rows[0].id);
+      const scroller=byId("listingScroll");if(card&&scroller.clientHeight){const r=card.getBoundingClientRect(),b=scroller.getBoundingClientRect();if(r.top<b.top||r.bottom>b.bottom)scroller.scrollTop+=r.top-b.top;}
     }
   }
   function positions(row) {
@@ -309,14 +319,14 @@ export function createAtlas(detail, refresh, saved, notify) {
       }
       const marker=new maps.Marker({map,position:pos,title:group.rows[0].title,zIndex:active?4200:100,
         icon:{content:el.outerHTML,anchor:new maps.Point(24,32)}});
-      maps.Event.addListener(marker,"click",()=>show(group));
+      maps.Event.addListener(marker,"click",()=>{show(group,group.rows.length===1?group.rows[0]:null);if(group.rows.length===1)detail(group.rows[0].id);});
       markers.push(marker);
     }
   }
   function locate(id,expand=true) {
     const row=items.find(r=>r.id===id), site=row && positions(row)[0];
-    if(!site||!map){if(expand)notify("지도를 표시할 수 없어요.");return false;}
-    if(mode!=="full" && (expand || innerWidth<=760))switchMode("full");
+    if(!site||!map||error){if(expand)notify("지도를 표시할 수 없어요.");return false;}
+    if(mode==="list")switchMode("split");
     map.setCenter(point(site));map.setZoom(site.approximate?11:16);
     show({...site,id:key(site),rows:[row]},row);
     return true;
@@ -366,17 +376,20 @@ export function createAtlas(detail, refresh, saved, notify) {
     }
     if(signature!==filter){
       if(signature)cancelLocation();
-      signature=filter;bounded=false;close();
-      const center=centers[JSON.parse(filter)[3]];
-      if(map && center){map.setCenter(new maps.LatLng(...center));map.setZoom(10);}
+      const old=signature?JSON.parse(signature):null;signature=filter;bounded=false;updateSearchButton();close();
+      const f=JSON.parse(filter),region=f[3],district=f[5],center=centers[region+" "+String(district||"").replace(/\s/g,"")]||centers[region];
+      if(map&&!error&&(!old||old[3]!==region||old[5]!==district)){
+        if(center){map.setCenter(new maps.LatLng(...center));map.setZoom(district&&district!=="전체"?12:10);}
+        else if(region==="전체"){map.setCenter(new maps.LatLng(36.1,127.8));map.setZoom(7);}
+      }
     }
     const source=savedOnly?rows.filter(r=>saved.has(r.id)):rows;
     const located=source.filter(r=>r.sites?.length);
     const representative=located.filter(r=>r.sites.every(s=>s.representative)).length;
-    const bounds=map?.getBounds();
+    const bounds=map&&!error?map.getBounds():null;
     const inMap=mode!=="list" && bounded && bounds;
     const visible=inMap?source.filter(r=>positions(r).some(s=>bounds.hasLatLng(point(s)))):source;
-    if(map && map.getProjection() && host.clientWidth)draw(visible);
+    if(map && !error && map.getProjection() && host.clientWidth)draw(visible);
     const missing=source.filter(r=>!r.sites?.length);
     note.disabled=!map || !missing.length || !!error;
     note.onclick=()=>show({id:"unlocated",approximate:true,rows:missing});
@@ -386,11 +399,11 @@ export function createAtlas(detail, refresh, saved, notify) {
     return selected ? [...visible].sort((a,b)=>Number(positions(b).some(s=>key(s)===selected)||false)-Number(positions(a).some(s=>key(s)===selected)||false)) : visible;
   }
   document.querySelectorAll("[data-view],[data-view-target]").forEach(button=>button.addEventListener("click",()=>{
-    if(mode!=="split")switchMode("split");
+    if(mode==="full")switchMode("split");
   }));
   const script=document.createElement("script");
   script.src="https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=etfcybk8vf&submodules=geocoder";
-  script.onerror=window.navermap_authFailure=()=>{error="네이버 지도 연결 실패 · 목록을 이용하세요";note.textContent=error;};
+  script.onerror=window.navermap_authFailure=()=>{error="네이버 지도 연결 실패 · 목록을 이용하세요";map=null;note.textContent=error;};
   script.onload=()=>{
     maps=window.naver?.maps;
     if(!maps?.Map || error)return script.onerror();
