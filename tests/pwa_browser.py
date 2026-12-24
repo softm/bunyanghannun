@@ -26,7 +26,10 @@ with tempfile.TemporaryDirectory() as tmp:
     temp=Path(tmp); project=temp/"project";project.mkdir()
     shutil.copytree(ROOT/"public",project/"public")
     (project/"scripts").mkdir()
-    for name in ["build.mjs","preview-map-config.mjs","verify-map-vendor.mjs"]:shutil.copy(ROOT/"scripts"/name,project/"scripts"/name)
+    for name in ["build.mjs","preview-map-config.mjs","verify-map-vendor.mjs","seo-library.mjs"]:shutil.copy(ROOT/"scripts"/name,project/"scripts"/name)
+    if (ROOT/".seo-geo"/"index.mjs").is_file():
+        (project/".seo-geo").mkdir()
+        shutil.copy(ROOT/".seo-geo"/"index.mjs",project/".seo-geo"/"index.mjs")
     build_env={k:v for k,v in os.environ.items() if k not in ("BUNYANG_PREVIEW_NAVER_MAP_CLIENT_ID","BUNYANG_PREVIEW_ORIGIN")}
     def build():
         subprocess.run(["node","scripts/build.mjs"],cwd=project,check=True,env=build_env)

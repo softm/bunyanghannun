@@ -23,6 +23,15 @@ if (preview) {
   await writeFile(manifest, JSON.stringify(configurePreviewManifest(JSON.parse(await readFile(manifest, "utf8")), preview), null, 2)+"\n");
 }
 
+if (!preview) {
+  const entry = resolve(distRoot, "index.html");
+  const html = await readFile(entry, "utf8");
+  const base = "https://softm.github.io/bunyanghannun/";
+  const {schema} = await import("./seo-library.mjs");
+  await writeFile(entry, html.replace("</head>",schema({"@type":"WebApplication",name:"분양한눈",url:base,inLanguage:"ko"})+"</head>")
+    .replace('<footer class="site-footer">','<footer class="site-footer"><nav><a href="./region/">지역별 분양 공고</a><a href="./guide/">분양 FAQ</a></nav>'));
+}
+
 const hash = createHash("sha256");
 const immutablePaths = ["js", "data-status.js", "data-status.css", "data-status-font.css", "adfit-config.js", "styles.css", "assets/fonts/SUIT-Variable.woff2"];
 hash.update("bunyanghannun-v1\0");
