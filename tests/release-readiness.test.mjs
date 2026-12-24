@@ -48,7 +48,8 @@ test("release guard runs on real snapshot previews and before Pages upload",asyn
 
 test("UI-only main pushes cannot touch collectors, caches or quota, and keep schedule",async()=>{
  const y=await readFile(new URL("../.github/workflows/pages.yml",import.meta.url),"utf8");
- assert.match(y,/UI_ONLY:.*github.event_name == 'push'/);
+ assert.match(y,/UI_ONLY:.*github.event_name == 'push'.*inputs.release_mode == 'ui-only'/);
+ assert.match(y,/release_mode:[\s\S]*?options: \[collect, ui-only\][\s\S]*?default: collect/);
  assert.match(y,/cron: '17 \*\/6 \* \* \*'/);
  for(const name of ["Restore the latest official notice snapshot","Install official attachment extractors","Collect official sale notices from ApplyHome, LH and SH","Restore production RTMS checkpoint","Reject stale production checkpoint","Build all comparisons from the exact official notice snapshot","Save the official notice snapshot"]){
   const step=y.split("- name: "+name)[1].split(/\n      - /)[0];

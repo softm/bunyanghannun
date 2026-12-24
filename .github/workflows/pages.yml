@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      release_mode:
+        description: "collect = existing collection; ui-only = preserve published data"
+        type: choice
+        options: [collect, ui-only]
+        default: collect
   schedule:
     - cron: '17 */6 * * *'
 
@@ -30,7 +36,7 @@ jobs:
       pages: read
       actions: read
     env:
-      UI_ONLY: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/bunyang-map-first-ui-ux') }}
+      UI_ONLY: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_mode == 'ui-only') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/bunyang-map-first-ui-ux') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -208,7 +214,7 @@ jobs:
         uses: actions/deploy-pages@v4
 
   verify-ui-production:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_mode == 'ui-only')
     needs: deploy
     runs-on: ubuntu-latest
     timeout-minutes: 15
