@@ -36,7 +36,7 @@ jobs:
       pages: read
       actions: read
     env:
-      UI_ONLY: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_mode == 'ui-only') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/bunyang-map-first-ui-ux') }}
+      UI_ONLY: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release_mode == 'ui-only') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'feature/bunyang-map-first-ui-ux' || github.event.pull_request.head.ref == 'fix/bunyang-ui-live-verification')) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -100,6 +100,12 @@ jobs:
           python tests/trades_collector_test.py
           python tests/browser_smoke.py
           python tests/pwa_browser.py
+      - name: Test production smoke harness read-only on the existing deployed UI
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/bunyang-ui-live-verification'
+        run: |
+          export CHROMIUM_BIN="$(command -v google-chrome || command -v chromium || true)"
+          if [ -z "$CHROMIUM_BIN" ]; then unset CHROMIUM_BIN; fi
+          python tests/ui_live_production.py "$RUNNER_TEMP/ui-live"
       - name: Save the official notice snapshot
         if: always() && github.event_name != 'pull_request' && env.UI_ONLY != 'true'
         uses: actions/cache/save@v6
