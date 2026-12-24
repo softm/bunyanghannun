@@ -231,7 +231,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
     full.setAttribute("aria-label",full.title);
     resize();
     if(mode==="split") scrollTo(0,origin);
-    if(mode==="list") feed.scrollIntoView({block:"start"});
+    if(mode==="list") feed.scrollIntoView({block:"start",behavior:"instant"});
     refresh();
   }
   function close() {

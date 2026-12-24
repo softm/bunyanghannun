@@ -52,7 +52,7 @@ body.adfit-bottom-ad-active { padding-bottom:var(--adfit-bottom-ad-space,0px); }
 * { box-sizing:border-box; }
 html { scroll-behavior:smooth; }
 body { margin:0; min-width:320px; background:var(--canvas); color:var(--ink); font-size:16px; line-height:1.62; font-weight:400; letter-spacing:-.006em; -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
-body:has(dialog[open]) { overflow:hidden; }
+body:has(dialog:modal) { overflow:hidden; }
 button,input,select { font:inherit; }
 button,a { -webkit-tap-highlight-color:transparent; }
 button { color:inherit; }
@@ -724,3 +724,7 @@ body:has(#feedView.active[data-mode=full]) {overflow:hidden}
 }
 
 @media(max-width:680px){.bottom-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.bottom-nav button small{font-size:11px}}
+
+/* Fixed mobile navigation must not obscure controls when a list item is scrolled into view. */
+html:has(#feedView.active){scroll-behavior:auto;scroll-padding-top:76px}
+@media(max-width:680px){html{scroll-padding-bottom:calc(84px + var(--safe-bottom) + var(--adfit-bottom-ad-space,0px))}#feedView[data-mode=list] .notice-card,#feedView[data-mode=list] .notice-table tr{scroll-margin-block:70px 84px}#feedView[data-mode=list] #listingScroll{padding-bottom:76px}}

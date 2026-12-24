@@ -1001,7 +1001,7 @@ function setView(view, options = {}) {
   const workspaceTop = document.querySelector(".workspace")?.offsetTop || 0;
   const activePanel = document.querySelector(`[data-view-panel="${view}"]`);
   const activeTop = activePanel ? Math.max(0, window.scrollY + activePanel.getBoundingClientRect().top - 84) : workspaceTop;
-  window.scrollTo({ top: options.scroll ? activeTop : Math.min(window.scrollY, workspaceTop), behavior: "smooth" });
+  window.scrollTo({ top: options.scroll ? activeTop : Math.min(window.scrollY, workspaceTop), behavior: view==="feed"?"instant":"smooth" });
 }
 
 function handleTabKeydown(event) {

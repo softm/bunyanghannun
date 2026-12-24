@@ -147,6 +147,8 @@ try:
             page.locator("#feedTab" if width>=680 else ".bottom-nav [data-view-target=feed]").click()
             page.locator("#resetFiltersButton").click()
             page.locator("#browseModes [data-mode-choice=list]").click()
+            # Scroll the target above the fixed mobile menu, then use a real click.
+            page.locator('#noticeGrid [data-card-id="b"] .save-button').evaluate("(e)=>e.scrollIntoView({block:'center',behavior:'instant'})")
             page.locator('#noticeGrid [data-card-id="b"] .save-button').click()
             page.locator("#savedTab" if width>=680 else ".bottom-nav [data-view-target=saved]").click()
             page.locator('#compareChoices [data-compare-id="b"]').check()
