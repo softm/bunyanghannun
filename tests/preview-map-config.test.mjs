@@ -30,8 +30,8 @@ test("root Preview worker recognizes only known extensionless shell aliases",asy
   const worker=await readFile(new URL("../public/sw.js",import.meta.url),"utf8");
   assert.equal(configurePreviewWorker(worker,null),worker);
   const out=configurePreviewWorker(worker,config);
-  assert.ok(out.includes('path.endsWith(".html")'));
-  assert.ok(out.includes('path!=="./index.html"'));
+  assert.ok(out.includes("const PAGES=['./','./privacy','./delete-account','./data-status'];"));
+  assert.ok(out.includes('path==="./"?"./index.html":path+".html"'));
   assert.match(out,/url\.pathname\.includes\('\/data\/'\)/);
   assert.throws(()=>configurePreviewWorker("unexpected",config));
 });

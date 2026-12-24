@@ -27,7 +27,11 @@ export function configurePreviewWorker(source, config) {
   if (!config) return source;
   const target = "const page=PAGES.find(path=>new URL(path,scope).pathname===url.pathname);";
   if (source.split(target).length!==2) throw new Error("Preview worker navigation target changed");
-  // The isolated host canonicalizes /privacy.html etc. to /privacy.
-  // Map only known shell aliases to the same precached request; never data routes.
-  return source.replace(target, 'const page=PAGES.find(path=>new URL(path,scope).pathname===url.pathname||(path.endsWith(".html")&&path!=="./index.html"&&new URL(path.slice(0,-5),scope).pathname===url.pathname));');
+  const pages="const PAGES=['./','./index.html','./privacy.html','./delete-account.html','./data-status.html'];";
+  if(source.split(pages).length!==2) throw new Error("Preview worker shell target changed");
+  // Cache canonical 200 pages directly. A cached redirected response cannot
+  // satisfy an offline navigation whose request redirect mode is manual.
+  // Recognize only the known .html aliases, preserving all data exclusions.
+  return source.replace(pages,"const PAGES=['./','./privacy','./delete-account','./data-status'];")
+    .replace(target, 'const page=PAGES.find(path=>new URL(path,scope).pathname===url.pathname||new URL(path==="./"?"./index.html":path+".html",scope).pathname===url.pathname);');
 }
