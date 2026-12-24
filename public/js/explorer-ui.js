@@ -65,5 +65,5 @@ export function setupExplorer({refreshMap, closeDetail, onCompare}) {
   }).observe(feed,{attributes:true,attributeFilter:["data-detail-open","hidden"]});
   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&feed.dataset.detailOpen==="true"&&!document.querySelector("dialog:modal")){e.preventDefault();e.stopImmediatePropagation();closeDetail();}},true);
   setLevel(0);measure();
-  return {measure,setLevel,closeFilters:()=>filter.close(),updateTray:items=>tray.update(items),expandForResults(){if(mobile()&&level===0)setLevel(1);}};
+  return {measure,setLevel,closeFilters:()=>filter.close(),updateTray:items=>{tray.update(items);if(feed.dataset.detailOpen==="true")tray.collapse();},expandForResults(){if(mobile()&&level===0)setLevel(1);}};
 }

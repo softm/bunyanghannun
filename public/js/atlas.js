@@ -445,6 +445,8 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
       resize();
     } catch {fail();}
   }
-  void initializeMap();
+  // The host assigns its atlas facade only after createAtlas returns.
+  // Even a synchronously rejected Preview origin must not re-enter renderFeed.
+  queueMicrotask(initializeMap);
   return {update,resize,locate,reset,selectCard:id=>mode==="split" && locate(id,false)};
 }

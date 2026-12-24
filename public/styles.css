@@ -777,7 +777,6 @@ html:has(#feedView.active){scroll-behavior:auto;scroll-padding-top:76px}
 #commonCompareOverlay .hn-compare-restore{top:54px;bottom:auto;left:8px;transform:none;writing-mode:horizontal-tb;width:auto;min-height:40px;padding:6px 12px}
 #feedView:not([data-mode=list]) .comparison-tray{display:none}
 #feedView[data-mode=list] #commonCompareOverlay{display:none}
-#feedView[data-detail-open=true] #commonCompareOverlay .hn-compare-tray{display:none}
 @media(max-width:850px){
  #feedView[data-detail-open=true] #commonCompareOverlay{display:none}
  #commonCompareOverlay .hn-compare-restore{top:50%;left:0;transform:translateY(-50%);writing-mode:vertical-rl;width:30px;min-height:88px;padding:6px 3px}
