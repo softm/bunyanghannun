@@ -1,6 +1,8 @@
 """Post-release verification against live Pages and Naver, never intercepting requests."""
 import json
 import os
+import re
+from datetime import datetime, timezone, timedelta
 import sys
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
@@ -12,9 +14,27 @@ out = Path(sys.argv[1])
 out.mkdir(parents=True, exist_ok=True)
 with urlopen(BASE + "data/notices.json", timeout=60) as response:
     rows = json.load(response)["notices"]
-candidates = [n for n in rows if n.get("sites") and n.get("minPriceTenThousand") and n.get("title")]
-sample = next((n for n in candidates if sum(n["title"] in m["title"] for m in rows) == 1), None)
-assert sample, "No unique priced notice with official stored coordinates"
+# The public snapshot intentionally need not persist Naver-derived coordinates.
+# Select one real priced official street/parcel, then wait for the existing
+# browser geocoder to resolve it. No bulk lookup, no synthetic coordinates.
+today = datetime.now(timezone(timedelta(hours=9))).date().isoformat()
+def active(n):
+    end = n.get("applyEnd") or n.get("specialEnd") or ""
+    start = n.get("applyStart") or n.get("specialStart") or ""
+    return not n.get("supersededBy") and not (end and end < today) and bool(start or n.get("publishedAt"))
+def eligible(n):
+    return (n.get("source") == "applyhome" and n.get("minPriceTenThousand")
+            and n.get("title") and (n.get("sites") or re.search(r"(동|로|길|리|읍|면)\s*\d+", n.get("address") or "")))
+sample = None
+for phase, population in (("active", [n for n in rows if active(n)]), ("all", rows)):
+    candidates = [n for n in population if eligible(n) and sum(n["title"] in m["title"] for m in population) == 1]
+    # Prefer stored official positions, then a parcel address verified on the real
+    # production map on 2026-12-24, then another uniquely searchable official row.
+    candidates.sort(key=lambda n: (not bool(n.get("sites")), n.get("title") != "더샵 트리센트(조합원 자격상실 세대분)"))
+    if candidates:
+        sample = candidates[0]
+        break
+assert sample, "No uniquely searchable priced official address for live map test"
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_BIN"), args=["--no-sandbox"])
     for width, height in [(1440, 900), (390, 844)]:
@@ -27,10 +47,11 @@ with sync_playwright() as p:
                 images.append(host)
         page.on("response", record)
         try:
-            page.goto(BASE + "?" + urlencode({"phase": "all", "q": sample["title"]}), wait_until="domcontentloaded", timeout=60000)
+            page.goto(BASE + "?" + urlencode({"phase": phase, "q": sample["title"]}), wait_until="domcontentloaded", timeout=60000)
             expect(page.locator("#noticeGrid h3").first).to_have_text(sample["title"], timeout=45000)
             page.wait_for_function("typeof window.naver?.maps?.Map === 'function'", timeout=45000)
             expect(page.locator(".atlas[data-map-state=ready]")).to_be_visible(timeout=45000)
+            expect(page.locator("#noticeGrid .locate").first).to_have_text("지도 보기", timeout=60000)
             if width < 500:
                 page.locator("#listGrabber").press("ArrowUp")
                 expect(page.locator("#feedView")).to_have_attribute("data-sheet-level", "1")
