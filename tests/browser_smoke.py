@@ -38,7 +38,7 @@ trade_fixture=dict(schemaVersion=1,status="partial",generatedAt=today.isoformat(
 sdk = r"""
 (()=>{const ev=new WeakMap();class Pt{constructor(x,y){this.x=x;this.y=y}}
 class Map{constructor(host,opts){this.host=host;this.zoom=opts.zoom;this.size={width:host.clientWidth,height:host.clientHeight}}
-getSize(){return this.size} setSize(s){this.size=s} setCenter(){} getZoom(){return this.zoom}
+getSize(){return this.size} setSize(s){this.size=s;this.host.style.width=s.width+"px";this.host.style.height=s.height+"px"} setCenter(){} getZoom(){return this.zoom}
 setZoom(v){this.zoom=v;ev.get(this)?.idle?.()} setMapTypeId(){} getBounds(){return {hasLatLng:()=>true}}
 getProjection(){return {fromCoordToOffset:()=>({x:100,y:100})}}}
 class Marker{constructor(opts){this.el=document.createElement("div");this.el.innerHTML=opts.icon.content;opts.map.host.append(this.el);this.el.style.display="inline-block"}
@@ -68,6 +68,16 @@ try:
             page.goto(base)
             expect(page.locator("#resultSummary")).to_contain_text("3개")
             expect(page.locator("#noticeGrid h3")).to_have_text(["검증 A","LH 평균 검증","검증 B"])
+            # Actual SDK uses inline pixel dimensions; mock that behavior and verify
+            # parent-driven resizing instead of reading the stale SDK host size.
+            page.locator(".atlas[data-map-state=ready]").wait_for()
+            page.evaluate("""()=>{const e=document.querySelector('#estateMap');e.style.width=e.clientWidth+'px';e.style.height=e.clientHeight+'px'}""")
+            page.locator("#mapTools .full").click()
+            expect(page.locator("#feedView")).to_have_attribute("data-mode","full")
+            page.wait_for_function("""()=>{const h=document.querySelector('#estateMap'),p=h.parentElement;return p.clientHeight>0 && Math.abs(h.clientHeight-p.clientHeight)<=1 && Math.abs(h.clientWidth-p.clientWidth)<=1}""")
+            page.locator("#mapTools .full").click()
+            expect(page.locator("#feedView")).to_have_attribute("data-mode","split")
+            page.wait_for_function("""()=>{const h=document.querySelector('#estateMap'),p=h.parentElement;return p.clientHeight>0 && Math.abs(h.clientHeight-p.clientHeight)<=1 && Math.abs(h.clientWidth-p.clientWidth)<=1}""")
             # Map-first entry, responsive sheet and split detail.
             expect(page.locator("#mapPriceMode")).to_be_visible()
             if width<500:

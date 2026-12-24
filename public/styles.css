@@ -759,3 +759,7 @@ html:has(#feedView.active){scroll-behavior:auto;scroll-padding-top:76px}
  #feedView:not([data-mode=list]):not([data-mode=full]) .atlas[data-map-compact=true] #mapTools .layers{display:none}
  #feedView:not([data-mode=list]):not([data-mode=full]) .atlas[data-map-compact=true] #mapTools .minus{top:41px}
 }
+
+/* Keep underlying list out of the full-map canvas while SDK tiles resize. */
+#feedView[data-mode=full] .atlas{background:#dce8ed;overflow:hidden}
+#estateMap{width:100%}

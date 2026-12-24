@@ -212,14 +212,19 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
   for(const choice of choices)choice.onclick=()=>switchMode(choice.dataset.modeChoice);
 
   function resize() {
-    panel.dataset.mapCompact=String(host.clientHeight>0&&host.clientHeight<285);
-    if (map && host.clientWidth && (map.getSize().width!==host.clientWidth || map.getSize().height!==host.clientHeight)) map.setSize(new maps.Size(host.clientWidth,host.clientHeight));
+    // The real SDK pins its host to inline pixel sizes. The parent is the
+    // responsive layout authority, including split/full and mobile sheet.
+    const width=panel.clientWidth,height=panel.clientHeight;
+    panel.dataset.mapCompact=String(height>0&&height<285);
+    if (map && width && height && (map.getSize().width!==width || map.getSize().height!==height || host.clientWidth!==width || host.clientHeight!==height)) {
+      map.setSize(new maps.Size(width,height));
+    }
     if(initial && map && !feed.hidden && mode!=="list" && signature){
       initial=false;
       // Initial view is nationwide; location is requested by the explicit control.
     }
   }
-  new ResizeObserver(resize).observe(host);
+  new ResizeObserver(resize).observe(panel);
   function switchMode(next) {
     if(mode==="split") origin=scrollY;
     mode=next;
