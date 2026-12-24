@@ -65,7 +65,11 @@ with sync_playwright() as p:
             page.screenshot(path=str(out / f"map-{width}.png"))
             if page.locator("#mapSheet").is_visible():
                 page.locator("#mapSheet button").first.click()
+            if width < 500:
+                page.locator("#listGrabber").press("Home")
+                expect(page.locator("#feedView")).to_have_attribute("data-sheet-level", "0")
             page.locator("#mapPriceMode").select_option("exclusive")
+            expect(page.locator(".salePin.price i").first).to_contain_text("만/평")
             if width < 500:
                 page.locator("#listGrabber").press("End")
             card.locator(".notice-open").click()
