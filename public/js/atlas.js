@@ -402,8 +402,13 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
   const fail=window.navermap_authFailure=()=>{
     if(mapUnavailable)return;
     error="네이버 지도 연결 실패 · 목록으로 보기";mapUnavailable=true;stopped=true;
-    cancelLocation();bounded=false;updateSearchButton();close();adapter?.destroy();adapter=null;map=null;
+    // Establish fallback state before SDK teardown: a partially initialized
+    // or auth-failed SDK can throw while removing its own event handlers.
+    const failedAdapter=adapter;adapter=null;map=null;
+    cancelLocation();bounded=false;updateSearchButton();close();
     panel.dataset.mapState="unavailable";
+    panel.dataset.mapTiles="unverified";
+    try {failedAdapter?.destroy();} catch {}
     for(const b of tools.querySelectorAll(".home,.plus,.minus,.layers"))b.disabled=true;
     searchArea.disabled=true;priceControl.disabled=true;tradeGroupControl.disabled=true;
     note.textContent=error;note.disabled=false;note.onclick=()=>switchMode("list");
@@ -434,7 +439,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
       maps.Event.addListener(map,"click",()=>{close();refresh();});
       // Tile timeout is not an authentication verdict. Keep the original
       // explicit authentication failure/list fallback and diagnose separately.
-      adapter.ready.then(()=>{panel.dataset.mapTiles="ready";},()=>{if(!mapUnavailable)panel.dataset.mapTiles="unverified";});
+      adapter.ready.then(()=>{if(!mapUnavailable)panel.dataset.mapTiles="ready";},()=>{if(!mapUnavailable)panel.dataset.mapTiles="unverified";});
       signature=null;
       refresh();
       resize();
