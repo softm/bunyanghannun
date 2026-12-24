@@ -1,3 +1,5 @@
+import { loadNaverSdk, createNaverAdapter, createLocation, createQueue, mapIcon } from "./vendor/hannun-map-web/src/index.mjs";
+import {groupSaleSites,saleSiteKey,createSaleMarkerLayer} from "./map-adapter.mjs";
 import { getNoticePhase } from "./domain.js";
 import { positiveNumber, validSite } from "./quality.js";
 import { tradeMarker, tradeComparison } from "./trades.js";
@@ -126,15 +128,16 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
   const byId = id=>document.getElementById(id);
   const host=byId("estateMap"), panel=host.parentElement, sheet=byId("mapSheet");
   const note=byId("mapNote"), feed=byId("feedView"), tools=byId("mapTools");
-  let maps,map,items=[],signature,selected="",mode="split",bounded=false,hybrid=true;
+  let maps,map,adapter,markerLayer,items=[],signature,selected="",mode="split",bounded=false,hybrid=true;
   let priceMode="total";
   const priceControl=byId("mapPriceMode"),legend=panel.querySelector(".price-map-legend");
   const baseLegend=legend.textContent;
   const tradeGroupControl=byId("tradeMapGroup");
   tradeGroupControl.addEventListener("change",()=>{refresh();});
   priceControl.addEventListener("change",()=>{priceMode=priceControl.value;byId("tradeMapGroupLabel").hidden=!["trade","difference"].includes(priceMode);legend.textContent=priceMode==="difference"?"동일 법정동·전용면적급 실거래 중앙값 대비 최저 공식 주택형 분양가 차이율 (3건 이상) · 반경 비교 아님":priceMode==="trade"?"분양 단지 위치에 동일 법정동·전용면적급 매매 중위가 표시(3건 이상) · 거래 위치 아님":priceMode==="total"?baseLegend:(priceMode==="exclusive"?"전용":"공급")+"면적 기준 최저 평당가 (만원/평) · LH 평균, 청약홈 최고액 기준 · 대표/권역 별도";refresh();});
-  let markers=[], pending=false, error="", mapUnavailable=false, savedOnly=false, origin=0;
+  let pending=false, error="", mapUnavailable=false, savedOnly=false, origin=0;
   const attempted=new Set(), cache=new Map();
+  const geocodeQueue=createQueue(1), location=createLocation(window);
   let calls=0, stopped=false;
   // NAVER terms prohibit separately persisting returned coordinates. Only hold
   // current-view results in memory; erase historical persisted coordinate caches.
@@ -150,13 +153,14 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
   function control(name,label,action) {
     const b=document.createElement("button");
     b.type="button"; b.className=name; b.onclick=action;
-    b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
+    if(["full","back"].includes(name))b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
+    else b.append(mapIcon(document,name==="home"?"locate":name));
     b.title=label; b.setAttribute("aria-label",label); tools.append(b);
     return b;
   }
   const full=control("full","전체 지도",()=>switchMode(mode==="full"?"split":"full"));
   control("search","단지 검색",()=>{switchMode("split");byId("searchInput").focus();});
-  let currentPin, requestId=0, initial=true, selectedRow=null;
+  let requestId=0, initial=true, selectedRow=null;
   const home=control("home","현위치로 이동",()=>locateUser());
   function cancelLocation() {
     requestId++;
@@ -172,20 +176,16 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
       cancelLocation();
       notify(reason?.code===1?"위치 권한이 꺼져 있어요. 지역을 선택하거나 설정에서 허용해 주세요.":"현위치를 확인하지 못했어요. 현위치 버튼으로 다시 시도하세요.");
     };
-    navigator.geolocation.getCurrentPosition(({coords})=>{
+    location.request({isCurrent:()=>id===requestId}).then(({lat,lng})=>{
       if(id!==requestId)return;
       cancelLocation();
-      if(feed.hidden || mode==="list")return;
-      const position=new maps.LatLng(coords.latitude,coords.longitude);
-      currentPin?.setMap(null);
-      currentPin=new maps.Marker({map,position,title:"현재 위치",zIndex:90,
-        icon:{content:'<span class="user-position"></span>',anchor:new maps.Point(10,10)}});
+      if(feed.hidden || mode==="list" || !adapter)return;
+      adapter.setLocation({lat,lng});
       close();
       bounded=true;updateSearchButton();
-      map.setCenter(position);
-      map.setZoom(14);
+      adapter.setView({center:{lat,lng},zoom:14});
       refresh();
-    },failed,{enableHighAccuracy:false,maximumAge:60000,timeout:10000});
+    },reason=>failed({code:reason?.reason==="denied"?1:0}));
   }
   function browse() {
     cancelLocation();selectedRow=null;
@@ -202,7 +202,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
   control("minus","축소",()=>{browse();map?.setZoom(map.getZoom()-1);});
   const layer=control("layers","기본지도로 전환",()=>{
     hybrid=!hybrid;
-    map?.setMapTypeId(hybrid?maps.MapTypeId.HYBRID:maps.MapTypeId.NORMAL);
+    adapter?.setMapType(hybrid?"hybrid":"normal");
     layer.setAttribute("aria-pressed",String(hybrid));
     layer.title=hybrid?"기본지도로 전환":"실사지도로 전환";
     layer.setAttribute("aria-label",layer.title);
@@ -216,9 +216,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
     // responsive layout authority, including split/full and mobile sheet.
     const width=panel.clientWidth,height=panel.clientHeight;
     panel.dataset.mapCompact=String(height>0&&height<285);
-    if (map && width && height && (map.getSize().width!==width || map.getSize().height!==height || host.clientWidth!==width || host.clientHeight!==height)) {
-      map.setSize(new maps.Size(width,height));
-    }
+    if (map && width && height) adapter?.resize();
     if(initial && map && !feed.hidden && mode!=="list" && signature){
       initial=false;
       // Initial view is nationwide; location is requested by the explicit control.
@@ -295,17 +293,11 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
     return [{lat,lng,address:area+" · 행정구역 중심 (단지 위치 미확인)",approximate:true}];
   }
   const point = s=>new maps.LatLng(s.lat,s.lng);
-  const key = s=>(s.approximate?"area:":s.representative?"representative:":"site:")+s.lat+","+s.lng;
+  const key = saleSiteKey;
   function draw(rows) {
-    markers.forEach(m=>m.setMap(null));markers=[];
-    const groups=new Map();
-    for(const row of rows)for(const site of positions(row)){
-      const id=key(site);
-      if(!groups.has(id))groups.set(id,{...site,id,rows:[]});
-      groups.get(id).rows.push(row);
-    }
+    const groups=groupSaleSites(rows,positions);
     const labels=[];
-    for(const group of groups.values()){
+    markerLayer.update(groups,group=>{
       const pos=point(group), active=selected===group.id, zoom=map.getZoom();
       const el=document.createElement("div");
       el.className="salePin"+(group.approximate?" approx":group.representative?" representative":"")+(active?" picked":zoom<11?" dot":"");
@@ -323,11 +315,8 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
         label.textContent=group.approximate?"권역 · "+areaOf(group.rows[0]):(active && selectedRow ? selectedRow.title : group.rows[0].title);
         el.append(label);
       }
-      const marker=new maps.Marker({map,position:pos,title:group.rows[0].title,zIndex:active?4200:100,
-        icon:{content:el.outerHTML,anchor:new maps.Point(24,32)}});
-      maps.Event.addListener(marker,"click",()=>{show(group,group.rows.length===1?group.rows[0]:null);if(group.rows.length===1)detail(group.rows[0].id);});
-      markers.push(marker);
-    }
+      return {html:el.outerHTML,selected:active};
+    });
   }
   function locate(id,expand=true) {
     const row=items.find(r=>r.id===id), site=row && positions(row)[0];
@@ -352,7 +341,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
             await new Promise(done=>setTimeout(done,GEOCODE_INTERVAL));
             if(stopped||!map)break;
             calls++;
-            const result=await lookup(maps,query);
+            const result=await geocodeQueue(()=>lookup(maps,query));
             if(stopped||!map)break;
             cache.set(query,result);
             if(["api-error","timeout"].includes(result.status)){stopped=true;break;}
@@ -409,40 +398,55 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
   document.querySelectorAll("[data-view],[data-view-target]").forEach(button=>button.addEventListener("click",()=>{
     if(mode==="full")switchMode("split");
   }));
-  const script=document.createElement("script");
-  script.src="https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=etfcybk8vf&submodules=geocoder";
-  script.onerror=window.navermap_authFailure=()=>{
+  const mapConfig={key:"etfcybk8vf",origin:null};
+  const fail=window.navermap_authFailure=()=>{
+    if(mapUnavailable)return;
     error="네이버 지도 연결 실패 · 목록으로 보기";mapUnavailable=true;stopped=true;
-    cancelLocation();bounded=false;updateSearchButton();close();map=null;
+    // Establish fallback state before SDK teardown: a partially initialized
+    // or auth-failed SDK can throw while removing its own event handlers.
+    const failedAdapter=adapter;adapter=null;map=null;
+    cancelLocation();bounded=false;updateSearchButton();close();
     panel.dataset.mapState="unavailable";
+    panel.dataset.mapTiles="unverified";
+    try {failedAdapter?.destroy();} catch {}
     for(const b of tools.querySelectorAll(".home,.plus,.minus,.layers"))b.disabled=true;
     searchArea.disabled=true;priceControl.disabled=true;tradeGroupControl.disabled=true;
     note.textContent=error;note.disabled=false;note.onclick=()=>switchMode("list");
     refresh();
   };
-  script.onload=()=>{
-    maps=window.naver?.maps;
-    if(!maps?.Map || error)return script.onerror();
-    map=new maps.Map(host,{center:new maps.LatLng(36.1,127.8),zoom:7,minZoom:6,maxZoom:19,mapTypeId:maps.MapTypeId.HYBRID});
-    if(mapUnavailable){map=null;return;}
-    panel.dataset.mapState="ready";
-    host.addEventListener("wheel",browse,{passive:true});
-    host.addEventListener("touchstart",cancelLocation,{passive:true});
-    maps.Event.addListener(map,"dragstart",()=>{browse();close();});
-    maps.Event.addListener(map,"idle",refresh);
-    maps.Event.addListener(map,"click",()=>{close();refresh();});
-    let retries=0;
-    const ready=setInterval(()=>{
-      if(maps.Service?.geocode || ++retries>20){
-        clearInterval(ready);
-        if(!maps.Service?.geocode&&!mapUnavailable)error="네이버 주소 변환 모듈 연결 실패";
-        refresh();
-      }
-    },500);
-    signature=null;
-    refresh();
-    resize();
-  };
-  document.head.append(script);
+  async function initializeMap(){
+    if(mapConfig.origin && window.location.origin!==mapConfig.origin)return fail();
+    try {
+      maps=await loadNaverSdk({key:mapConfig.key});
+      if(mapUnavailable)return;
+      adapter=createNaverAdapter({maps,host,center:{lat:36.1,lng:127.8},zoom:7,
+        options:{minZoom:6,maxZoom:19,mapTypeId:maps.MapTypeId.HYBRID},
+        icon:marker=>({content:marker.html,anchor:new maps.Point(24,32)})});
+      if(mapUnavailable){adapter.destroy();adapter=null;return;}
+      map=adapter.instance;
+      markerLayer=createSaleMarkerLayer(adapter);
+      adapter.on("marker",id=>{
+        const group=markerLayer.group(id);
+        if(!group)return;
+        show(group,group.rows.length===1?group.rows[0]:null);
+        if(group.rows.length===1)detail(group.rows[0].id);
+      });
+      panel.dataset.mapState="ready";
+      host.addEventListener("wheel",browse,{passive:true});
+      host.addEventListener("touchstart",cancelLocation,{passive:true});
+      adapter.on("drag",()=>{browse();close();});
+      adapter.on("idle",refresh);
+      maps.Event.addListener(map,"click",()=>{close();refresh();});
+      // Tile timeout is not an authentication verdict. Keep the original
+      // explicit authentication failure/list fallback and diagnose separately.
+      adapter.ready.then(()=>{if(!mapUnavailable)panel.dataset.mapTiles="ready";},()=>{if(!mapUnavailable)panel.dataset.mapTiles="unverified";});
+      signature=null;
+      refresh();
+      resize();
+    } catch {fail();}
+  }
+  // The host assigns its atlas facade only after createAtlas returns.
+  // Even a synchronously rejected Preview origin must not re-enter renderFeed.
+  queueMicrotask(initializeMap);
   return {update,resize,locate,reset,selectCard:id=>mode==="split" && locate(id,false)};
 }

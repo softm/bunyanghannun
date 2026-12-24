@@ -31,6 +31,7 @@ with sync_playwright() as p:
         page.goto(base+"?"+urlencode({"phase":"all","region":region,"type":"무순위"}))
         page.locator("#browseModes [data-mode-choice=list]").click()
         expect(page.locator("#noticeGrid h3").first).to_be_visible()
+        page.locator("#toggleAdvanced").click()
         page.locator("#conditionFilters summary").click()
         for k,v in {"maxPrice":"90000","minArea":"59","maxArea":"85","moveInBy":"2030-12"}.items():page.locator("#"+k).fill(v)
         page.locator("#applyConditions").click()

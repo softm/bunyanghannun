@@ -1,3 +1,4 @@
+import {mountFilterPopup,mountCompareTray,mapIcon} from "./vendor/hannun-map-web/src/index.mjs";
 // Presentation only. The official notice, pricing, location and comparison models
 // remain owned by app/domain/atlas and the existing data modules.
 export function setupExplorer({refreshMap, closeDetail, onCompare}) {
@@ -44,10 +45,25 @@ export function setupExplorer({refreshMap, closeDetail, onCompare}) {
   new MutationObserver(()=>{setLevel(level);measure();}).observe(feed,{attributes:true,attributeFilter:["data-mode","hidden"]});
   for(const id of ["openCompareTray","compareNav","mobileCompareNav"])document.getElementById(id).addEventListener("click",onCompare);
   const toggle=document.getElementById("toggleAdvanced"),advanced=document.getElementById("advancedFilters");
-  toggle.addEventListener("click",()=>{advanced.hidden=!advanced.hidden;toggle.setAttribute("aria-expanded",String(!advanced.hidden));measure();});
-  // Full list mode always exposes the existing detailed filter accordions.
-  new MutationObserver(()=>{if(feed.dataset.mode==="list"){advanced.hidden=false;toggle.setAttribute("aria-expanded","true");}measure();}).observe(feed,{attributes:true,attributeFilter:["data-mode"]});
+  advanced.hidden=false;
+  const filter=mountFilterPopup({content:advanced,title:"분양 상세 조건",closeLabel:"닫기"});
+  toggle.prepend(mapIcon(document,"filter"));
+  toggle.setAttribute("aria-haspopup","dialog");
+  toggle.addEventListener("click",()=>{if(filter.open(toggle))toggle.setAttribute("aria-expanded","true");});
+  filter.element.addEventListener("close",()=>toggle.setAttribute("aria-expanded","false"));
+  for(const button of document.querySelectorAll("[data-list-style]")){
+    const label=button.textContent.trim();
+    button.setAttribute("aria-label",label);button.title=label;
+    button.prepend(mapIcon(document,button.dataset.listStyle==="cards"?"cards":"rows"));
+  }
+  const trayHost=document.createElement("div");
+  trayHost.id="commonCompareOverlay";trayHost.dataset.hannunMap="";
+  document.querySelector("#feedView .atlas").append(trayHost);
+  const tray=mountCompareTray(trayHost,{onOpen:onCompare,label:"관심 단지 비교함"});
+  new MutationObserver(()=>{
+    if(feed.dataset.detailOpen==="true"||feed.hidden)tray.collapse();
+  }).observe(feed,{attributes:true,attributeFilter:["data-detail-open","hidden"]});
   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&feed.dataset.detailOpen==="true"&&!document.querySelector("dialog:modal")){e.preventDefault();e.stopImmediatePropagation();closeDetail();}},true);
   setLevel(0);measure();
-  return {measure,setLevel,expandForResults(){if(mobile()&&level===0)setLevel(1);}};
+  return {measure,setLevel,closeFilters:()=>filter.close(),updateTray:items=>{tray.update(items);if(feed.dataset.detailOpen==="true")tray.collapse();},expandForResults(){if(mobile()&&level===0)setLevel(1);}};
 }
