@@ -143,3 +143,32 @@ export function createMapController({map,source,cluster,measure,obstacles=()=>[]
     }
   }
 }
+
+// Opt-in transition from a distance search to the visible bounds on user movement.
+export function createLocationViewport({enabled,apply,clock=globalThis}){
+ let map,off=[],startZoom,latest
+ const policy=createViewportResearch({enabled,prepare(){},search(reason){
+   const b=map?.view().bounds??latest
+   if(!b||![b.west,b.south,b.east,b.north].every(Number.isFinite)||b.south>b.north)return
+   apply({...b},reason)
+ }},clock)
+ function cancel(){startZoom=undefined;latest=null;policy.cancel()}
+ function detach(){cancel();off.forEach(fn=>fn?.());off=[];map=null}
+ function attach(next){
+   detach();map=next
+   off=[
+     map.on('gesture',()=>{if(enabled()){startZoom=map.view().zoom;policy.gesture()}}),
+     map.on('zoom',policy.zoom),
+     map.on('drag',policy.drag),
+     map.on('idle',()=>{
+       if(startZoom!=null&&startZoom!==map.view().zoom)policy.zoom()
+       startZoom=undefined;policy.idle()
+     })
+   ]
+ }
+ function moved(bounds){
+   if(!enabled())return
+   latest={...bounds};policy.drag();policy.idle()
+ }
+ return {attach,moved,cancel,detach}
+}

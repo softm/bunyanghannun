@@ -105,3 +105,24 @@ export function facilityMarkerStyle({category='',name='',zoom=0,nationwideZoom=7
     symbol:single?String(custom?.symbol||'●').slice(0,3):'',
     label:single&&(selected||zoom>nationwideZoom)?String(name):''}
 }
+
+// Use viewport pixels. A missing placement hides the annotation only.
+export function placeMarkerMetrics(points,{width,height,obstacles=[]}){
+ const result=new Map(),bounds=box(0,0,width,height)
+ const visible=points.filter(p=>p.x>=0&&p.x<=width&&p.y>=0&&p.y<=height)
+ const pin=p=>box(p.x-23,p.y-23,46,46)
+ const occupied=[...obstacles,...visible.map(pin)]
+ const distance=p=>Math.hypot(p.x-width/2,p.y-height/2)
+ visible.sort((a,b)=>Number(!!b.selected)-Number(!!a.selected)||distance(a)-distance(b))
+ for(const p of visible){
+   const candidate=(w,h)=>box(p.x-w/2,p.y-33-h,w,h)
+   const sizes=[candidate(120,32)]
+   if(p.image)sizes.push(candidate(164,48))
+   const hit=fit(sizes,pin(p),bounds,occupied,'bottom')
+   if(!hit)continue
+   const r=hit.rect
+   occupied.push(r)
+   result.set(p.key,{left:Math.round(r.left-p.x),top:Math.round(r.top-p.y),photo:hit.level===1})
+ }
+ return result
+}

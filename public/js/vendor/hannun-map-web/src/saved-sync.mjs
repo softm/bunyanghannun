@@ -13,7 +13,7 @@ export function planSavedSync(local,remote,{compareLimit=4,maxFavorites=20000}={
  return {local:a,remote:b,merged:canMerge?merged:null,compareLimit,mergedCompareCount:merged.comparison.length}
 }
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
-export function mountSavedSync(doc,{getSession,readLocal,writeLocal,readRemote,writeRemote,compareLimit=4,title='계정 자료 동기화'}={}){
+export function mountSavedSync(doc,{getSession,readLocal,writeLocal,readRemote,writeRemote,compareLimit=4,formatSummary,title='계정 자료 동기화'}={}){
  for(const fn of [getSession,readLocal,writeLocal,readRemote,writeRemote])if(typeof fn!=='function')throw TypeError('sync adapters required')
  const el=(tag,txt)=>{const n=doc.createElement(tag);if(txt)n.textContent=txt;return n},dialog=el('dialog')
  dialog.className='hn-saved-sync';dialog.setAttribute('aria-label',title)
@@ -33,7 +33,7 @@ export function mountSavedSync(doc,{getSession,readLocal,writeLocal,readRemote,w
  const opts={compareLimit}
  const current=()=>{const s=getSession();if(!s?.uid)throw Error('먼저 한눈 계정으로 로그인해 주세요.');return s}
  function assertSession(s,e){if(e!==epoch||!dialog.open||current().uid!==s.uid||current().client!==s.client)throw Error('로그인 상태가 변경되었습니다. 다시 확인해 주세요.')}
- const summary=d=>d?'즐겨찾기 '+d.favorites.length+'곳 · 비교함 '+d.comparison.length+'곳':'저장된 자료 없음'
+ const summary=d=>d?formatSummary?formatSummary(d):'즐겨찾기 '+d.favorites.length+'곳 · 비교함 '+d.comparison.length+'곳':'저장된 자료 없음'
  async function inspect(){
    if(busy)return;invalidate();busy=true;controls();const e=epoch
    try{
