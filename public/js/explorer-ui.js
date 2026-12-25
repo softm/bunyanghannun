@@ -1,3 +1,4 @@
+import {bindConditionIndicator} from './condition-indicator.mjs';
 import {mountFilterPopup,mountCompareTray,mapIcon} from "./vendor/hannun-map-web/src/index.mjs";
 // Presentation only. The official notice, pricing, location and comparison models
 // remain owned by app/domain/atlas and the existing data modules.
@@ -47,6 +48,11 @@ export function setupExplorer({refreshMap, closeDetail, onCompare}) {
   const toggle=document.getElementById("toggleAdvanced"),advanced=document.getElementById("advancedFilters");
   advanced.hidden=false;
   const filter=mountFilterPopup({content:advanced,title:"분양 상세 조건",closeLabel:"닫기"});
+  let active=false;
+  const badge=bindConditionIndicator(toggle,mapIcon);
+  function sync(){badge.update({active,map:feed.dataset.mode!=="list",search:!feed.hidden,expanded:filter.element.open});}
+  new MutationObserver(sync).observe(feed,{attributes:true,attributeFilter:["data-mode","hidden"]});
+  new MutationObserver(sync).observe(filter.element,{attributes:true,attributeFilter:["open"]});
   toggle.prepend(mapIcon(document,"filter"));
   toggle.setAttribute("aria-haspopup","dialog");
   toggle.addEventListener("click",()=>{if(filter.open(toggle))toggle.setAttribute("aria-expanded","true");});
@@ -65,5 +71,5 @@ export function setupExplorer({refreshMap, closeDetail, onCompare}) {
   }).observe(feed,{attributes:true,attributeFilter:["data-detail-open","hidden"]});
   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&feed.dataset.detailOpen==="true"&&!document.querySelector("dialog:modal")){e.preventDefault();e.stopImmediatePropagation();closeDetail();}},true);
   setLevel(0);measure();
-  return {measure,setLevel,closeFilters:()=>filter.close(),updateTray:items=>{tray.update(items);if(feed.dataset.detailOpen==="true")tray.collapse();},expandForResults(){if(mobile()&&level===0)setLevel(1);}};
+  return {setConditions(value){active=value;sync();},measure,setLevel,closeFilters:()=>filter.close(),updateTray:items=>{tray.update(items);if(feed.dataset.detailOpen==="true")tray.collapse();},expandForResults(){if(mobile()&&level===0)setLevel(1);}};
 }

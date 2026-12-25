@@ -35,10 +35,19 @@ export function createViewportResearch({enabled,prepare,search,policy='idle'},cl
     idle(){if(pending)schedule()},pending:()=>!!pending,research,cancel}
 }
 
+function defaultFiltersActive(filters){
+  return Object.values(filters??{}).some(value=>{
+    if(Array.isArray(value))return value.length>0
+    if(typeof value==='string')return !['','all','0','false'].includes(value.trim())
+    return value===true || (typeof value==='number' && Number.isFinite(value) && value!==0)
+  })
+}
+
 export function createMapController({map,source,cluster,measure,obstacles=()=>[],clock,
+  filtersActive=defaultFiltersActive,
   render=()=>{},onError=console.error,enabled=()=>true,viewportPolicy='legacy',scope:initialScope='viewport'}) {
   let generation=0, active,disposed=false,items=[],groups=new Map(),selectedId=null,partial=false
-  let query={}, mode='map', listView='cards', scrollTop=0, scope=initialScope
+  let hasConditions=false, query={}, mode='map', listView='cards', scrollTop=0, scope=initialScope
   const enhanced=viewportPolicy!=='legacy'
   const off=[]
   function stop() { generation++; active?.abort(); active=null }
@@ -52,6 +61,7 @@ export function createMapController({map,source,cluster,measure,obstacles=()=>[]
     selectedId=id
     partial=incomplete
     const state={...plan,items,selectedId,partial,reason,mode,listView,scrollTop,scope,patch}
+    if(enhanced)state.hasConditions=hasConditions
     render(state)
     return state
   }
@@ -68,6 +78,9 @@ export function createMapController({map,source,cluster,measure,obstacles=()=>[]
       if(request.signal.aborted)return {cancelled:true}
       const rows=enhanced && (mode==='list'||nextScope!=='viewport')?viewportItems(response.items,{west:-180,east:180,south:-90,north:90}):viewportItems(response.items,view.bounds)
       const id=rows.some(row=>row.id===selection)?selection:null
+      // Only successful, current requests may change the indicator.
+      if(enhanced)hasConditions=!!(typeof next?.text==='string' && next.text.trim()) ||
+        (next?.filters!=null && !!filtersActive(structuredClone(next.filters)))
       query=next
       scope=nextScope
       return paint(rows,id,reason,!!response.partial)
