@@ -124,7 +124,7 @@ export function lookup(maps,query) {
   });
 }
 
-export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
+export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, compared=()=>false) {
   const byId = id=>document.getElementById(id);
   const host=byId("estateMap"), panel=host.parentElement, sheet=byId("mapSheet");
   const note=byId("mapNote"), feed=byId("feedView"), tools=byId("mapTools");
@@ -276,7 +276,14 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
       period.textContent="접수 "+([...new Set([row.applyStart,row.applyEnd].filter(Boolean))].join(" ~ ") || "일정 원문 확인")+" · "+markerLabel([row],false,13,priceMode,tradeGroupControl.value);
       b.append(name,period,document.createTextNode(location+" · "+(row.totalUnits?row.totalUnits+"세대":row.type)+" · 상세 보기"));
       b.onclick=()=>detail(row.id);
-      const add=document.createElement("button");add.type="button";add.className="map-add-compare";add.textContent="＋ 비교";add.setAttribute("aria-label",row.title+" 비교함 담기");add.onclick=()=>compare(row.id);
+      const add=document.createElement("button");add.type="button";add.className="map-add-compare";add.dataset.compareNotice=row.id;
+      const sync=()=>{
+        const active=compared(row.id);
+        add.setAttribute("aria-pressed",String(active));
+        add.textContent=active?"✓ 담김":"＋ 담기";
+        add.setAttribute("aria-label",row.title+(active?" 비교함에서 빼기":" 비교함 담기"));
+      };
+      sync();add.onclick=()=>{compare(row.id);sync()};
       const item=document.createElement("div");item.className="map-result-row";item.append(b,add);sheet.append(item);
     }
     refresh();

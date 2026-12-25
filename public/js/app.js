@@ -43,7 +43,7 @@ const state = {
   view: "feed",
   region: urlParams.get("region") || "전체",
   district: urlParams.get("district") || "전체",
-  listStyle: "cards",
+  listStyle: readJson("bunyanghannun:list-style:v1","cards"),
   type: urlParams.get("type") || "전체",
   phase: allowedPhases.has(urlParams.get("phase")) ? urlParams.get("phase") : "active",
   query: urlParams.get("q") || "",
@@ -80,6 +80,8 @@ async function init() {
   renderConditionInputs();
   renderWatchChoices();
   restoreChecklist();
+  if(!["cards","table","simple"].includes(state.listStyle))state.listStyle="cards";
+  for(const b of document.querySelectorAll("[data-list-style]"))b.setAttribute("aria-pressed",String(b.dataset.listStyle===state.listStyle));
   bindEvents();
   window.addEventListener("resize",()=>{if(els.detailDialog.open&&els.detailDialog.parentElement.id==="feedView"&&matchMedia("(max-width:850px)").matches){els.detailDialog.close();}});
   explorer=setupExplorer({refreshMap:()=>atlas?.resize(),closeDetail:()=>els.detailDialog.close(),onCompare:openComparison});
@@ -154,7 +156,7 @@ function bindEvents() {
     state.conditions.minArea=g||"";state.conditions.maxArea=g?g+0.999999999:"";quickApply();
   });
   document.getElementById("quickMove").addEventListener("change",e=>{state.conditions.moveInBy=e.target.value;quickApply();});
-  for(const b of document.querySelectorAll("[data-list-style]"))b.addEventListener("click",()=>{state.listStyle=b.dataset.listStyle;for(const c of document.querySelectorAll("[data-list-style]"))c.setAttribute("aria-pressed",String(c===b));renderFeed();explorer?.expandForResults();});
+  for(const b of document.querySelectorAll("[data-list-style]"))b.addEventListener("click",()=>{state.listStyle=b.dataset.listStyle;persistJson("bunyanghannun:list-style:v1",state.listStyle);for(const c of document.querySelectorAll("[data-list-style]"))c.setAttribute("aria-pressed",String(c===b));renderFeed();explorer?.expandForResults();});
   els.detailDialog.addEventListener("close",()=>{if(els.detailDialog.open)return;document.getElementById("feedView").dataset.detailOpen="false";if(els.detailDialog.parentNode!==document.body)document.body.insertBefore(els.detailDialog,document.getElementById("sourceDialog"));atlas?.resize();});
   document.getElementById("detailNav").addEventListener("click",e=>{
     const b=e.target.closest("[data-detail-section]");if(!b)return;
@@ -375,10 +377,11 @@ function renderFeed() {
     phase: state.phase,
     query: state.query, ...state.conditions
   }), state.sort);
-  atlas ??= createAtlas(openDetail, renderFeed, state.saved, showToast, toggleCompare);
+  atlas ??= createAtlas(openDetail, renderFeed, state.saved, showToast, toggleCompare, id=>!!state.compared?.includes(id));
   const filtered = atlas.update(matches, JSON.stringify([state.query,state.type,state.phase,state.region,state.conditions,state.district]));
   const visible = filtered.slice(0, state.visibleCount);
   const scroll=document.getElementById("listingScroll"),prevScroll=scroll.scrollTop;
+  els.noticeGrid.dataset.density=state.listStyle;
   els.noticeGrid.classList.toggle("table-mode",state.listStyle==="table");
   els.noticeGrid.innerHTML = state.listStyle==="table"?renderNoticeTable(visible):visible.map(renderNoticeCard).join("");
   if(els.detailDialog.open){const id=els.detailDialog.dataset.noticeId;[...els.noticeGrid.querySelectorAll("[data-card-id]")].find(c=>c.dataset.cardId===id)?.classList.add("selected-card");}
@@ -411,7 +414,7 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
   if(!state.dataLoaded)return;
   if(!shared&&!saved.length){renderTray();choices.innerHTML="";table.innerHTML="";if(state.saved.size===0){state.compared=null;persistJson(STORAGE.compared,null);}return;}
   if(!shared){state.compared=selectCompared(saved,state.compared);persistJson(STORAGE.compared,state.compared);}
-  const selected=shared?shared.ids.map(id=>state.notices.find(n=>n.id===id)).filter(Boolean):saved.filter(n=>state.compared.includes(n.id));
+  const selected=shared?shared.ids.map(id=>state.notices.find(n=>n.id===id)).filter(Boolean):state.compared.map(id=>saved.find(n=>n.id===id)).filter(Boolean);
   if(shared)status.textContent="공유받은 비교표 · 최신 공고 기준 · 내 관심 단지는 변경되지 않습니다."+ (selected.length<shared.ids.length?" · "+(shared.ids.length-selected.length)+"건은 현재 공고에서 미확인":"");
   shareButton.disabled=!selected.length;
   for(const id of ["saveCompareImage","shareCompareImage"])document.getElementById(id).disabled=!selected.length;
@@ -463,9 +466,27 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
       ["공식 자료 조회일",read(r=>r.snapshot.generatedAt)]
     );
   }else fields.push(["주변 실거래 비교",()=> "같은 전용면적급을 선택하면 중앙값·차액·표본·좌표 근거를 표시합니다."]);
-  table.innerHTML=`${state.compareArea?'<p class="analysis-muted compare-analysis-note">건축연도·거리 필터는 분포와 백분위에 적용됩니다. 거리 비교는 선택 건축연도의 모든 거리 구간, 나머지 요약·검증·추이는 반경 전체 기준입니다. 막대는 비교 단지 공통 가격 축(분포는 단지별 건수 축).</p>':""}<table class="compare-table"><caption class="sr-only">관심 단지 면적·분양가 비교표</caption><thead><tr><th scope="col">항목</th>${values.map(({n})=>`<th scope="col"><button type="button" data-compare-open="${escapeAttribute(n.id)}">${escapeHtml(n.title)}</button></th>`).join("")}</tr></thead><tbody>${fields.map(([label,get,markup])=>`<tr><th scope="row">${escapeHtml(label)}</th>${values.map(v=>`<td>${markup?get(v):escapeHtml(get(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  table.innerHTML=`${state.compareArea?'<p class="analysis-muted compare-analysis-note">건축연도·거리 필터는 분포와 백분위에 적용됩니다. 거리 비교는 선택 건축연도의 모든 거리 구간, 나머지 요약·검증·추이는 반경 전체 기준입니다. 막대는 비교 단지 공통 가격 축(분포는 단지별 건수 축).</p>':""}<table class="compare-table"><caption class="sr-only">관심 단지 면적·분양가 비교표</caption><thead><tr><th scope="col">항목</th>${values.map(({n},i)=>`<th scope="col"><span class="compare-rank">${i+1}</span><button type="button" data-compare-open="${escapeAttribute(n.id)}">${escapeHtml(n.title)}</button></th>`).join("")}</tr></thead><tbody>${fields.map(([label,get,markup])=>`<tr><th scope="row">${escapeHtml(label)}</th>${values.map(v=>`<td>${markup?get(v):escapeHtml(get(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  if(values.length>1){
+    const rows=[...table.querySelectorAll("tbody tr")];
+    const different=rows.filter(row=>{
+      const cells=[...row.querySelectorAll("td")];
+      const diff=new Set(cells.map(c=>c.textContent.trim())).size>1;
+      row.dataset.diff=String(diff);
+      return diff;
+    });
+    const button=document.createElement("button");
+    button.type="button";button.className="compare-differences";
+    function show(only){
+      button.setAttribute("aria-pressed",String(only));
+      button.textContent=only?"전체 보기":"차이만 보기 ("+different.length+")";
+      for(const row of rows)row.hidden=only&&row.dataset.diff==="false";
+    }
+    button.disabled=!different.length;
+    button.onclick=()=>show(button.getAttribute("aria-pressed")!=="true");
+    show(false);table.prepend(button);
+  }
 }
-
 
 async function shareComparison(){
  const b=document.getElementById("shareCompare");if(b.disabled)return;
@@ -562,6 +583,13 @@ function renderQuickConditions(){
 }
 function renderTray(){
  const ids=(state.compared||[]).filter(id=>state.saved.has(id)),selected=ids.map(id=>state.notices.find(n=>n.id===id)).filter(Boolean);
+ for(const b of document.querySelectorAll("[data-compare-notice]")){
+   const active=ids.includes(b.dataset.compareNotice);
+   b.setAttribute("aria-pressed",String(active));
+   b.textContent=active?"✓ 담김":"＋ 담기";
+   const notice=state.notices.find(n=>n.id===b.dataset.compareNotice);
+   if(notice)b.setAttribute("aria-label",notice.title+(active?" 비교함에서 빼기":" 비교함 담기"));
+ }
  const tray=document.getElementById("comparisonTray");tray.hidden=!selected.length||!!state.sharedCompare;
  document.getElementById("trayCount").textContent="비교함 "+selected.length+"/4";
  document.getElementById("trayNames").textContent=selected.map(n=>n.title).join(" · ");
@@ -574,7 +602,7 @@ function toggleCompare(id){
  if(!state.notices.some(n=>n.id===id))return;
  const ids=new Set(state.compared||[]);
  if(ids.has(id)){ids.delete(id);showToast("비교 선택을 해제했습니다.");}
- else{if(ids.size>=COMPARE_LIMIT){showToast("비교는 최대 4개 단지까지 가능합니다.");return;}ids.add(id);state.saved.add(id);showToast("비교함에 담았습니다.");}
+ else{if(ids.size>=COMPARE_LIMIT){showToast("비교는 최대 4개 단지까지 가능합니다.");return;}ids.add(id);state.saved.add(id);persistJson(STORAGE.saved,[...state.saved]);showToast("비교함에 담았습니다.");}
  state.compared=[...ids];persistJson(STORAGE.compared,state.compared);renderFeed();renderSaved();
 }
 function toggleSaved(id) {
