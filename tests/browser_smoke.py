@@ -89,6 +89,12 @@ try:
                 expect(page.locator(".service-ui")).to_have_attribute("data-sheet","split")
                 page.locator(".hn-grip").press("End")
                 expect(page.locator(".service-ui")).to_have_attribute("data-sheet","list")
+                page.locator('#noticeGrid [data-card-id="a"] .locate').click()
+                page.locator('#mapSheet button').first.click(timeout=5000)
+                expect(page.locator('#mapSheet')).to_be_hidden()
+                if page.locator('.service-ui').get_attribute('data-sheet')=='focus':
+                    page.locator('.hn-float button').first.click()
+                page.locator('.hn-grip').press('End')
             page.locator('#noticeGrid [data-card-id="a"] .notice-open').click()
             expect(page.locator("#detailDialog")).to_be_visible()
             expect(page.locator(".hn-detail[open] #detailDialog")).to_be_visible()

@@ -113,3 +113,7 @@
  #feedView .service-ui .hn-stage:has(.hn-compare-tray:not([hidden])) .hn-canvas .atlas #commonCompareOverlay{z-index:1200}
  #feedView .service-ui .hn-stage:has(.hn-compare-tray:not([hidden])) #commonCompareOverlay .hn-compare-tray{max-height:calc(100% - 80px);overflow:auto}
 }
+@media(max-width:1000px){
+ #feedView .service-ui .hn-stage:has(#mapSheet:not([hidden])) :is(.hn-float,.hn-research){visibility:hidden}
+ #feedView .service-ui .hn-detail[open]:not(:modal){z-index:15}
+}
