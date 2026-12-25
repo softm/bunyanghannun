@@ -913,3 +913,13 @@ button[data-filter-count]:not([data-filter-count="0"]){background:#a9f0e7!import
  .hn-briefing summary{grid-column:1/-1}
  [data-workspace=saved][data-mode=list][data-view=cards] [data-saved-cards] .hn-row-wrap .hn-row{height:100%;align-content:start}
 }
+
+/* Keep the condition indicator inside the menu hit area without moving adjacent controls. */
+@media (max-width:1000px){
+ [data-profile=hannun][data-mode=map] .hn-toggle{position:relative;overflow:visible}
+ [data-profile=hannun] .hn-toggle svg.hn-condition-indicator{
+  position:absolute;top:-4px;right:-4px;pointer-events:none;box-sizing:border-box;
+  width:22px;height:22px;padding:2px;border:2px solid white;border-radius:50%;
+  background:#6541b6;color:white;stroke-width:2.5;box-shadow:0 1px 3px #172b5040
+ }
+}

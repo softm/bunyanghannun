@@ -368,6 +368,7 @@ function renderFilters() {
 }
 
 function renderFeed() {
+  explorer?.setConditions(Boolean(state.query.trim() || state.phase!=="active" || [state.region,state.district,state.type].some(v=>v&&v!=="전체") || Object.values(state.conditions).some(Boolean)));
   const matches = sortNotices(filterNotices(state.notices, {
     region: state.region, district:state.district,
     type: state.type,

@@ -145,10 +145,37 @@ export function mountMapUI(host, {
     b.textContent=text
     return b
   }
+  // Service-specific switches stay outside the shared query schema.
+  let extraConditions=options.extraConditionsActive===true
+  const conditionIcon=enhanced?mapIcon(doc,'filter'):null
+  if(enhanced){
+    conditionIcon.classList.add('hn-condition-indicator')
+    toggle.append(conditionIcon)
+  }
+  function syncConditions(){
+    if(!enhanced||dead)return
+    const visible=mobile.matches&&mode==='map'&&workspace==='search'&&nav.hidden
+    const active=visible&&(extraConditions||lastState?.hasConditions||
+      !!filterRow.querySelector('.hn-mobile-filter:is([aria-pressed=true],[aria-checked=true])')||
+      [...root.querySelectorAll('[data-filter-count]')].some(node=>Number(node.dataset.filterCount)>0))
+    conditionIcon.style.display=active?'block':'none'
+    toggle.setAttribute('aria-label',active?'메뉴, 조회 조건 적용 중':'메뉴')
+  }
+  function setExtraConditionsActive(value){
+    extraConditions=value===true
+    syncConditions()
+  }
+  if(enhanced){
+    const conditions=new win.MutationObserver(syncConditions)
+    conditions.observe(root,{subtree:true,attributes:true,attributeFilter:['data-filter-count']})
+    conditions.observe(filterRow,{subtree:true,attributes:true,attributeFilter:['aria-pressed','aria-checked','data-filter-count']})
+    life.signal.addEventListener('abort',()=>conditions.disconnect(),{once:true})
+  }
   function showMenu(open) {
     nav.hidden=!open
     toggle.setAttribute('aria-expanded',String(open))
     if(enhanced)root.dataset.menu=String(open)
+    syncConditions()
     if(open&&!enhanced)nav.querySelector('button')?.focus()
   }
   const actions=menu.length?menu:[{label:'지도 보기',run:()=>setMode('map')},{label:'목록 보기',run:()=>setMode('list')}]
@@ -231,6 +258,7 @@ export function mountMapUI(host, {
     options.reposition?.(row,rect)
   }
   function layout(){
+    syncConditions()
     root.dataset.mode=mode
     root.dataset.reading=mode==='list'?reading:'expanded'
     if(enhanced){root.dataset.surface=surface;root.dataset.workspace=workspace;float.children[1].setAttribute('aria-pressed',String(workspace==='saved'));const savedText=workspace==='saved'?'검색 결과':options.savedLabel||'담은 장소';float.children[1].lastChild.textContent=savedText;float.children[1].setAttribute('aria-label',savedText)}
@@ -705,7 +733,7 @@ export function mountMapUI(host, {
     controller.destroy()
     root.remove()
   }
-  const api={root,controller,ready,refreshRowActions,handleBack,setLocation:point=>!dead&&(map.setLocation?.(point)??false),search,setMode,setView,setSheet,setSurface,setWorkspace,share,saveReturn:()=>returnStore?.save(snapshot())??null,restoreReturn:async token=>{const data=returnStore?.consume(token);return data?restore(data):null},setScope:controller.setScope,setTheme,syncMapType,toast,confirm,closeDetail,snapshot,restore,destroy}
+  const api={root,controller,ready,setExtraConditionsActive,refreshRowActions,handleBack,setLocation:point=>!dead&&(map.setLocation?.(point)??false),search,setMode,setView,setSheet,setSurface,setWorkspace,share,saveReturn:()=>returnStore?.save(snapshot())??null,restoreReturn:async token=>{const data=returnStore?.consume(token);return data?restore(data):null},setScope:controller.setScope,setTheme,syncMapType,toast,confirm,closeDetail,snapshot,restore,destroy}
   return api
 }
 
