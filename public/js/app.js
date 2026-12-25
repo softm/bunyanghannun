@@ -1099,6 +1099,15 @@ function setView(view, options = {}) {
   if (!["feed", "calendar", "saved", "prepare"].includes(view)) view = "feed";
   if(view!==state.view&&els.detailDialog?.open)els.detailDialog.close();
   state.view = view;
+  // Keep native status and install controls reachable with either header.
+  const menu = document.querySelector("#feedView .hn-menu");
+  if (view === "feed" && menu) {
+    menu.prepend(els.dataBanner);
+    menu.append(els.installButton);
+  } else {
+    document.getElementById("mainContent").prepend(els.dataBanner);
+    document.getElementById("sourceButton").before(els.installButton);
+  }
   document.querySelectorAll("[data-view-panel]").forEach((panel) => { const active = panel.dataset.viewPanel === view; panel.hidden = !active; panel.classList.toggle("active", active); });
   document.querySelectorAll("[role=tab][data-view]").forEach((button) => {
     const active = button.dataset.view === view;
@@ -1237,6 +1246,7 @@ function configureInstallEntry() {
 }
 
 async function handleInstallClick() {
+  if (els.installButton.closest(".hn-menu:not([hidden])")) document.querySelector("#feedView .hn-toggle").click();
   if (state.deferredInstallPrompt) {
     const prompt = state.deferredInstallPrompt;
     state.deferredInstallPrompt = null;
