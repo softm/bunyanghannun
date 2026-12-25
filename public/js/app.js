@@ -1,3 +1,5 @@
+import {mountWorkspace} from './workspace.js';
+let common;
 import { isRentalNotice, normaliseMoveIn, sanitiseNotice, positiveNumber, areaVerification, areaReasonLabels } from "./quality.js";
 import { areaOf, createAtlas } from "./atlas.js";
 let atlas, explorer;
@@ -85,6 +87,48 @@ async function init() {
   bindEvents();
   window.addEventListener("resize",()=>{if(els.detailDialog.open&&els.detailDialog.parentElement.id==="feedView"&&matchMedia("(max-width:850px)").matches){els.detailDialog.close();}});
   explorer=setupExplorer({refreshMap:()=>atlas?.resize(),closeDetail:()=>els.detailDialog.close(),onCompare:openComparison});
+  const feed=document.getElementById('feedView');
+  const filters=document.createElement('div');
+  filters.className='service-controls';
+  feed.append(filters);
+  filters.append(feed.querySelector('.explore-top'),feed.querySelector('.feed-heading'),feed.querySelector('.listing-tools'));
+  els.searchForm.classList.add('search-form-hidden');
+  const modes={cards:'cards',simple:'compact',table:'rows'};
+  const modeButtons=document.getElementById('browseModes');
+  common=mountWorkspace({
+    host:feed,title:'분양한눈',map:()=>atlas,canvas:feed.querySelector('.atlas'),filters,
+    list:document.getElementById('listingScroll'),input:els.searchInput,searchForm:els.searchForm,
+    detail:els.detailDialog,select:id=>{openDetail(id);atlas?.selectCard(id)},
+    close:()=>{if(els.detailDialog.open&&state.view==='feed')els.detailDialog.close()},
+    controls:{share:false},compare:openComparison,
+    saved:{label:'관심 단지',icon:'saved',run:()=>setView('saved')},
+    workspace:next=>{if(next==='saved')setView('saved')},
+    menu:[{label:'분양 일정',icon:'list',run:()=>setView('calendar')},
+      {label:'비교 가이드',icon:'compare',run:()=>setView('prepare')},
+      {label:'청약한눈',icon:'share',run:()=>location.assign(feed.querySelector('.service-switch').href)}],
+    initialView:modes[state.listStyle],rowSelector:'#noticeGrid [data-card-id]',actionSelector:'.notice-open',
+    modeChanged:mode=>{
+      const target=mode==='list'?'list':'split';
+      if(atlas&&feed.dataset.mode!==target)modeButtons.querySelector('[data-mode-choice='+target+']').click();
+    },
+    viewChanged:view=>{
+      const style=Object.keys(modes).find(k=>modes[k]===view);
+      if(style&&style!==state.listStyle)document.querySelector('[data-list-style='+style+']').click();
+    }
+  });
+  const root=common.ui.root;
+  const views=root.querySelector('.hn-views');
+  views.querySelector('[data-view=rows] span').textContent='표형';
+  views.querySelector('[data-view=rows]').setAttribute('aria-label','표형');
+  root.querySelector('.hn-panel').append(document.getElementById('comparisonTray'));
+  const pin=()=>{if(root.dataset.mode==='map'&&root.dataset.sheet==='focus'&&matchMedia('(max-width:1000px)').matches)common.ui.setSheet('split')};
+  els.searchForm.addEventListener('submit',pin);
+  els.searchInput.addEventListener('input',pin);
+  new MutationObserver(()=>{
+    const mode=feed.dataset.mode;
+    if(mode!=='full'&&root.dataset.mode!==(mode==='list'?'list':'map'))common.ui.setMode(mode==='list'?'list':'map');
+    if(mode==='full')common.ui.setSurface('focus');else common.ui.setSurface('split');
+  }).observe(feed,{attributes:true,attributeFilter:['data-mode']});
   configureWatchMode();
   configureInstallEntry();
   mountBottomAd();
@@ -128,7 +172,7 @@ function bindEvents() {
   document.getElementById("closeInstallButton")?.addEventListener("click", () => els.installDialog.close());
   document.getElementById("installButton")?.addEventListener("click", handleInstallClick);
 
-  document.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view, { scroll: true })));
+  document.querySelectorAll("[role=tab][data-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view, { scroll: true })));
   document.querySelector("[role=tablist]")?.addEventListener("keydown", handleTabKeydown);
   document.querySelectorAll("[data-view-target]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.viewTarget, { scroll: true })));
   document.querySelectorAll("[data-quick-phase]").forEach((button) => button.addEventListener("click", () => {
@@ -370,7 +414,7 @@ function renderFilters() {
 }
 
 function renderFeed() {
-  explorer?.setConditions(Boolean(state.query.trim() || state.phase!=="active" || [state.region,state.district,state.type].some(v=>v&&v!=="전체") || Object.values(state.conditions).some(Boolean)));
+  common?.ui.setExtraConditionsActive(Boolean(state.query.trim() || state.phase!=="active" || [state.region,state.district,state.type].some(v=>v&&v!=="전체") || Object.values(state.conditions).some(Boolean)));
   const matches = sortNotices(filterNotices(state.notices, {
     region: state.region, district:state.district,
     type: state.type,
@@ -385,6 +429,7 @@ function renderFeed() {
   els.noticeGrid.classList.toggle("table-mode",state.listStyle==="table");
   els.noticeGrid.innerHTML = state.listStyle==="table"?renderNoticeTable(visible):visible.map(renderNoticeCard).join("");
   if(els.detailDialog.open){const id=els.detailDialog.dataset.noticeId;[...els.noticeGrid.querySelectorAll("[data-card-id]")].find(c=>c.dataset.cardId===id)?.classList.add("selected-card");}
+  common?.sync(visible,els.detailDialog.open&&state.view==='feed'?els.detailDialog.dataset.noticeId:null);
   scroll.scrollTop=prevScroll;
   renderQuickConditions();renderTray();
   els.noticeEmpty.hidden = filtered.length > 0;
@@ -560,7 +605,7 @@ function handleNoticeGridClick(event) {
     return;
   }
   const open = event.target.closest("[data-open-notice]");
-  if (open) {
+  if (open && !open.classList.contains("hn-row")) {
     const id=open.dataset.openNotice;
     openDetail(id);
     if(state.view==="feed")atlas?.selectCard(id);
@@ -706,7 +751,12 @@ function openDetail(id) {
    });
   }
   const feed=document.getElementById("feedView"),dialog=els.detailDialog;
-  if(state.view==="feed"&&matchMedia("(min-width:851px)").matches&&feed.dataset.mode!=="list"&&feed.dataset.mode!=="full"){
+  if(state.view==="feed"&&common&&[...els.noticeGrid.querySelectorAll("[data-card-id]")].some(c=>c.dataset.cardId===id)){
+    common.open(id);
+    feed.dataset.detailOpen="true";
+    if(!dialog.open)dialog.show();
+    dialog.scrollTop=0;dialog.setAttribute("aria-modal","false");
+  }else if(state.view==="feed"&&matchMedia("(min-width:851px)").matches&&feed.dataset.mode!=="list"&&feed.dataset.mode!=="full"){
     if(dialog.parentNode!==feed){if(dialog.open)dialog.close();feed.append(dialog);}
     feed.dataset.detailOpen="true";if(!dialog.open)dialog.show();dialog.scrollTop=0;dialog.setAttribute("aria-modal","false");atlas?.resize();
   }else{if(dialog.parentNode!==document.body){if(dialog.open)dialog.close();document.body.insertBefore(dialog,document.getElementById("sourceDialog"));}dialog.removeAttribute("aria-modal");showDialog(dialog);dialog.scrollTop=0;}
@@ -1010,7 +1060,7 @@ function setView(view, options = {}) {
   if(view!==state.view&&els.detailDialog?.open)els.detailDialog.close();
   state.view = view;
   document.querySelectorAll("[data-view-panel]").forEach((panel) => { const active = panel.dataset.viewPanel === view; panel.hidden = !active; panel.classList.toggle("active", active); });
-  document.querySelectorAll("[data-view]").forEach((button) => {
+  document.querySelectorAll("[role=tab][data-view]").forEach((button) => {
     const active = button.dataset.view === view;
     button.setAttribute("aria-selected", String(active));
     button.tabIndex = active ? 0 : -1;
@@ -1020,7 +1070,7 @@ function setView(view, options = {}) {
     button.classList.toggle("active", active);
     if (active) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current");
   });
-  if (view === "feed") {atlas?.resize();explorer?.measure();}
+  if (view === "feed") {common?.ui.setWorkspace("search");atlas?.resize();explorer?.measure();}
   if (view === "calendar") renderCalendar();
   if (view === "saved") renderSaved();
   if (options.history !== false) {
@@ -1084,6 +1134,7 @@ function applyConditions() {
   state.visibleCount = 24;
   renderFeed();
   explorer?.closeFilters();
+  document.querySelector(".service-filters[open]")?.close();
 }
 function resetFilters() {
   atlas?.reset();

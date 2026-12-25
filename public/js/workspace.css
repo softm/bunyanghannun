@@ -1,0 +1,115 @@
+.service-ui[data-hannun-map]{height:100%;width:100%;min-width:0;--hn-font:system-ui,"Noto Sans KR",sans-serif}
+.service-ui .hn-list{min-width:0;overflow:auto}
+.service-ui .hn-list :is(.list-content,.station-list,#listingScroll,#noticeGrid:not(.table-mode),#listBeforeAd,[id^=listAfterAd]){display:contents!important}
+.service-ui .hn-list :is(.station-card,.notice-card){min-width:0;align-self:stretch;background:white;position:relative;border:1px solid #dce7e3;border-radius:12px;margin:3px;padding:12px}
+.service-ui .hn-list :is(.station-card,.notice-card):has(.hn-row[aria-current=true]){border-color:#087865;box-shadow:inset 3px 0 #087865;background:#effaf5}
+.service-ui .hn-list .hn-row:is(.station-name,.notice-open,.select-station){border:none!important;box-shadow:none!important;position:static;min-height:0;padding:0!important;margin:0;background:transparent;white-space:normal;overflow-wrap:anywhere;text-align:left;max-width:100%;height:auto;display:block}
+.service-ui .hn-list .hn-row.station-name{font-size:16px;font-weight:800;padding-right:28px!important}
+.service-ui .hn-list .hn-row.notice-open{display:grid;gap:8px}
+.service-ui .hn-list .hn-row :is(h2,h3){margin:5px 0;font-size:16px}
+.service-ui .hn-list .station-main{min-width:0;flex:1}
+.service-ui .hn-list :is(.card-save,.favorite-btn){position:absolute;top:4px;right:4px;z-index:3;padding:4px;min-width:34px;min-height:34px;border:0;background:transparent}
+.service-ui .hn-list .station-card button[data-station-compare]{z-index:2;position:relative;border-radius:9px;padding:6px 11px;min-height:34px;font-size:13px}
+.service-ui .hn-list .station-card button[data-station-compare][aria-pressed=true]{color:white;background:#075b52}
+.service-ui .hn-list .station-card .card-status{padding-right:24px}
+.service-ui .hn-list .station-card p{white-space:normal}
+.service-ui .hn-list .hn-row .card-bottom{display:flex;justify-content:space-between;flex-wrap:wrap}
+.service-ui .hn-list :is(.empty,.empty-state,.show-more,.load-more-button,.adfit-banner,.table-mode){grid-column:1/-1}
+.service-ui .hn-list .table-mode{overflow-x:auto;display:block}
+.service-ui .hn-canvas>.map-section,.service-ui .hn-canvas>.atlas{display:block!important;position:absolute!important;inset:0!important;height:100%!important;width:100%!important;min-height:0!important;min-width:0!important;margin:0;overflow:hidden;border:none;border-radius:0}
+.service-ui .hn-canvas #map{height:100%!important;width:100%!important;inset:0}
+.service-ui .hn-header .service-bar,.service-ui .hn-tools .service-bar{display:flex;align-items:center;gap:6px}
+.service-ui .service-bar button{white-space:nowrap;min-height:34px;padding:5px 12px;color:#075b52;font-size:13px}
+.service-ui .service-bar button[aria-pressed=true]{background:#075b52;color:white}
+.service-ui .hn-sidebar-controls{max-height:45%;overflow-y:auto;flex:none}
+.service-ui .hn-sidebar-controls .service-controls{max-height:34dvh;overflow:auto}
+.service-ui .hn-tools{flex-wrap:wrap}
+.service-ui .hn-tools .hn-count{flex:none}
+.service-ui .hn-tools .hn-views{margin-left:auto}
+.service-ui .hn-content>:is(#stationDialog,#detail,#detailDialog){position:static!important;transform:none!important;inset:auto!important;max-width:none!important;width:100%!important;min-width:0!important;height:auto!important;max-height:none!important;margin:0!important;padding:0;border:0;border-radius:0;box-shadow:none;overflow:visible!important}
+.service-ui .hn-content :is(#detailContent,#detail-content,.dialog-shell,.dialog-body,#detailBody){height:auto!important;max-height:none!important;overflow:visible!important}
+.service-ui .hn-content :is(.detail-toolbar,.mobile-detail-sheet-head,.detail-close,.detail-header){display:none!important}
+.service-ui .hn-detail .hn-content{overflow:auto;min-height:0}
+.service-filters{margin:auto;width:min(94vw,490px);max-height:84dvh;border:0;border-radius:18px;padding:14px;background:white;color:#18352d;overflow:auto}
+.service-filters::backdrop{background:#0b242778}
+.service-filters>button:last-child{position:sticky;bottom:0;display:block;width:100%;padding:12px;background:#075b52;color:white;border:0;border-radius:10px;font:inherit}
+.service-controls :is(.search-panel,.search-controls,.list-meta,.results-heading){display:block!important;height:auto;padding:6px 10px}
+.service-controls .search-form-hidden,.service-ui .station-views,.service-ui .map-topbar,.service-ui .map-top,.service-ui .map-search,.service-ui #searchThisArea,.service-ui #mobile-focus-dock,.service-ui .map-legend,.service-ui .power-legend{display:none!important}
+.service-ui .hn-panel>.station-tools{flex:none}
+.service-ui .station-tools .hn-compare-tray{position:relative;inset:auto;max-height:160px;overflow:auto}
+.service-ui .station-tools .hn-compare-restore:not([hidden]){display:flex;gap:6px;margin:3px auto;align-items:center}
+.service-ui .station-tools .hn-compare-restore svg{width:16px;height:16px}
+.service-ui .hn-panel .sidebar-footer{font-size:11px;flex:none}
+@media(max-width:1000px){
+ .service-ui .hn-tools .service-bar,.service-ui .hn-panel .sidebar-footer,.service-ui .station-tools{display:none!important}
+ .service-ui[data-mode=map][data-sheet=split][data-view=cards] .hn-list :is(.station-card,.notice-card){flex:0 0 min(82vw,370px);overflow:auto;max-height:100%}
+ .service-ui .hn-list .station-card{padding:10px}
+ .service-ui .hn-list .station-card .card-status-row{flex-wrap:wrap}
+}
+.service-ui[data-mode=list] .hn-sidebar-controls{display:flex!important;flex-direction:column;max-height:31dvh;overflow:auto}
+.service-ui[data-mode=list] .hn-sidebar-controls .service-controls{display:block;overflow:auto;height:auto;flex:none;max-height:20dvh}
+.service-ui .hn-list .hn-row :is(.card-schedule,.card-topline,.card-status,.card-bottom){display:flex;gap:5px;flex-wrap:wrap;justify-content:space-between}
+.service-ui .hn-list .hn-row :is(.price,.schedule-cell,.card-badges,.badge,.dday,.distance,.status-tag){display:inline-block}
+.service-ui .hn-list .hn-row .schedule-cell small{display:block}
+.service-ui .hn-filterrow button[data-action=filter]{display:none}
+.service-ui .hn-list .station-card .card-save{background:white}
+@media(max-width:1000px){
+ .service-ui[data-mode=list] .hn-sidebar-controls{display:block!important;max-height:20dvh;overflow:auto;position:relative}
+ .service-ui[data-mode=list] .hn-sidebar-controls .service-controls{max-height:none}
+ .service-ui .hn-list .hn-row{max-height:none!important}
+}
+#feedView.active:has(.service-ui){display:block!important;position:relative;inset:auto;grid-template:none;isolation:isolate;overflow:hidden;min-height:0;min-width:0;height:var(--explorer-height,80dvh);padding:0}
+#feedView:has(.service-ui)>:is(.browse-bar,#explorerListing){display:none!important}
+#feedView:has(.service-ui)[hidden]{display:none!important}
+#feedView .service-ui .hn-canvas .atlas{min-width:0;max-width:none;inset:0!important;position:absolute!important;display:block!important;grid-area:auto;height:100%!important}
+#feedView .service-ui .hn-canvas .atlas #estateMap{inset:0;position:absolute;height:100%;width:100%}
+#feedView .service-ui .hn-list #listingScroll{display:contents!important}
+#feedView .service-ui .hn-list #noticeGrid:not(.table-mode){display:contents!important}
+#feedView .service-ui .hn-list #noticeGrid.table-mode{display:block!important;overflow:auto}
+#feedView .service-ui .hn-list #noticeGrid.table-mode .hn-row{font-size:14px;font-weight:700}
+#feedView .service-ui .hn-list .card-footer{display:flex;flex-wrap:wrap;gap:5px}
+#feedView .service-ui .hn-list .card-footer button{font-size:12px;min-height:32px;padding:4px 8px}
+#feedView .service-ui .hn-list .notice-card{height:auto;max-width:100%;min-width:0;overflow-wrap:anywhere}
+#feedView .service-ui .hn-list .notice-card h3{white-space:normal}
+#feedView .service-ui :is(.hn-hud,.hn-research,.hn-bottomnav){display:none}
+#feedView .service-ui .hn-detail .detail-dialog[open]{display:block!important}
+#feedView .service-ui .hn-content .detail-dialog .detail-header{display:flex!important;position:static}
+#feedView .service-ui .hn-content .detail-dialog #closeDetailButton{display:none}
+#feedView .service-ui .hn-content .detail-dialog .dialog-shell{display:block;border:none;box-shadow:none}
+#feedView .service-ui .hn-content .detail-dialog .dialog-content{overflow:visible;max-height:none}
+#feedView .service-ui .hn-panel #comparisonTray:not([hidden]){position:static;max-width:100%;transform:none}
+.service-controls .explore-top,.service-controls .listing-tools,.service-controls .feed-heading{position:static!important;display:block!important;max-width:100%;padding:6px!important}
+.service-controls .quick-selects{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:5px}
+.service-controls .quick-selects label{display:flex!important;min-width:0}
+.service-controls .quick-selects select{width:100%;min-width:0}
+.service-controls .integrated-search{display:block!important}
+.service-controls #phaseFilters{display:flex;flex-wrap:wrap}
+.service-controls .listing-tools button{padding:4px 8px;min-height:30px;font-size:12px}
+.service-controls .list-mode-controls{display:none}
+#feedView[data-mode=full]:has(.service-ui){position:fixed!important;inset:0!important;z-index:1500;height:100dvh!important}
+#feedView[data-mode=full] .service-ui :is(.hn-header,.hn-float,.hn-filterrow,.hn-panel){display:none!important}
+#feedView[data-mode=full] .service-ui .hn-canvas{inset:0!important}
+@media(max-width:1000px){
+ #feedView .service-ui .hn-canvas #mapTools{top:72px}
+ #feedView .service-ui .hn-canvas #mapTools button{margin-top:56px}
+ #feedView .service-ui .hn-canvas #mapNote{bottom:74px}
+ #feedView .service-ui .hn-canvas .map-price-mode{bottom:112px}
+ #feedView .service-ui .hn-canvas #searchMapArea{bottom:163px}
+ #feedView .service-ui .hn-canvas #commonCompareOverlay .hn-compare-tray{top:65px}
+ #feedView .service-ui .hn-canvas .price-map-legend{display:none}
+ #feedView .service-ui .hn-panel:not([inert]) .hn-list .notice-card{min-width:0}
+}
+#feedView .service-ui .hn-list .notice-card .notice-open{min-height:0!important;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:6px}
+#feedView .service-ui .hn-list .notice-card .notice-open span{min-height:0;white-space:normal;overflow-wrap:anywhere}
+#feedView .service-ui .hn-list .notice-card .notice-open .card-schedule{display:grid;grid-template-columns:1fr 1fr}
+#feedView .service-ui .hn-list .notice-card .notice-open .card-area-grid{display:flex;gap:12px}
+#feedView .service-ui .hn-list .notice-card .notice-open :is(.card-location,.tag-row){margin:2px 0}
+#feedView .service-ui[data-view=compact] .hn-list .notice-card .notice-open :is(.tag-row,.card-area-grid){display:none}
+#feedView .service-ui .hn-filterrow{display:none}
+.service-controls .quick-selects label{white-space:nowrap}
+@media(max-width:1000px){
+ #feedView .service-ui .hn-stage:has(.hn-compare-tray:not([hidden])) .hn-float{visibility:hidden}
+ #feedView .service-ui .hn-stage:has(.hn-compare-tray:not([hidden])) .hn-canvas{z-index:12}
+ #feedView .service-ui .hn-stage:has(.hn-compare-tray:not([hidden])) .hn-canvas .atlas #commonCompareOverlay{z-index:1200}
+ #feedView .service-ui .hn-stage:has(.hn-compare-tray:not([hidden])) #commonCompareOverlay .hn-compare-tray{max-height:calc(100% - 80px);overflow:auto}
+}

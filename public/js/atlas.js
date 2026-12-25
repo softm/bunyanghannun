@@ -311,6 +311,8 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
       const pin=document.createElement("i");
       pin.textContent=(group.representative && zoom>=11 ? "대표 " : "")+markerLabel(group.rows,group.approximate,zoom,priceMode,tradeGroupControl.value);
       if (!group.approximate && group.rows.length === 1 && zoom >= 11) {
+        el.dataset.noticeId=group.rows[0].id;
+        el.setAttribute("aria-label",group.rows[0].title+" "+pin.textContent);
         el.classList.add("price", getNoticePhase(group.rows[0]).id);
       }
       el.append(pin);
@@ -402,7 +404,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
     if(map && mode!=="list" && !pending && !stopped && !error && rows.some(r=>!r.sites?.length&&!attempted.has(r.id)))queueMicrotask(resolveSites);
     return selected ? [...visible].sort((a,b)=>Number(positions(b).some(s=>key(s)===selected)||false)-Number(positions(a).some(s=>key(s)===selected)||false)) : visible;
   }
-  document.querySelectorAll("[data-view],[data-view-target]").forEach(button=>button.addEventListener("click",()=>{
+  document.querySelectorAll("[role=tab][data-view],[data-view-target]").forEach(button=>button.addEventListener("click",()=>{
     if(mode==="full")switchMode("split");
   }));
   const mapConfig={key:"etfcybk8vf",origin:null};
