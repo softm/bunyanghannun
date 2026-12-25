@@ -124,7 +124,7 @@ export function lookup(maps,query) {
   });
 }
 
-export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
+export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, compared=()=>false) {
   const byId = id=>document.getElementById(id);
   const host=byId("estateMap"), panel=host.parentElement, sheet=byId("mapSheet");
   const note=byId("mapNote"), feed=byId("feedView"), tools=byId("mapTools");
@@ -276,7 +276,14 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
       period.textContent="접수 "+([...new Set([row.applyStart,row.applyEnd].filter(Boolean))].join(" ~ ") || "일정 원문 확인")+" · "+markerLabel([row],false,13,priceMode,tradeGroupControl.value);
       b.append(name,period,document.createTextNode(location+" · "+(row.totalUnits?row.totalUnits+"세대":row.type)+" · 상세 보기"));
       b.onclick=()=>detail(row.id);
-      const add=document.createElement("button");add.type="button";add.className="map-add-compare";add.textContent="＋ 비교";add.setAttribute("aria-label",row.title+" 비교함 담기");add.onclick=()=>compare(row.id);
+      const add=document.createElement("button");add.type="button";add.className="map-add-compare";add.dataset.compareNotice=row.id;
+      const sync=()=>{
+        const active=compared(row.id);
+        add.setAttribute("aria-pressed",String(active));
+        add.textContent=active?"✓ 담김":"＋ 담기";
+        add.setAttribute("aria-label",row.title+(active?" 비교함에서 빼기":" 비교함 담기"));
+      };
+      sync();add.onclick=()=>{compare(row.id);sync()};
       const item=document.createElement("div");item.className="map-result-row";item.append(b,add);sheet.append(item);
     }
     refresh();
@@ -304,6 +311,8 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
       const pin=document.createElement("i");
       pin.textContent=(group.representative && zoom>=11 ? "대표 " : "")+markerLabel(group.rows,group.approximate,zoom,priceMode,tradeGroupControl.value);
       if (!group.approximate && group.rows.length === 1 && zoom >= 11) {
+        el.dataset.noticeId=group.rows[0].id;
+        el.setAttribute("aria-label",group.rows[0].title+" "+pin.textContent);
         el.classList.add("price", getNoticePhase(group.rows[0]).id);
       }
       el.append(pin);
@@ -395,7 +404,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}) {
     if(map && mode!=="list" && !pending && !stopped && !error && rows.some(r=>!r.sites?.length&&!attempted.has(r.id)))queueMicrotask(resolveSites);
     return selected ? [...visible].sort((a,b)=>Number(positions(b).some(s=>key(s)===selected)||false)-Number(positions(a).some(s=>key(s)===selected)||false)) : visible;
   }
-  document.querySelectorAll("[data-view],[data-view-target]").forEach(button=>button.addEventListener("click",()=>{
+  document.querySelectorAll("[role=tab][data-view],[data-view-target]").forEach(button=>button.addEventListener("click",()=>{
     if(mode==="full")switchMode("split");
   }));
   const mapConfig={key:"etfcybk8vf",origin:null};

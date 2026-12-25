@@ -53,8 +53,9 @@ with sync_playwright() as p:
             expect(page.locator(".atlas[data-map-state=ready]")).to_be_visible(timeout=45000)
             expect(page.locator("#noticeGrid .locate").first).to_have_text("지도 보기", timeout=60000)
             if width < 500:
-                page.locator("#listGrabber").press("ArrowUp")
-                expect(page.locator("#feedView")).to_have_attribute("data-sheet-level", "1")
+                page.locator(".hn-float button").first.click()
+                expect(page.locator(".service-ui")).to_have_attribute("data-sheet", "split")
+                page.locator(".hn-grip").press("End")
             card = page.locator("#noticeGrid [data-card-id]").first
             card.locator(".locate").click()
             expect(page.locator(".salePin.price i").first).to_be_visible(timeout=45000)
@@ -66,18 +67,20 @@ with sync_playwright() as p:
             if page.locator("#mapSheet").is_visible():
                 page.locator("#mapSheet button").first.click()
             if width < 500:
-                page.locator("#listGrabber").press("Home")
-                expect(page.locator("#feedView")).to_have_attribute("data-sheet-level", "0")
+                if page.locator(".service-ui").get_attribute("data-sheet") != "focus":
+                    page.locator(".hn-grip").press("Home")
+                expect(page.locator(".service-ui")).to_have_attribute("data-sheet", "focus")
             page.locator("#mapPriceMode").select_option("exclusive")
             expect(page.locator(".salePin.price i").first).to_contain_text("만/평")
             if width < 500:
-                page.locator("#listGrabber").press("End")
+                page.locator(".hn-float button").first.click()
+                page.locator(".hn-grip").press("End")
             card.locator(".notice-open").click()
             expect(page.locator("#detailDialog")).to_be_visible(timeout=15000)
-            assert page.locator("#detailDialog").evaluate("(d)=>d.matches(':modal')") == (width < 500)
+            expect(page.locator(".hn-detail[open] #detailDialog")).to_be_visible()
             page.screenshot(path=str(out / f"detail-{width}.png"))
-            page.locator("#closeDetailButton").click()
-            page.locator("#browseModes [data-mode-choice=list]").click()
+            page.locator(".hn-detail .hn-close").click()
+            page.locator(".hn-segment [data-mode=list]").click()
             card.locator("[data-add-compare]").click()
             expect(page.locator("#trayCount")).to_have_text("비교함 1/4")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")

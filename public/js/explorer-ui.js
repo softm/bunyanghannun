@@ -18,7 +18,7 @@ export function setupExplorer({refreshMap, closeDetail, onCompare}) {
   function setLevel(next){
     level=Math.max(0,Math.min(2,next));feed.dataset.sheetLevel=String(level);
     grab.querySelector("b").textContent=levels[level];grab.setAttribute("aria-expanded",String(level>0));
-    grab.setAttribute("aria-label",levels[level]);scroll.inert=level===0&&matchMedia("(max-width:850px)").matches&&feed.dataset.mode!=="list";
+    grab.setAttribute("aria-label",levels[level]);scroll.inert=false;
     listing.style.removeProperty("--sheet-drag-height");refreshMap();
   }
   const mobile=()=>matchMedia("(max-width:850px)").matches&&feed.dataset.mode!=="list"&&feed.dataset.mode!=="full";
@@ -42,7 +42,7 @@ export function setupExplorer({refreshMap, closeDetail, onCompare}) {
   grab.addEventListener("click",()=>{if(!suppressClick)setLevel((level+1)%3);});
   grab.addEventListener("keydown",e=>{if(["ArrowUp","ArrowDown","Home","End"].includes(e.key)){e.preventDefault();setLevel(e.key==="Home"?0:e.key==="End"?2:level+(e.key==="ArrowUp"?1:-1));}});
   const resize=()=>{measure();setLevel(level);};window.addEventListener("resize",resize);window.visualViewport?.addEventListener("resize",measure);
-  const observer=new ResizeObserver(measure);for(const node of [document.querySelector(".app-header"),document.querySelector(".data-banner"),document.querySelector(".view-tabs"),document.querySelector(".explore-top"),document.querySelector(".bottom-nav")])if(node)observer.observe(node);
+  const observer=new ResizeObserver(measure);for(const node of [document.querySelector(".app-header"),document.querySelector(".data-banner"),document.querySelector(".view-tabs"),document.querySelector(".bottom-nav")])if(node)observer.observe(node);
   new MutationObserver(()=>{setLevel(level);measure();}).observe(feed,{attributes:true,attributeFilter:["data-mode","hidden"]});
   for(const id of ["openCompareTray","compareNav","mobileCompareNav"])document.getElementById(id).addEventListener("click",onCompare);
   const toggle=document.getElementById("toggleAdvanced"),advanced=document.getElementById("advancedFilters");

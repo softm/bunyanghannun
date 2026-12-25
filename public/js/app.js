@@ -1,3 +1,5 @@
+import {mountWorkspace} from './workspace.js';
+let common;
 import { isRentalNotice, normaliseMoveIn, sanitiseNotice, positiveNumber, areaVerification, areaReasonLabels } from "./quality.js";
 import { areaOf, createAtlas } from "./atlas.js";
 let atlas, explorer;
@@ -43,7 +45,7 @@ const state = {
   view: "feed",
   region: urlParams.get("region") || "전체",
   district: urlParams.get("district") || "전체",
-  listStyle: "cards",
+  listStyle: readJson("bunyanghannun:list-style:v1","cards"),
   type: urlParams.get("type") || "전체",
   phase: allowedPhases.has(urlParams.get("phase")) ? urlParams.get("phase") : "active",
   query: urlParams.get("q") || "",
@@ -80,9 +82,53 @@ async function init() {
   renderConditionInputs();
   renderWatchChoices();
   restoreChecklist();
+  if(!["cards","table","simple"].includes(state.listStyle))state.listStyle="cards";
+  for(const b of document.querySelectorAll("[data-list-style]"))b.setAttribute("aria-pressed",String(b.dataset.listStyle===state.listStyle));
   bindEvents();
   window.addEventListener("resize",()=>{if(els.detailDialog.open&&els.detailDialog.parentElement.id==="feedView"&&matchMedia("(max-width:850px)").matches){els.detailDialog.close();}});
   explorer=setupExplorer({refreshMap:()=>atlas?.resize(),closeDetail:()=>els.detailDialog.close(),onCompare:openComparison});
+  const feed=document.getElementById('feedView');
+  const filters=document.createElement('div');
+  filters.className='service-controls';
+  feed.append(filters);
+  filters.append(feed.querySelector('.explore-top'),feed.querySelector('.feed-heading'),feed.querySelector('.listing-tools'));
+  els.searchForm.classList.add('search-form-hidden');
+  const modes={cards:'cards',simple:'compact',table:'rows'};
+  const modeButtons=document.getElementById('browseModes');
+  common=mountWorkspace({
+    host:feed,title:'분양한눈',map:()=>atlas,canvas:feed.querySelector('.atlas'),filters,
+    list:document.getElementById('listingScroll'),input:els.searchInput,searchForm:els.searchForm,
+    detail:els.detailDialog,select:id=>{openDetail(id);atlas?.selectCard(id)},
+    close:()=>{if(els.detailDialog.open&&state.view==='feed')els.detailDialog.close()},
+    controls:{share:false},compare:openComparison,
+    saved:{label:'관심 단지',icon:'saved',run:()=>setView('saved')},
+    workspace:next=>{if(next==='saved')setView('saved')},
+    menu:[{label:'분양 일정',icon:'list',run:()=>setView('calendar')},
+      {label:'비교 가이드',icon:'compare',run:()=>setView('prepare')},
+      {label:'청약한눈',icon:'share',run:()=>location.assign(feed.querySelector('.service-switch').href)}],
+    initialView:modes[state.listStyle],rowSelector:'#noticeGrid [data-card-id]',actionSelector:'.notice-open',
+    modeChanged:mode=>{
+      const target=mode==='list'?'list':'split';
+      if(atlas&&feed.dataset.mode!==target)modeButtons.querySelector('[data-mode-choice='+target+']').click();
+    },
+    viewChanged:view=>{
+      const style=Object.keys(modes).find(k=>modes[k]===view);
+      if(style&&style!==state.listStyle)document.querySelector('[data-list-style='+style+']').click();
+    }
+  });
+  const root=common.ui.root;
+  const views=root.querySelector('.hn-views');
+  views.querySelector('[data-view=rows] span').textContent='표형';
+  views.querySelector('[data-view=rows]').setAttribute('aria-label','표형');
+  root.querySelector('.hn-panel').append(document.getElementById('comparisonTray'));
+  const pin=()=>{if(root.dataset.mode==='map'&&root.dataset.sheet==='focus'&&matchMedia('(max-width:1000px)').matches)common.ui.setSheet('split')};
+  els.searchForm.addEventListener('submit',pin);
+  els.searchInput.addEventListener('input',pin);
+  new MutationObserver(()=>{
+    const mode=feed.dataset.mode;
+    if(mode!=='full'&&root.dataset.mode!==(mode==='list'?'list':'map'))common.ui.setMode(mode==='list'?'list':'map');
+    if(mode==='full')common.ui.setSurface('focus');else common.ui.setSurface('split');
+  }).observe(feed,{attributes:true,attributeFilter:['data-mode']});
   configureWatchMode();
   configureInstallEntry();
   mountBottomAd();
@@ -126,7 +172,7 @@ function bindEvents() {
   document.getElementById("closeInstallButton")?.addEventListener("click", () => els.installDialog.close());
   document.getElementById("installButton")?.addEventListener("click", handleInstallClick);
 
-  document.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view, { scroll: true })));
+  document.querySelectorAll("[role=tab][data-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view, { scroll: true })));
   document.querySelector("[role=tablist]")?.addEventListener("keydown", handleTabKeydown);
   document.querySelectorAll("[data-view-target]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.viewTarget, { scroll: true })));
   document.querySelectorAll("[data-quick-phase]").forEach((button) => button.addEventListener("click", () => {
@@ -154,7 +200,7 @@ function bindEvents() {
     state.conditions.minArea=g||"";state.conditions.maxArea=g?g+0.999999999:"";quickApply();
   });
   document.getElementById("quickMove").addEventListener("change",e=>{state.conditions.moveInBy=e.target.value;quickApply();});
-  for(const b of document.querySelectorAll("[data-list-style]"))b.addEventListener("click",()=>{state.listStyle=b.dataset.listStyle;for(const c of document.querySelectorAll("[data-list-style]"))c.setAttribute("aria-pressed",String(c===b));renderFeed();explorer?.expandForResults();});
+  for(const b of document.querySelectorAll("[data-list-style]"))b.addEventListener("click",()=>{state.listStyle=b.dataset.listStyle;persistJson("bunyanghannun:list-style:v1",state.listStyle);for(const c of document.querySelectorAll("[data-list-style]"))c.setAttribute("aria-pressed",String(c===b));renderFeed();explorer?.expandForResults();});
   els.detailDialog.addEventListener("close",()=>{if(els.detailDialog.open)return;document.getElementById("feedView").dataset.detailOpen="false";if(els.detailDialog.parentNode!==document.body)document.body.insertBefore(els.detailDialog,document.getElementById("sourceDialog"));atlas?.resize();});
   document.getElementById("detailNav").addEventListener("click",e=>{
     const b=e.target.closest("[data-detail-section]");if(!b)return;
@@ -368,20 +414,22 @@ function renderFilters() {
 }
 
 function renderFeed() {
-  explorer?.setConditions(Boolean(state.query.trim() || state.phase!=="active" || [state.region,state.district,state.type].some(v=>v&&v!=="전체") || Object.values(state.conditions).some(Boolean)));
+  common?.ui.setExtraConditionsActive(Boolean(state.query.trim() || state.phase!=="active" || [state.region,state.district,state.type].some(v=>v&&v!=="전체") || Object.values(state.conditions).some(Boolean)));
   const matches = sortNotices(filterNotices(state.notices, {
     region: state.region, district:state.district,
     type: state.type,
     phase: state.phase,
     query: state.query, ...state.conditions
   }), state.sort);
-  atlas ??= createAtlas(openDetail, renderFeed, state.saved, showToast, toggleCompare);
+  atlas ??= createAtlas(openDetail, renderFeed, state.saved, showToast, toggleCompare, id=>!!state.compared?.includes(id));
   const filtered = atlas.update(matches, JSON.stringify([state.query,state.type,state.phase,state.region,state.conditions,state.district]));
   const visible = filtered.slice(0, state.visibleCount);
   const scroll=document.getElementById("listingScroll"),prevScroll=scroll.scrollTop;
+  els.noticeGrid.dataset.density=state.listStyle;
   els.noticeGrid.classList.toggle("table-mode",state.listStyle==="table");
   els.noticeGrid.innerHTML = state.listStyle==="table"?renderNoticeTable(visible):visible.map(renderNoticeCard).join("");
   if(els.detailDialog.open){const id=els.detailDialog.dataset.noticeId;[...els.noticeGrid.querySelectorAll("[data-card-id]")].find(c=>c.dataset.cardId===id)?.classList.add("selected-card");}
+  common?.sync(visible,els.detailDialog.open&&state.view==='feed'?els.detailDialog.dataset.noticeId:null);
   scroll.scrollTop=prevScroll;
   renderQuickConditions();renderTray();
   els.noticeEmpty.hidden = filtered.length > 0;
@@ -411,7 +459,7 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
   if(!state.dataLoaded)return;
   if(!shared&&!saved.length){renderTray();choices.innerHTML="";table.innerHTML="";if(state.saved.size===0){state.compared=null;persistJson(STORAGE.compared,null);}return;}
   if(!shared){state.compared=selectCompared(saved,state.compared);persistJson(STORAGE.compared,state.compared);}
-  const selected=shared?shared.ids.map(id=>state.notices.find(n=>n.id===id)).filter(Boolean):saved.filter(n=>state.compared.includes(n.id));
+  const selected=shared?shared.ids.map(id=>state.notices.find(n=>n.id===id)).filter(Boolean):state.compared.map(id=>saved.find(n=>n.id===id)).filter(Boolean);
   if(shared)status.textContent="공유받은 비교표 · 최신 공고 기준 · 내 관심 단지는 변경되지 않습니다."+ (selected.length<shared.ids.length?" · "+(shared.ids.length-selected.length)+"건은 현재 공고에서 미확인":"");
   shareButton.disabled=!selected.length;
   for(const id of ["saveCompareImage","shareCompareImage"])document.getElementById(id).disabled=!selected.length;
@@ -463,9 +511,27 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
       ["공식 자료 조회일",read(r=>r.snapshot.generatedAt)]
     );
   }else fields.push(["주변 실거래 비교",()=> "같은 전용면적급을 선택하면 중앙값·차액·표본·좌표 근거를 표시합니다."]);
-  table.innerHTML=`${state.compareArea?'<p class="analysis-muted compare-analysis-note">건축연도·거리 필터는 분포와 백분위에 적용됩니다. 거리 비교는 선택 건축연도의 모든 거리 구간, 나머지 요약·검증·추이는 반경 전체 기준입니다. 막대는 비교 단지 공통 가격 축(분포는 단지별 건수 축).</p>':""}<table class="compare-table"><caption class="sr-only">관심 단지 면적·분양가 비교표</caption><thead><tr><th scope="col">항목</th>${values.map(({n})=>`<th scope="col"><button type="button" data-compare-open="${escapeAttribute(n.id)}">${escapeHtml(n.title)}</button></th>`).join("")}</tr></thead><tbody>${fields.map(([label,get,markup])=>`<tr><th scope="row">${escapeHtml(label)}</th>${values.map(v=>`<td>${markup?get(v):escapeHtml(get(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  table.innerHTML=`${state.compareArea?'<p class="analysis-muted compare-analysis-note">건축연도·거리 필터는 분포와 백분위에 적용됩니다. 거리 비교는 선택 건축연도의 모든 거리 구간, 나머지 요약·검증·추이는 반경 전체 기준입니다. 막대는 비교 단지 공통 가격 축(분포는 단지별 건수 축).</p>':""}<table class="compare-table"><caption class="sr-only">관심 단지 면적·분양가 비교표</caption><thead><tr><th scope="col">항목</th>${values.map(({n},i)=>`<th scope="col"><span class="compare-rank">${i+1}</span><button type="button" data-compare-open="${escapeAttribute(n.id)}">${escapeHtml(n.title)}</button></th>`).join("")}</tr></thead><tbody>${fields.map(([label,get,markup])=>`<tr><th scope="row">${escapeHtml(label)}</th>${values.map(v=>`<td>${markup?get(v):escapeHtml(get(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  if(values.length>1){
+    const rows=[...table.querySelectorAll("tbody tr")];
+    const different=rows.filter(row=>{
+      const cells=[...row.querySelectorAll("td")];
+      const diff=new Set(cells.map(c=>c.textContent.trim())).size>1;
+      row.dataset.diff=String(diff);
+      return diff;
+    });
+    const button=document.createElement("button");
+    button.type="button";button.className="compare-differences";
+    function show(only){
+      button.setAttribute("aria-pressed",String(only));
+      button.textContent=only?"전체 보기":"차이만 보기 ("+different.length+")";
+      for(const row of rows)row.hidden=only&&row.dataset.diff==="false";
+    }
+    button.disabled=!different.length;
+    button.onclick=()=>show(button.getAttribute("aria-pressed")!=="true");
+    show(false);table.prepend(button);
+  }
 }
-
 
 async function shareComparison(){
  const b=document.getElementById("shareCompare");if(b.disabled)return;
@@ -539,7 +605,7 @@ function handleNoticeGridClick(event) {
     return;
   }
   const open = event.target.closest("[data-open-notice]");
-  if (open) {
+  if (open && !open.classList.contains("hn-row")) {
     const id=open.dataset.openNotice;
     openDetail(id);
     if(state.view==="feed")atlas?.selectCard(id);
@@ -562,6 +628,13 @@ function renderQuickConditions(){
 }
 function renderTray(){
  const ids=(state.compared||[]).filter(id=>state.saved.has(id)),selected=ids.map(id=>state.notices.find(n=>n.id===id)).filter(Boolean);
+ for(const b of document.querySelectorAll("[data-compare-notice]")){
+   const active=ids.includes(b.dataset.compareNotice);
+   b.setAttribute("aria-pressed",String(active));
+   b.textContent=active?"✓ 담김":"＋ 담기";
+   const notice=state.notices.find(n=>n.id===b.dataset.compareNotice);
+   if(notice)b.setAttribute("aria-label",notice.title+(active?" 비교함에서 빼기":" 비교함 담기"));
+ }
  const tray=document.getElementById("comparisonTray");tray.hidden=!selected.length||!!state.sharedCompare;
  document.getElementById("trayCount").textContent="비교함 "+selected.length+"/4";
  document.getElementById("trayNames").textContent=selected.map(n=>n.title).join(" · ");
@@ -574,7 +647,7 @@ function toggleCompare(id){
  if(!state.notices.some(n=>n.id===id))return;
  const ids=new Set(state.compared||[]);
  if(ids.has(id)){ids.delete(id);showToast("비교 선택을 해제했습니다.");}
- else{if(ids.size>=COMPARE_LIMIT){showToast("비교는 최대 4개 단지까지 가능합니다.");return;}ids.add(id);state.saved.add(id);showToast("비교함에 담았습니다.");}
+ else{if(ids.size>=COMPARE_LIMIT){showToast("비교는 최대 4개 단지까지 가능합니다.");return;}ids.add(id);state.saved.add(id);persistJson(STORAGE.saved,[...state.saved]);showToast("비교함에 담았습니다.");}
  state.compared=[...ids];persistJson(STORAGE.compared,state.compared);renderFeed();renderSaved();
 }
 function toggleSaved(id) {
@@ -678,7 +751,12 @@ function openDetail(id) {
    });
   }
   const feed=document.getElementById("feedView"),dialog=els.detailDialog;
-  if(state.view==="feed"&&matchMedia("(min-width:851px)").matches&&feed.dataset.mode!=="list"&&feed.dataset.mode!=="full"){
+  if(state.view==="feed"&&common&&[...els.noticeGrid.querySelectorAll("[data-card-id]")].some(c=>c.dataset.cardId===id)){
+    common.open(id);
+    feed.dataset.detailOpen="true";
+    if(!dialog.open)dialog.show();
+    dialog.scrollTop=0;dialog.setAttribute("aria-modal","false");
+  }else if(state.view==="feed"&&matchMedia("(min-width:851px)").matches&&feed.dataset.mode!=="list"&&feed.dataset.mode!=="full"){
     if(dialog.parentNode!==feed){if(dialog.open)dialog.close();feed.append(dialog);}
     feed.dataset.detailOpen="true";if(!dialog.open)dialog.show();dialog.scrollTop=0;dialog.setAttribute("aria-modal","false");atlas?.resize();
   }else{if(dialog.parentNode!==document.body){if(dialog.open)dialog.close();document.body.insertBefore(dialog,document.getElementById("sourceDialog"));}dialog.removeAttribute("aria-modal");showDialog(dialog);dialog.scrollTop=0;}
@@ -982,7 +1060,7 @@ function setView(view, options = {}) {
   if(view!==state.view&&els.detailDialog?.open)els.detailDialog.close();
   state.view = view;
   document.querySelectorAll("[data-view-panel]").forEach((panel) => { const active = panel.dataset.viewPanel === view; panel.hidden = !active; panel.classList.toggle("active", active); });
-  document.querySelectorAll("[data-view]").forEach((button) => {
+  document.querySelectorAll("[role=tab][data-view]").forEach((button) => {
     const active = button.dataset.view === view;
     button.setAttribute("aria-selected", String(active));
     button.tabIndex = active ? 0 : -1;
@@ -992,7 +1070,7 @@ function setView(view, options = {}) {
     button.classList.toggle("active", active);
     if (active) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current");
   });
-  if (view === "feed") {atlas?.resize();explorer?.measure();}
+  if (view === "feed") {common?.ui.setWorkspace("search");atlas?.resize();explorer?.measure();}
   if (view === "calendar") renderCalendar();
   if (view === "saved") renderSaved();
   if (options.history !== false) {
@@ -1056,6 +1134,7 @@ function applyConditions() {
   state.visibleCount = 24;
   renderFeed();
   explorer?.closeFilters();
+  document.querySelector(".service-filters[open]")?.close();
 }
 function resetFilters() {
   atlas?.reset();
