@@ -174,3 +174,4 @@ body:has(#feedView.active .service-ui) :is(#mainContent,.workspace,.workspace-ma
 
 #feedView .service-ui .hn-service-card .card-topline{flex-wrap:wrap}
 #feedView .service-ui .hn-service-card .card-schedule{grid-template-columns:1fr 1fr}
+#mainContent .hn-menu #dataBanner{padding:8px 12px;gap:8px} .hn-menu #dataBanner p{font-size:12px;line-height:1.45} .hn-menu #installButton[hidden]{display:none!important}
