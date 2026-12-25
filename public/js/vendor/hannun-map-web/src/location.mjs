@@ -80,3 +80,10 @@ export function createLocation(env = globalThis) {
     }
   }
 }
+
+// The caller knows whether this request came from a user gesture.
+// A failed automatic lookup must leave the restored map unobstructed.
+export function locationFeedback(error, {manual = false} = {}) {
+  if (!manual || !error || error.name === 'AbortError') return 'silent'
+  return ['denied', 'policy'].includes(locationInfo(error).reason) ? 'settings' : 'toast'
+}

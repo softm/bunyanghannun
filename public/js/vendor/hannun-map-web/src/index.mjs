@@ -30,3 +30,5 @@ export {planVisitRoute,resolveVisitRoute,visitLegNavigation,mountVisitPlanner,cr
 export {moveSavedItem,createSavedOrderHandle,savedMarkerBadge,createMarkerMetric} from './saved-order.mjs'
 export {openPhotoViewer,createThumbnail,mountDetailTools,mountDetailCatalog,createMediaCard} from './detail-tools.mjs'
 export * from './discovery-tools.mjs'
+
+export {mountServiceWorkspace} from './service-workspace.mjs'
