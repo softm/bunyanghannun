@@ -99,13 +99,32 @@ async function init() {
     host:feed,title:'분양한눈',map:()=>atlas,canvas:feed.querySelector('.atlas'),filters,
     list:document.getElementById('listingScroll'),input:els.searchInput,searchForm:els.searchForm,
     detail:els.detailDialog,select:id=>{openDetail(id);atlas?.selectCard(id)},
-    close:()=>{if(els.detailDialog.open&&state.view==='feed')els.detailDialog.close()},
-    controls:{share:false},compare:openComparison,
-    saved:{label:'관심 단지',icon:'saved',run:()=>setView('saved')},
-    workspace:next=>{if(next==='saved')setView('saved')},
-    menu:[{label:'분양 일정',icon:'list',run:()=>setView('calendar')},
+    close:()=>{document.querySelector('#mapSheet:not([hidden]) button')?.click();if(els.detailDialog.open&&state.view==='feed')els.detailDialog.close()},
+    findLabel:'분양찾기',compareSelector:'[data-add-compare]',favoriteSelector:'.save-button',
+    shortcuts:[['지역','locate','#quickRegion'],['가격','price','#quickBudget'],['정렬','list','#sortSelect']],
+    actions:[
+      {label:'공고 원문',icon:'external',selector:'.detail-actions a'},
+      {label:'일정 저장',icon:'list',selector:'[data-calendar-download]'},
+      {label:'공유',icon:'share',selector:'[data-notice-share]'},
+      {label:'담기',icon:'plus',selector:'[data-add-compare]',active:'담김',pressed:b=>b.textContent.includes('담김')}
+    ],
+    controls:{
+      locate:()=>feed.querySelector('#mapTools .home').click(),
+      plus:()=>feed.querySelector('#mapTools .plus').click(),
+      minus:()=>feed.querySelector('#mapTools .minus').click(),
+      layers:()=>feed.querySelector('#mapTools .layers').click(),
+      fit:()=>feed.querySelector('#mapTools .full').click(),
+      research:()=>document.getElementById('searchMapArea').click(),
+      share:()=>shareDiscovery()
+    },compare:openComparison,
+    saved:{label:'관심 단지',icon:'saved',run:a=>a.setWorkspace(a.root.dataset.workspace==='saved'?'search':'saved')},
+    workspace:()=>renderFeed(),
+    menu:[{label:'관심조건 설정',icon:'filter',run:()=>document.getElementById('openWatchButton').click()},
+      {label:'관심 단지 관리',icon:'saved',run:()=>setView('saved')},
+      {label:'데이터 출처와 갱신 상태',icon:'info',run:()=>document.getElementById('sourceButton').click()},
+      {label:'분양 일정',icon:'list',run:()=>setView('calendar')},
       {label:'비교 가이드',icon:'compare',run:()=>setView('prepare')},
-      {label:'청약한눈',icon:'share',run:()=>location.assign(feed.querySelector('.service-switch').href)}],
+      {label:'청약한눈',icon:'share',run:()=>location.assign(document.querySelector('.service-switch').href)}],
     initialView:modes[state.listStyle],rowSelector:'#noticeGrid [data-card-id]',actionSelector:'.notice-open',
     modeChanged:mode=>{
       const target=mode==='list'?'list':'split';
@@ -117,6 +136,24 @@ async function init() {
     }
   });
   const root=common.ui.root;
+  const nativeTools=feed.querySelector('#mapTools');
+  function syncControls(){
+    for(const [key,cls] of [['locate','home'],['plus','plus'],['minus','minus'],['layers','layers']]){
+      const original=nativeTools.querySelector('.'+cls),button=root.querySelector('[data-action='+key+']');
+      if(!original||!button)continue;
+      button.disabled=original.disabled;
+      if(key==='layers')button.setAttribute('aria-pressed',original.getAttribute('aria-pressed')||'false');
+    }
+    const area=document.getElementById('searchMapArea');
+    const research=root.querySelector('.hn-research');
+    research.hidden=area.hidden;
+    research.setAttribute('aria-pressed',area.getAttribute('aria-pressed')||'false');
+    research.lastChild.textContent=area.getAttribute('aria-pressed')==='true'?' 지도 범위 해제':' 이 지역 재검색';
+  }
+  const toolObserver=new MutationObserver(syncControls);
+  toolObserver.observe(nativeTools,{subtree:true,attributes:true,childList:true});
+  toolObserver.observe(document.getElementById('searchMapArea'),{attributes:true});
+  syncControls();
   const views=root.querySelector('.hn-views');
   views.querySelector('[data-view=rows] span').textContent='표형';
   views.querySelector('[data-view=rows]').setAttribute('aria-label','표형');
@@ -206,7 +243,9 @@ function bindEvents() {
     const b=e.target.closest("[data-detail-section]");if(!b)return;
     els.detailContent.querySelector('[data-detail-anchor="'+b.dataset.detailSection+'"]')?.scrollIntoView({block:"start",behavior:"smooth"});
   });
-  els.detailContent.addEventListener("click",e=>{const b=e.target.closest("[data-add-compare]");if(b){toggleCompare(b.dataset.addCompare);b.textContent=state.compared?.includes(b.dataset.addCompare)?"✓ 비교함 담김":"＋ 비교함 담기";}});
+  els.detailContent.addEventListener("click",e=>{
+    if(e.target.closest('[data-notice-share]'))return shareDiscovery(state.notices.find(n=>n.id===els.detailDialog.dataset.noticeId));
+    const b=e.target.closest("[data-add-compare]");if(b){toggleCompare(b.dataset.addCompare);b.textContent=state.compared?.includes(b.dataset.addCompare)?"✓ 비교함 담김":"＋ 비교함 담기";}});
   els.searchForm.addEventListener("submit", (event) => {
     event.preventDefault();
     state.query = els.searchInput.value.trim();
@@ -422,7 +461,8 @@ function renderFeed() {
     query: state.query, ...state.conditions
   }), state.sort);
   atlas ??= createAtlas(openDetail, renderFeed, state.saved, showToast, toggleCompare, id=>!!state.compared?.includes(id));
-  const filtered = atlas.update(matches, JSON.stringify([state.query,state.type,state.phase,state.region,state.conditions,state.district]));
+  const scoped = common?.ui.root.dataset.workspace==="saved"?matches.filter(n=>state.saved.has(n.id)):matches;
+  const filtered = atlas.update(scoped, JSON.stringify([state.query,state.type,state.phase,state.region,state.conditions,state.district]));
   const visible = filtered.slice(0, state.visibleCount);
   const scroll=document.getElementById("listingScroll"),prevScroll=scroll.scrollTop;
   els.noticeGrid.dataset.density=state.listStyle;
@@ -591,7 +631,7 @@ function renderNoticeTable(rows){
 
 function handleNoticeGridClick(event) {
   const compare=event.target.closest("[data-add-compare]");
-  if(compare){toggleCompare(compare.dataset.addCompare);return;}
+  if(compare){document.querySelector('#mapSheet:not([hidden]) button')?.click();toggleCompare(compare.dataset.addCompare);return;}
   const locate = event.target.closest("[data-locate]");
   if (locate) {
     if (state.view !== "feed") { resetFilters(); state.phase = "all"; renderFilters(); renderFeed(); }
@@ -730,7 +770,7 @@ function openDetail(id) {
     <div data-detail-anchor="trade"></div>${tradeSection(notice)}
     ${radiusSection(notice)}
     ${nearbySection(notice)}
-    <div class="detail-actions"><button type="button" data-add-compare="${escapeAttribute(notice.id)}">${state.compared?.includes(notice.id)?"✓ 비교함 담김":"＋ 비교함 담기"}</button><button type="button" data-calendar-download="${escapeAttribute(notice.id)}">캘린더에 저장</button><a href="${escapeAttribute(safeOfficialUrl(notice.officialUrl))}" target="_blank" rel="noopener">기관 원문 확인</a></div>`;
+    <div class="detail-actions"><button type="button" data-notice-share>공유</button><button type="button" data-add-compare="${escapeAttribute(notice.id)}">${state.compared?.includes(notice.id)?"✓ 비교함 담김":"＋ 비교함 담기"}</button><button type="button" data-calendar-download="${escapeAttribute(notice.id)}">캘린더에 저장</button><a href="${escapeAttribute(safeOfficialUrl(notice.officialUrl))}" target="_blank" rel="noopener">기관 원문 확인</a></div>`;
   els.detailContent.querySelector("[data-calendar-download]")?.addEventListener("click", () => downloadCalendar(notice));
   const trade=els.detailContent.querySelector("#tradeGroup");
   if(trade){const render=()=>renderTrade(notice,trade.value);trade.addEventListener("change",render);render();}
@@ -1092,6 +1132,16 @@ function handleTabKeydown(event) {
   event.preventDefault();
   tabs[next].focus();
   setView(tabs[next].dataset.view);
+}
+
+async function shareDiscovery(notice){
+  const url=new URL(location.href);
+  for(const key of [...url.searchParams.keys()])if(key.startsWith('compare')||key==='view')url.searchParams.delete(key);
+  if(notice){url.search='';url.searchParams.set('q',notice.title);url.searchParams.set('phase','all')}
+  try{
+    if(navigator.share)await navigator.share({title:notice?.title||'분양한눈',url:url.href});
+    else{await navigator.clipboard.writeText(url.href);showToast('공유 링크를 복사했습니다.')}
+  }catch(error){if(error.name!=='AbortError')showToast('공유 링크를 복사할 수 없습니다.')}
 }
 
 function syncBrowseUrl() {

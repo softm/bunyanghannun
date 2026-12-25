@@ -75,7 +75,7 @@ try:
             # parent-driven resizing instead of reading the stale SDK host size.
             page.locator(".atlas[data-map-state=ready]").wait_for()
             page.evaluate("""()=>{const e=document.querySelector('.hn-naver-surface');e.style.width=e.clientWidth+'px';e.style.height=e.clientHeight+'px'}""")
-            page.locator("#mapTools .full").click()
+            page.locator('.hn-hud [data-action=fit]').click()
             expect(page.locator("#feedView")).to_have_attribute("data-mode","full")
             page.wait_for_function("""()=>{const h=document.querySelector('.hn-naver-surface'),p=h.parentElement;return p.clientHeight>0 && Math.abs(h.clientHeight-p.clientHeight)<=1 && Math.abs(h.clientWidth-p.clientWidth)<=1}""")
             page.locator("#mapTools .full").click()
@@ -98,6 +98,7 @@ try:
             page.locator('#noticeGrid [data-card-id="a"] .notice-open').click()
             expect(page.locator("#detailDialog")).to_be_visible()
             expect(page.locator(".hn-detail[open] #detailDialog")).to_be_visible()
+            expect(page.locator('.hn-detail-actions button:visible')).to_have_count(4)
             page.locator(".hn-detail[open] .hn-close,body>#detailDialog[open] #closeDetailButton").first.click()
             page.locator('#noticeGrid [data-card-id="a"] [data-add-compare]').click()
             expect(page.locator("#trayCount")).to_have_text("비교함 1/4")
@@ -138,7 +139,8 @@ try:
             expect(page.locator("#tradeResults")).to_contain_text("취소 제외 1건")
             page.locator(".hn-detail[open] .hn-close,body>#detailDialog[open] #closeDetailButton").first.click()
             page.locator("#noticeGrid .save-button").click()
-            page.locator("#savedTab" if width>=680 else ".bottom-nav [data-view-target=saved]").click()
+            page.locator('.hn-toggle').click()
+            page.locator('.hn-menu button').filter(has_text='관심 단지 관리').click()
             expect(page.locator("#savedGrid h3")).to_have_text(["검증 A"])
             expect(page.locator("#compareTable")).to_contain_text("전용 기준 평당가")
             expect(page.locator("#compareTable")).to_contain_text("1,353만원/평")
@@ -175,7 +177,8 @@ try:
             # Scroll the target above the fixed mobile menu, then use a real click.
             page.locator('#noticeGrid [data-card-id="b"] .save-button').evaluate("(e)=>e.scrollIntoView({block:'center',behavior:'instant'})")
             page.locator('#noticeGrid [data-card-id="b"] .save-button').click()
-            page.locator("#savedTab" if width>=680 else ".bottom-nav [data-view-target=saved]").click()
+            page.locator('.hn-toggle').click()
+            page.locator('.hn-menu button').filter(has_text='관심 단지 관리').click()
             page.locator('#compareChoices [data-compare-id="b"]').check()
             expect(page.locator("#compareCount")).to_have_text("2/4개 선택")
             page.locator("#compareArea").select_option("59")
@@ -239,8 +242,8 @@ try:
             if width<500: page.locator(".hn-grip").press("Home")
             # Geocoding and full map marker render use mock SDK, not live Naver.
             expect(page.locator("#mapNote")).to_contain_text("3/3건",timeout=12000)
-            page.locator("#mapTools .plus").click()
-            for _ in range(4): page.locator("#mapTools .plus").click()
+            page.locator('.hn-hud [data-action=plus]').click()
+            for _ in range(4): page.locator('.hn-hud [data-action=plus]').click()
             price=page.locator(".salePin.price[data-notice-id=a] i").first
             expect(price).to_be_visible()
             assert "억" in price.inner_text()
