@@ -764,7 +764,7 @@ html:has(#feedView.active){scroll-behavior:auto;scroll-padding-top:76px}
 #feedView[data-mode=full] .atlas{background:#dce8ed;overflow:hidden}
 #estateMap{width:100%}
 
-/* Shared 0.4.8 controls, scoped to the existing sale explorer. No shared
+/* Shared 0.4.31 controls, scoped to the existing sale explorer. No shared
    workspace shell: the PC grid and three-level mobile sheet remain unchanged. */
 #toggleAdvanced,.list-mode-controls button{display:inline-flex;align-items:center;justify-content:center;gap:4px}
 #toggleAdvanced svg,.list-mode-controls svg{width:17px;height:17px;flex:none}

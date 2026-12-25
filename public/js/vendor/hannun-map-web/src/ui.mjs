@@ -1,3 +1,4 @@
+import {createSavedOrderHandle} from './saved-order.mjs'
 import { createMapShareUrl, createReturnStore } from './session.mjs'
 import { mapIcon } from './icons.mjs'
 import { createMapController } from './controller.mjs'
@@ -22,6 +23,7 @@ export function mountMapUI(host, {
   history=false, href=host.ownerDocument.location.href, ...options
 }) {
   if (host.querySelector(':scope > [data-hannun-map]')) throw Error('Already mounted')
+  const allowedWorkspaces=options.sharedWorkspace?['search','saved','shared']:['search','saved']
   const enhanced=options.interactionProfile==='hannun', workspaceLayout=enhanced&&options.workspaceLayout, policy=options.policy??{}, controls=options.controls??{}
   const doc=host.ownerDocument, win=doc.defaultView
   const life=new win.AbortController()
@@ -101,7 +103,7 @@ export function mountMapUI(host, {
     shareNode=doc.createElement('div');shareNode.className='hn-share';get('stage').append(shareNode)
     filterRow=doc.createElement('div');filterRow.className='hn-filterrow';get('stage').append(filterRow)
     float=doc.createElement('div');float.className='hn-float';get('stage').append(float)
-    float.append(iconButton('list','목록 열기',()=>setSheet(sheet.state()==='focus'?'split':'focus'),'목록'),iconButton('saved','담은 장소',()=>setWorkspace(workspace==='saved'?'search':'saved'),'담은 장소'),iconButton('more','더보기',()=>showMenu(nav.hidden),'더보기'))
+    float.append(iconButton('list','목록 열기',()=>setSheet(sheet.state()==='focus'?'split':'focus'),'목록'),iconButton('saved',options.savedLabel||'담은 장소',()=>workspace==='saved'?setWorkspace('search'):options.openSaved?options.openSaved(api):setWorkspace('saved'),options.savedLabel||'담은 장소'),iconButton('more','더보기',()=>showMenu(nav.hidden),'더보기'))
     float.children[1].hidden=!options.onWorkspace&&!controls.saved
     bottom=doc.createElement('nav');bottom.className='hn-bottomnav';bottom.setAttribute('aria-label','주요 메뉴');root.append(bottom)
     for(const action of options.bottomNav??[])bottom.append(iconButton(action.icon??'more',action.label,()=>action.run(api),action.label))
@@ -112,6 +114,8 @@ export function mountMapUI(host, {
   if(workspaceLayout){
     root.dataset.layout='workspace'
     const slots=workspaceLayout
+    // Keep the account component's focus, profile picture and authenticated menu intact.
+    if(slots.accountIconOnly)root.dataset.accountIconOnly='true'
     const sidebar=doc.createElement('div');sidebar.className='hn-sidebar-controls';panel.insertBefore(sidebar,get('tools'))
     const header=get('header'), searchForm=get('search')
     const moves=[]
@@ -229,7 +233,7 @@ export function mountMapUI(host, {
   function layout(){
     root.dataset.mode=mode
     root.dataset.reading=mode==='list'?reading:'expanded'
-    if(enhanced){root.dataset.surface=surface;root.dataset.workspace=workspace;float.children[1].setAttribute('aria-pressed',String(workspace==='saved'));float.children[1].lastChild.textContent=workspace==='saved'?'검색 결과':'담은 장소'}
+    if(enhanced){root.dataset.surface=surface;root.dataset.workspace=workspace;float.children[1].setAttribute('aria-pressed',String(workspace==='saved'));const savedText=workspace==='saved'?'검색 결과':options.savedLabel||'담은 장소';float.children[1].lastChild.textContent=savedText;float.children[1].setAttribute('aria-label',savedText)}
     root.dataset.sheet=sheet.state()
     root.dataset.view=view
     if(enhanced){for(const b of segment.children)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));float.hidden=!mobile.matches||mode==='list';float.firstElementChild.lastChild.textContent='목록 '+rows.length;root.dataset.menu=String(!nav.hidden)}
@@ -243,12 +247,12 @@ export function mountMapUI(host, {
   on(landscape,"change",()=>{if(enhanced){const a=capture();layout();rebase(a)}})
   on(mobile,"change",()=>{const a=capture();layout();if(enhanced)rebase(a)})
   function setWorkspace(next){
-    if(!enhanced||!['search','saved'].includes(next)||next===workspace)return
+    if(!enhanced||!allowedWorkspaces.includes(next)||next===workspace)return
     const previous=snapshot()
     if(dialog.open)closeDetail()
     workspace=next
     refreshRowActions()
-    controller.setScope(next==='saved'?'saved':'query')
+    controller.setScope(next==='search'?'query':'saved')
     layout()
     if(options.onWorkspace)options.onWorkspace(next,api,previous)
     else if(controls.saved)controls.saved(api)
@@ -397,6 +401,10 @@ export function mountMapUI(host, {
   function handleBack(){
     if(dead)return false
     if(historyClosing)return true // consume repeated native Back until popstate settles
+    const viewer=root.querySelector('.hn-photo-viewer[open]')
+    if(viewer){viewer.close();return true}
+    const album=root.querySelector('.hn-photo-album[open]')
+    if(album){album.close();return true}
     if(options.onBack?.()===true)return true
     if(confirmBox.open){confirmBox.close('0');return true}
     if(doc.activeElement?.matches('input,textarea,[contenteditable=true]')&&root.contains(doc.activeElement)){doc.activeElement.blur();return true}
@@ -511,7 +519,7 @@ export function mountMapUI(host, {
       const action=wrap?.querySelector('[data-hn-action=compare]')
       if(!action)continue
       const selected=!!options.rowAction.selected(row)
-      action.replaceChildren(mapIcon(doc,selected?'minus':'plus'))
+      action.replaceChildren(mapIcon(doc,selected?(workspace==='saved'&&options.savedCards?'check':'minus'):'plus'))
       action.setAttribute('aria-pressed',String(selected))
       action.setAttribute('aria-label',row.name+' '+(selected?'담기 해제':'담기'))
       action.title=selected?'담기 해제':'담기'
@@ -529,11 +537,32 @@ export function mountMapUI(host, {
         b.dataset.id=row.id
         b.className='hn-row'
         fill(b,row,card)
+        const supplied=options.cardPhoto?.(row)
+        if(supplied){
+          const candidates=new Set()
+          for(const entry of (Array.isArray(supplied)?supplied:[supplied]).slice(0,4)){
+            try{
+              const url=new URL(entry)
+              if(url.protocol==='https:'&&!url.username&&!url.password)candidates.add(url.href)
+            }catch{}
+          }
+          if(candidates.size){
+            const image=doc.createElement('img'),urls=[...candidates]
+            image.className='hn-card-photo';image.alt=''
+            image.loading='lazy';image.decoding='async';image.referrerPolicy='no-referrer'
+            image.onerror=()=>{
+              if(!urls.length||!image.isConnected){image.remove();return}
+              image.src=urls.shift()
+            }
+            image.src=urls.shift();b.append(image)
+          }
+        }
         buttons.set(row.id,b)
-        if(options.rowAction||options.favoriteAction){
+        if(options.rowAction||options.favoriteAction||options.savedOrder){
           const wrap=doc.createElement('div');wrap.className='hn-row-wrap';wrap.dataset.id=row.id;wrap.append(b)
           if(options.rowAction){const action=button('');action.className='hn-row-action';action.dataset.hnAction='compare';action.onclick=()=>{options.rowAction.toggle(row);refreshRowActions()};wrap.append(action)}
           if(options.favoriteAction){const favorite=button('');favorite.className='hn-row-action hn-row-favorite';favorite.dataset.hnAction='favorite';favorite.append(mapIcon(doc,'saved'));favorite.onclick=()=>{options.favoriteAction.toggle(row);refreshRowActions()};wrap.append(favorite)}
+          if(options.savedOrder&&workspace==='saved'){wrap.dataset.hnOrderId=row.id;wrap.append(createSavedOrderHandle(doc,{id:row.id,name:row.name,onMove:options.savedOrder.move,getIds:()=>rows.map(r=>r.id)}))}
           fragment.append(wrap)
         }else fragment.append(b)
       }
@@ -572,6 +601,10 @@ export function mountMapUI(host, {
     action(shareNode,'share','share','지도 공유 (지도 중심 포함)',()=>share())
     action(filterRow,'filter','filter','필터',null,'필터')
     action(filterRow,'search','search','검색',()=>{root.dataset.search='true';input.focus()},'검색')
+    for(const item of options.mobileFilters??[]){
+      const b=iconButton(item.icon,item.label,()=>item.run(api,b),item.label)
+      b.classList.add('hn-mobile-filter');filterRow.append(b)
+    }
     action(filterRow,'layers','layers','지도 유형',map.setMapType?()=>{map.setMapType(map.getMapType?.()==='normal'?'hybrid':'normal');syncMapType()}:null)
     if(options.searchInput){input.replaceWith(options.searchInput);input=options.searchInput}
   }
@@ -619,6 +652,7 @@ export function mountMapUI(host, {
     if(b)b.setAttribute('aria-pressed',String(type==='hybrid'))
   }
   async function share(){
+    if(workspace==='shared'&&options.shareShared)return options.shareShared()
     const state=controller.snapshot(), extra=options.shareState?.()??{}
     const url=createMapShareUrl(options.shareHref??doc.location.href,{mode,listView:view,mapType:map.getMapType?.(),center:state.view.center,zoom:state.view.zoom,id:dialog.open?selected:null,filters:extra.filters},{includeCenter:true,filterKeys:options.shareFilterKeys??[]})
     try{if(win.navigator.share){await win.navigator.share({title,url});return {url,method:'share'}}}
@@ -638,7 +672,7 @@ export function mountMapUI(host, {
     setReading('expanded');lastReadTop=0;upDistance=0
     view=resolveListView('',data.controller.listView)
     sheet.set(data.sheet)
-    if(enhanced){surface=data.surface==='focus'?'focus':'split';if(data.mapType)map.setMapType?.(data.mapType);syncMapType();workspace=data.workspace==='saved'?'saved':'search'}
+    if(enhanced){surface=data.surface==='focus'?'focus':'split';if(data.mapType)map.setMapType?.(data.mapType);syncMapType();workspace=allowedWorkspaces.includes(data.workspace)?data.workspace:'search'}
     input.value=data.text??''
     layout()
     restoring=true
@@ -647,7 +681,7 @@ export function mountMapUI(host, {
       if(enhanced)await options.onRestoreWorkspace?.(workspace,data)
       if(dead||token!==version)return {cancelled:true}
       const result=await controller.restore(data.controller)
-      if(!result.cancelled && token===version){rebase(data.anchor);if(enhanced&&data.detailId)controller.select(data.detailId,'detail')}
+      if(!result.cancelled && token===version){rebase(data.anchor);if(enhanced&&data.detailId){controller.select(data.detailId,'detail');rebase(data.anchor)}}
       return result
     }finally{restoring=false}
   }
@@ -673,4 +707,80 @@ export function mountMapUI(host, {
   }
   const api={root,controller,ready,refreshRowActions,handleBack,setLocation:point=>!dead&&(map.setLocation?.(point)??false),search,setMode,setView,setSheet,setSurface,setWorkspace,share,saveReturn:()=>returnStore?.save(snapshot())??null,restoreReturn:async token=>{const data=returnStore?.consume(token);return data?restore(data):null},setScope:controller.setScope,setTheme,syncMapType,toast,confirm,closeDetail,snapshot,restore,destroy}
   return api
+}
+
+// Desktop controls mirror the original form. All filtering and navigation
+// remain with the host, including dependent options and login state.
+export function mountResultLayout(ui,{regions=[],sort,type,toggle,actions=[],columns=[],locate,comparison,share=ui.share}={}){
+ const {root}=ui,doc=root.ownerDocument
+ const el=(tag,cls,text)=>{const n=doc.createElement(tag);n.className=cls;if(text!=null)n.textContent=text;return n}
+ const make=({icon,label,run})=>{
+   const b=el('button','hn-result-action',typeof label==='function'?label():label)
+   b.type='button';b.onclick=run
+   if(icon)b.prepend(mapIcon(doc,icon))
+   return b
+ }
+ const copies=[]
+ function proxy(source,label){
+   const n=el('select','hn-quick-select')
+   n.setAttribute('aria-label',label)
+   n.onchange=()=>{source.value=n.value;source.dispatchEvent(new doc.defaultView.Event('change',{bubbles:true}))}
+   let last=''
+   copies.push(()=>{
+     const options=source.innerHTML
+     if(options!==last){n.replaceChildren(...Array.from(source.options,o=>o.cloneNode(true)));last=options}
+     n.value=source.value;n.disabled=source.disabled
+   })
+   return n
+ }
+ const select=opts=>proxy(opts.source,opts.label)
+ const submit=root.querySelector('.hn-search button[type=submit]'),previousLabel=submit.textContent
+ submit.textContent='조회'
+ root.dataset.results='rich'
+ const sidebar=root.querySelector('.hn-sidebar-controls'),tools=root.querySelector('.hn-tools')
+ const nav=el('nav','hn-result-nav')
+ nav.setAttribute('aria-label','주요 탐색 메뉴')
+ const tabs=actions.map(action=>make(action))
+ nav.append(...tabs)
+ const brand=root.querySelector('.hn-brand')
+ brand.after(nav)
+ if(type){const n=select(type);n.classList.add('hn-result-type');brand.after(n)}
+ const quick=el('div','hn-regions')
+ quick.append(...regions.map(select));sidebar.prepend(quick)
+ if(locate){const b=make(locate);b.classList.add('hn-rail-locate');sidebar.append(b)}
+ const title=el('strong','hn-result-title')
+ tools.prepend(title)
+ const shareButton=make({label:'목록 공유',icon:'share',run:()=>share()})
+ shareButton.classList.add('hn-list-share')
+ tools.querySelector('.hn-views').before(shareButton)
+ if(sort)shareButton.after(select(sort))
+ const strip=el('div','hn-result-strip')
+ if(toggle){
+   const b=make(toggle);b.setAttribute('role','switch')
+   copies.push(()=>b.setAttribute('aria-checked',String(toggle.checked())))
+   strip.append(b)
+ }
+ if(comparison){
+   const b=make(comparison)
+   copies.push(()=>{b.textContent=comparison.label();b.disabled=!comparison.count()})
+   strip.append(b)
+ }
+ const analysis=el('details','hn-analysis'),stats=el('div','hn-stats')
+ analysis.open=true;analysis.append(el('summary','','검색 결과 분석'),stats)
+ const head=el('div','hn-result-columns')
+ for(const label of columns)head.append(el('span','',label))
+ tools.after(strip,analysis,head)
+ const syncNav=()=>tabs.forEach((b,i)=>{if(actions[i].workspace)b.setAttribute('aria-pressed',String(actions[i].workspace===root.dataset.workspace))})
+ const observer=new doc.defaultView.MutationObserver(syncNav)
+ observer.observe(root,{attributes:true,attributeFilter:['data-workspace']})
+ syncNav()
+ function update(total,items=[]){
+   title.textContent='검색 결과 '+total.toLocaleString('ko-KR')+'곳'
+   stats.replaceChildren(...items.map(([label,value])=>{
+     const cell=el('div','',label);cell.prepend(el('b','',value));return cell
+   }))
+   for(const sync of copies)sync()
+   syncNav()
+ }
+ return {update,destroy(){submit.textContent=previousLabel;observer.disconnect();for(const n of [nav,quick,title,strip,analysis,head,shareButton,...root.querySelectorAll('.hn-quick-select,.hn-rail-locate')])n.remove();delete root.dataset.results}}
 }
