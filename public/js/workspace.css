@@ -36,9 +36,6 @@
 .service-controls :is(.search-panel,.search-controls,.list-meta,.results-heading){display:block!important;height:auto;padding:6px 10px}
 .service-controls .search-form-hidden,.service-ui .station-views,.service-ui .map-topbar,.service-ui .map-top,.service-ui .map-search,.service-ui #searchThisArea,.service-ui #mobile-focus-dock,.service-ui .map-legend,.service-ui .power-legend{display:none!important}
 .service-ui .hn-panel>.station-tools{flex:none}
-.service-ui .station-tools .hn-compare-tray{position:relative;inset:auto;max-height:160px;overflow:auto}
-.service-ui .station-tools .hn-compare-restore:not([hidden]){display:flex;gap:6px;margin:3px auto;align-items:center}
-.service-ui .station-tools .hn-compare-restore svg{width:16px;height:16px}
 .service-ui .hn-panel .sidebar-footer{font-size:11px;flex:none}
 @media(max-width:1000px){
  .service-ui .hn-tools .service-bar,.service-ui .hn-panel .sidebar-footer,.service-ui .station-tools{display:none!important}
@@ -77,7 +74,6 @@
 #feedView .service-ui .hn-content .detail-dialog #closeDetailButton{display:none}
 #feedView .service-ui .hn-content .detail-dialog .dialog-shell{display:block;border:none;box-shadow:none}
 #feedView .service-ui .hn-content .detail-dialog .dialog-content{overflow:visible;max-height:none}
-#feedView .service-ui .hn-panel #comparisonTray:not([hidden]){position:static;max-width:100%;transform:none}
 .service-controls .explore-top,.service-controls .listing-tools,.service-controls .feed-heading{position:static!important;display:block!important;max-width:100%;padding:6px!important}
 .service-controls .quick-selects{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:5px}
 .service-controls .quick-selects label{display:flex!important;min-width:0}
@@ -95,7 +91,6 @@
  #feedView .service-ui .hn-canvas #mapNote{bottom:74px}
  #feedView .service-ui .hn-canvas .map-price-mode{bottom:112px}
  #feedView .service-ui .hn-canvas #searchMapArea{bottom:163px}
- #feedView .service-ui .hn-canvas #commonCompareOverlay .hn-compare-tray{top:65px}
  #feedView .service-ui .hn-canvas .price-map-legend{display:none}
  #feedView .service-ui .hn-panel:not([inert]) .hn-list .notice-card{min-width:0}
 }
@@ -108,10 +103,6 @@
 
 .service-controls .quick-selects label{white-space:nowrap}
 @media(max-width:1000px){
- #feedView .service-ui .hn-stage:has(.hn-compare-tray:not([hidden])) .hn-float{visibility:hidden}
- #feedView .service-ui .hn-stage:has(.hn-compare-tray:not([hidden])) .hn-canvas{z-index:12}
- #feedView .service-ui .hn-stage:has(.hn-compare-tray:not([hidden])) .hn-canvas .atlas #commonCompareOverlay{z-index:1200}
- #feedView .service-ui .hn-stage:has(.hn-compare-tray:not([hidden])) #commonCompareOverlay .hn-compare-tray{max-height:calc(100% - 80px);overflow:auto}
 }
 @media(max-width:1000px){
  #feedView .service-ui .hn-stage:has(#mapSheet:not([hidden])) :is(.hn-float,.hn-research){visibility:hidden}
@@ -153,15 +144,12 @@ body:has(#feedView.active .service-ui) :is(#mainContent,.workspace,.workspace-ma
 
 #feedView .service-ui .hn-stage:has(#mapSheet:not([hidden])) :is(.hn-hud,.hn-filterrow,.hn-share,.hn-map-info){visibility:hidden}
 #feedView .service-ui .hn-stage:has(#mapSheet:not([hidden])) .hn-canvas .map-price-mode{display:none}
-#feedView .service-ui .hn-canvas .atlas #commonCompareOverlay{z-index:10}
 #feedView .service-ui .hn-research:not([hidden]){align-items:center;gap:6px;white-space:nowrap;border-radius:24px}
 #feedView .service-ui .hn-research svg{display:inline-block;vertical-align:middle}
 #feedView .service-ui .hn-list .notice-card .schedule-cell strong{font-size:14px;white-space:normal}
 #feedView .service-ui .hn-list .notice-card .card-schedule{gap:7px}
 #feedView .service-ui .detail-header>div{display:none}
-#feedView .service-ui #commonCompareOverlay .hn-compare-restore{left:64px;top:116px;bottom:auto;transform:none;writing-mode:horizontal-tb;width:auto;min-height:40px;max-height:44px}
 @media(max-width:1000px){
- #feedView .service-ui[data-sheet=list] #commonCompareOverlay .hn-compare-restore{top:8px}
  #feedView .service-ui[data-sheet=list] .hn-stage :is(.hn-hud,.hn-share,.hn-filterrow,.hn-research){visibility:hidden}
 }
 #feedView .service-ui .atlas[data-map-state=unavailable] .map-price-mode{display:none!important}
@@ -170,7 +158,6 @@ body:has(#feedView.active .service-ui) :is(#mainContent,.workspace,.workspace-ma
 @media(min-width:1001px){#feedView .service-ui .hn-canvas .map-price-mode{bottom:128px}}
 
 
-#feedView .service-ui[data-sheet=list] .hn-stage:has(.hn-compare-restore:not([hidden])) .hn-float{visibility:hidden}
 
 #feedView .service-ui .hn-service-card .card-topline{flex-wrap:wrap}
 #feedView .service-ui .hn-service-card .card-schedule{grid-template-columns:1fr 1fr}

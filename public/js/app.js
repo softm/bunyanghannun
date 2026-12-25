@@ -157,7 +157,13 @@ async function init() {
   const views=root.querySelector('.hn-views');
   views.querySelector('[data-view=rows] span').textContent='표형';
   views.querySelector('[data-view=rows]').setAttribute('aria-label','표형');
-  root.querySelector('.hn-panel').append(document.getElementById('comparisonTray'));
+  explorer.mountOverlay(root,()=>{
+    if(state.sharedCompare||!window.confirm("비교함을 비울까요? 관심 단지는 유지됩니다."))return;
+    state.compared=[];
+    persistJson(STORAGE.compared,state.compared);
+    renderFeed();
+    renderSaved();
+  });
   const pin=()=>{if(root.dataset.mode==='map'&&root.dataset.sheet==='focus'&&matchMedia('(max-width:1000px)').matches)common.ui.setSheet('split')};
   els.searchForm.addEventListener('submit',pin);
   els.searchInput.addEventListener('input',pin);
@@ -675,9 +681,6 @@ function renderTray(){
    const notice=state.notices.find(n=>n.id===b.dataset.compareNotice);
    if(notice)b.setAttribute("aria-label",notice.title+(active?" 비교함에서 빼기":" 비교함 담기"));
  }
- const tray=document.getElementById("comparisonTray");tray.hidden=!selected.length||!!state.sharedCompare;
- document.getElementById("trayCount").textContent="비교함 "+selected.length+"/4";
- document.getElementById("trayNames").textContent=selected.map(n=>n.title).join(" · ");
  document.getElementById("compareNav").textContent="비교함"+(selected.length?" "+selected.length:"");
  explorer?.updateTray(state.sharedCompare?[]:selected.map(n=>({id:n.id,name:n.title})));
 }

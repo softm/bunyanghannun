@@ -634,10 +634,6 @@ body:has(#feedView.active[data-mode=full]) {overflow:hidden}
 #mapSheet .map-result-row{display:flex;align-items:center;gap:5px;clear:both}
 #mapSheet .map-result-row button:first-child{float:none;text-align:left;width:auto;flex:1;font-size:13px}
 #mapSheet .map-result-row button.map-add-compare{flex:none;width:auto;font-size:12px;padding:5px}
-#feedView .comparison-tray{grid-column:1/-1;grid-row:4;display:flex;align-items:center;gap:10px;padding:6px 12px;background:white;border-top:1px solid #dbe5e2;min-width:0}
-#feedView .comparison-tray[hidden]{display:none}
-.comparison-tray strong{white-space:nowrap;font-size:13px}.comparison-tray span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
-.comparison-tray button{margin-left:auto;background:#087f73;color:#fff;border:0;border-radius:7px;min-height:35px;padding:5px 11px;cursor:pointer;font-weight:750}
 #listGrabber{display:none}
 #feedView #detailDialog[open]{grid-column:3;grid-row:3;position:relative;inset:auto;margin:0;width:100%;max-width:none;max-height:none;height:100%;min-width:0;overflow:auto;border:0;border-left:1px solid #dce7e3;border-radius:0;box-shadow:none;background:white;z-index:1}
 #feedView #detailDialog .dialog-shell{padding:12px}
@@ -658,7 +654,6 @@ body:has(#feedView.active[data-mode=full]) {overflow:hidden}
 #feedView[data-mode=list] #listingScroll{overflow:visible;min-height:180px}
 #feedView[data-mode=list] .notice-grid{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
 #feedView[data-mode=list] .table-mode{grid-template-columns:1fr}
-#feedView[data-mode=list] .comparison-tray{position:sticky;bottom:var(--adfit-bottom-ad-space,0px);z-index:10}
 #feedView[data-mode=full] .atlas{position:fixed;inset:0 0 var(--adfit-bottom-ad-space,0px);z-index:80;height:auto;min-height:0}
 #mainContent:has(#feedView.active) .hero-shell{display:none}
 #mainContent:has(#feedView.active) .side-panel{display:none}
@@ -681,8 +676,6 @@ body:has(#feedView.active[data-mode=full]) {overflow:hidden}
  #feedView .listing{grid-column:1;grid-row:4;border:1px solid #c7d9d1;border-radius:12px 12px 0 0;padding:0 9px 5px;box-shadow:0 -3px 12px #102f4520;height:var(--sheet-drag-height,100px)}
  #feedView[data-sheet-level="1"] .listing{height:var(--sheet-drag-height,clamp(207px,31dvh,285px))}
  #feedView[data-sheet-level="2"] .listing{height:var(--sheet-drag-height,clamp(260px,53dvh,480px))}
- #feedView .comparison-tray{grid-row:5;min-height:36px;padding:3px 10px}
- .comparison-tray span{display:none}
  #listGrabber{display:flex;align-items:center;justify-content:center;gap:6px;min-height:26px;flex:none;width:100%;border:0;background:white;color:#52746b;touch-action:none;cursor:ns-resize;font-size:11px}
  #listGrabber span{height:4px;width:29px;background:#a4bfb5;border-radius:4px}
  #feedView[data-sheet-level="0"]:not([data-mode=list]) .listing-tools,#feedView[data-sheet-level="0"]:not([data-mode=list]) #listingScroll{display:none}
@@ -690,7 +683,6 @@ body:has(#feedView.active[data-mode=full]) {overflow:hidden}
  #feedView .listing .sort-control{width:45%}
  #feedView[data-mode=list] .listing{height:auto;border-radius:0}
  #feedView[data-mode=list] #listGrabber{display:none}
- #feedView[data-mode=list] .comparison-tray{bottom:calc(64px + var(--safe-bottom) + var(--adfit-bottom-ad-space,0px))}
  #mapTools{top:6px;gap:4px;left:6px;right:6px}
  #mapTools button{width:37px;height:37px;min-height:37px}#mapTools svg{width:19px;height:19px}
  #mapTools .minus{top:41px}#mapTools .layers{top:82px}
@@ -736,7 +728,6 @@ html:has(#feedView.active){scroll-behavior:auto;scroll-padding-top:76px}
  body:has(#feedView.active[data-mode=list])>#mainContent{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding:12px 0}
  body:has(#feedView.active[data-mode=list])>.bottom-nav{position:relative;flex:none;inset:auto}
  body:has(#feedView.active[data-mode=list])>.site-footer{display:none}
- #feedView[data-mode=list] .comparison-tray{position:static}
  #feedView[data-mode=list] #listingScroll{padding-bottom:12px}
  #feedView[data-mode=list] .notice-card,#feedView[data-mode=list] .notice-table tr{scroll-margin:8px}
 }
@@ -764,25 +755,13 @@ html:has(#feedView.active){scroll-behavior:auto;scroll-padding-top:76px}
 #feedView[data-mode=full] .atlas{background:#dce8ed;overflow:hidden}
 #estateMap{width:100%}
 
-/* Shared 0.4.35 controls, scoped to the existing sale explorer. No shared
+/* Shared 0.4.36 controls, scoped to the existing sale explorer. No shared
    workspace shell: the PC grid and three-level mobile sheet remain unchanged. */
 #toggleAdvanced,.list-mode-controls button{display:inline-flex;align-items:center;justify-content:center;gap:4px}
 #toggleAdvanced svg,.list-mode-controls svg{width:17px;height:17px;flex:none}
 .hn-filter-dialog{--hn-primary:#087f73;--hn-text:#173f35;font-family:inherit}
 .hn-filter-dialog #advancedFilters{max-height:none;overflow:visible;margin:0}
 .hn-filter-dialog .condition-grid input{max-width:100%;min-width:0}
-#commonCompareOverlay{position:absolute;inset:0;z-index:4;pointer-events:none;background:transparent;overflow:visible;isolation:auto;font:inherit;--hn-primary:#087f73}
-#commonCompareOverlay :is(.hn-compare-tray,.hn-compare-restore){pointer-events:auto}
-#commonCompareOverlay .hn-compare-tray{background:#174d46;top:54px;bottom:auto;left:8px;width:min(320px,calc(100% - 65px));max-height:calc(100% - 65px);overflow:auto}
-#commonCompareOverlay .hn-compare-restore{top:54px;bottom:auto;left:8px;transform:none;writing-mode:horizontal-tb;width:auto;min-height:40px;padding:6px 12px}
-#feedView:not([data-mode=list]) .comparison-tray{display:none}
-#feedView[data-mode=list] #commonCompareOverlay{display:none}
-@media(max-width:850px){
- #feedView[data-detail-open=true] #commonCompareOverlay{display:none}
- #commonCompareOverlay .hn-compare-restore{top:50%;left:0;transform:translateY(-50%);writing-mode:vertical-rl;width:30px;min-height:88px;padding:6px 3px}
- #commonCompareOverlay .hn-compare-tray{top:6px;max-height:calc(100% - 12px)}
-}
-
 #toggleAdvanced{position:relative;overflow:visible}
 @media(max-width:1000px){#toggleAdvanced svg.hn-condition-indicator{
   position:absolute;top:-4px;right:-4px;pointer-events:none;box-sizing:border-box;

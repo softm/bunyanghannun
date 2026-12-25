@@ -44,7 +44,7 @@ export function setupExplorer({refreshMap, closeDetail, onCompare}) {
   const resize=()=>{measure();setLevel(level);};window.addEventListener("resize",resize);window.visualViewport?.addEventListener("resize",measure);
   const observer=new ResizeObserver(measure);for(const node of [document.querySelector(".app-header"),document.querySelector(".data-banner"),document.querySelector(".view-tabs"),document.querySelector(".bottom-nav")])if(node)observer.observe(node);
   new MutationObserver(()=>{setLevel(level);measure();}).observe(feed,{attributes:true,attributeFilter:["data-mode","hidden"]});
-  for(const id of ["openCompareTray","compareNav","mobileCompareNav"])document.getElementById(id).addEventListener("click",onCompare);
+  for(const id of ["compareNav","mobileCompareNav"])document.getElementById(id).addEventListener("click",onCompare);
   const toggle=document.getElementById("toggleAdvanced"),advanced=document.getElementById("advancedFilters");
   advanced.hidden=false;
   const filter=mountFilterPopup({content:advanced,title:"분양 상세 조건",closeLabel:"닫기"});
@@ -62,14 +62,12 @@ export function setupExplorer({refreshMap, closeDetail, onCompare}) {
     button.setAttribute("aria-label",label);button.title=label;
     button.prepend(mapIcon(document,button.dataset.listStyle==="cards"?"cards":"rows"));
   }
-  const trayHost=document.createElement("div");
-  trayHost.id="commonCompareOverlay";trayHost.dataset.hannunMap="";
-  document.querySelector("#feedView .atlas").append(trayHost);
-  const tray=mountCompareTray(trayHost,{onOpen:onCompare,label:"관심 단지 비교함"});
-  new MutationObserver(()=>{
-    if(feed.dataset.detailOpen==="true"||feed.hidden)tray.collapse();
-  }).observe(feed,{attributes:true,attributeFilter:["data-detail-open","hidden"]});
+  let tray;
+  function mountOverlay(root,onClear){
+    tray=mountCompareTray(root,{limit:4,onOpen:onCompare,onClear});
+    new MutationObserver(()=>{if(feed.hidden)tray.collapse()}).observe(feed,{attributes:true,attributeFilter:["hidden"]});
+  }
   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&feed.dataset.detailOpen==="true"&&!document.querySelector("dialog:modal")){e.preventDefault();e.stopImmediatePropagation();closeDetail();}},true);
   setLevel(0);measure();
-  return {setConditions(value){active=value;sync();},measure,setLevel,closeFilters:()=>filter.close(),updateTray:items=>{tray.update(items);if(feed.dataset.detailOpen==="true")tray.collapse();},expandForResults(){if(mobile()&&level===0)setLevel(1);}};
+  return {setConditions(value){active=value;sync();},measure,setLevel,closeFilters:()=>filter.close(),mountOverlay,updateTray:items=>tray?.update(items),expandForResults(){if(mobile()&&level===0)setLevel(1);}};
 }

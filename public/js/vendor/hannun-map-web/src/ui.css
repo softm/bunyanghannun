@@ -969,3 +969,13 @@ button[data-filter-count]:not([data-filter-count="0"]){background:#a9f0e7!import
 [data-service-workspace] .hn-list .hn-service-card:not(tr) .hn-row:has(>:nth-child(2)){padding-inline:0!important}
 [data-service-workspace] .hn-list .hn-service-card:not(tr) .hn-row:has(>:nth-child(2))>:first-child{box-sizing:border-box;width:100%;padding-inline:32px 74px!important;min-height:30px}
 [data-service-workspace] .hn-list .hn-service-card:not(tr) .hn-service-add:before{pointer-events:none}
+
+/* Keep the collapsed comparison tab clear of the workspace's left map controls. */
+@media(max-width:1000px){
+ [data-hannun-map][data-layout=workspace][data-mode=map] > .hn-compare-restore{left:auto;right:0;top:max(48%,min(200px,65%));border-radius:14px 0 0 14px}
+ [data-hannun-map][data-layout=workspace][data-mode=map] > .hn-compare-tray{left:auto;right:0;border-radius:18px 0 0 18px}
+}
+[data-hannun-map][data-layout=workspace] > .hn-compare-tray{grid-template-columns:minmax(0,1fr);max-height:calc(100% - 100px);overflow:auto}
+@media(max-width:1000px){
+ [data-layout=workspace][data-profile=hannun][data-mode=map]:not([data-sheet=focus]):has(> .hn-compare-restore:not([hidden])) .hn-float{right:38px;max-width:calc(100% - 46px)}
+}
