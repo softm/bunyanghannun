@@ -1,7 +1,7 @@
 import {mapIcon} from './icons.mjs'
 
 // The service owns membership, persistence and the full comparison dialog.
-export function mountCompareTray(root,{onOpen,onClear,label='비교함'}={}){
+export function mountCompareTray(root,{onOpen,onClear,label='비교함',limit}={}){
   if(!root?.ownerDocument||typeof onOpen!=='function')throw new TypeError('root and onOpen required')
   const doc=root.ownerDocument,win=doc.defaultView
   const node=doc.createElement('aside');node.className='hn-compare-tray';node.setAttribute('aria-label',label)
@@ -40,7 +40,7 @@ export function mountCompareTray(root,{onOpen,onClear,label='비교함'}={}){
     const old=new Set(items.map(x=>x.id));items=Array.isArray(next)?next.map(x=>({id:String(x.id),name:String(x.name??''),badge:String(x.badge??'')})):[]
     if(items.some(x=>!old.has(x.id))&&!detail()&&!mobile())expanded=true
     if(!items.length)expanded=false
-    title.textContent='담은 장소 '+items.length+'곳'
+    title.textContent=Number.isInteger(limit)&&limit>0?label+' '+items.length+'/'+limit:'담은 장소 '+items.length+'곳'
     names.replaceChildren(...items.map(x=>{const box=create('span','hn-compare-item');if(x.badge)box.append(create('b','hn-compare-badge',x.badge));const name=create('span','hn-compare-name',x.name);name.title=x.name;box.append(name);return box}))
     sync()
   }

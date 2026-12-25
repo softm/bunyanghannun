@@ -1,5 +1,5 @@
 {
-  "version": "0.4.35",
+  "version": "0.4.36",
   "publicExports": [
     "armNavigationFallback",
     "buildReverseResult",
@@ -97,8 +97,8 @@
   "files": {
     "package.json": {
       "bytes": 559,
-      "sha256": "b0e61facf4706727d4fa2befb38779d6cd7b36ac77f70da529d41d5ec94a90af",
-      "gitBlob": "54b2d42a33e0209f6c139234afa8ca5ac4f1cfdb"
+      "sha256": "727f3e7257e243ba420584ab64b5a9b252719f2e013b3b93fffee288ff27e484",
+      "gitBlob": "7204e65d3dc6e6a82e50f7941a4d692abf8f705c"
     },
     "src/collection-share.mjs": {
       "bytes": 6729,
@@ -106,9 +106,9 @@
       "gitBlob": "ff417901b174530df41a5e91ae51860969ea288f"
     },
     "src/compare-tray.mjs": {
-      "bytes": 3867,
-      "sha256": "80da531f41934cae8c504864aeaba5569fc45b3f6f861a7c3db180fd63caedc7",
-      "gitBlob": "f0ec210925586734bf38d4dd83e449acbd1eea96"
+      "bytes": 3939,
+      "sha256": "bb5d614575934283918e4e9ea8e3a61c8cfa59482269cdaa09228c24b9a571cb",
+      "gitBlob": "0a41c5e24dee13886272338e22c0e4baefc5d3d5"
     },
     "src/comparison-workspace.mjs": {
       "bytes": 7371,
@@ -256,9 +256,9 @@
       "gitBlob": "0da8302dfba18fa491b0b0beac9a16b954b62fc8"
     },
     "src/ui.css": {
-      "bytes": 88772,
-      "sha256": "79f86c06e5c9fc8ec06fbd6e1c49909d09491b4dfec773000790674693d78c22",
-      "gitBlob": "8af54f0e0202d6aa17a2f71799c233f1ef937f76"
+      "bytes": 89507,
+      "sha256": "131880644105019c6f3693d40996a5931d570c34f9b241d108a71d0c05eeff26",
+      "gitBlob": "0d31ffcfb946fcafd4ecee112cc9d47c9224468b"
     },
     "src/ui.mjs": {
       "bytes": 45571,
