@@ -1,11 +1,12 @@
 {
-  "version": "0.4.42",
+  "version": "0.4.43",
   "publicExports": [
     "armNavigationFallback",
     "buildReverseResult",
     "canCollapseToolbar",
     "clearCollectionShareUrl",
     "contains",
+    "createCollectionMenu",
     "createCollectionShareUrl",
     "createDataLoader",
     "createDirectionsProvider",
@@ -98,13 +99,13 @@
   "files": {
     "package.json": {
       "bytes": 559,
-      "sha256": "27cd72c595cfa3fd46aae025c1d2efacdcaede21db143e41043e4c37f91015bf",
-      "gitBlob": "c935a9929fdd75675f232c2fd483fc69913e8509"
+      "sha256": "a677df5328680dc2a6e50fb8344386fe7ac83f1fc04d8040ee9de9bcada1788c",
+      "gitBlob": "3e8a1c83611c8eddbd0bf2fe764f2ef6ca33de98"
     },
     "src/care-tools.mjs": {
-      "bytes": 5644,
-      "sha256": "d2dc764d0c4e4fa6c0f047f4ea638d7c4d876130fc98a6f68bd164b991a22082",
-      "gitBlob": "a267300aa32320952cb6266be3dbd9cbd7c80450"
+      "bytes": 5873,
+      "sha256": "462ac7c5061171f3c4ab3abbe5d7b1dd40d45895080a320067c4fa3ff32476b0",
+      "gitBlob": "14e882cc3006a4204860d00c4d97a9fe853f2158"
     },
     "src/collection-share.mjs": {
       "bytes": 6729,
@@ -117,9 +118,9 @@
       "gitBlob": "a4a2de10ba94145488910ee20c35afe58047f284"
     },
     "src/comparison-workspace.mjs": {
-      "bytes": 7841,
-      "sha256": "a861e7040b471d3b301ba206d18f6e864e692358bef367dd7752762b7d172d9e",
-      "gitBlob": "d3e78f10257cb436764ee71a50c9c4e63d202a99"
+      "bytes": 8714,
+      "sha256": "ff2a2bc4871fe9fa9ad0084003007976f2b0f7f3558551596ee68ff929b7898e",
+      "gitBlob": "0efde5e10017c569749cc1846c19452ad8bb5e92"
     },
     "src/controller.mjs": {
       "bytes": 8104,
@@ -162,14 +163,14 @@
       "gitBlob": "2070338ec9da50e0aea414c2dca192bb2685f5cd"
     },
     "src/icons.mjs": {
-      "bytes": 2538,
-      "sha256": "34125a4985223304aa97ca08c3a91c16e1571b39a407b74828870574481703e6",
-      "gitBlob": "d1abc86f3cc57b235d301f6c2b1cc9fcd8ebbcc4"
+      "bytes": 2611,
+      "sha256": "a7534a615e0c0679a4c306453c85595aa41c959e8d81d55e6e90a34576060340",
+      "gitBlob": "0a2fd0366bdbbfcc1d141c1a9d3129916ad81fdb"
     },
     "src/index.mjs": {
-      "bytes": 1858,
-      "sha256": "6848f646432ccb475fe1fda8a80f1592d1285ed8dd00ff1fa99430e033843c8f",
-      "gitBlob": "14cc537ba6be1ac243c3731c2a2a1a622210f25f"
+      "bytes": 1879,
+      "sha256": "8c03b92f09dc0f02e27631b42057a3d77f3b5b3ad0b6236e89273ca23a258188",
+      "gitBlob": "a8d343764c98c1544b66c40877071521f3dcb637"
     },
     "src/interaction.mjs": {
       "bytes": 1169,
@@ -247,9 +248,9 @@
       "gitBlob": "bda8fce1ae5d4b4e5717f5669b4cad63c57ffd3a"
     },
     "src/service-workspace.mjs": {
-      "bytes": 17856,
-      "sha256": "67a50eb94991c576221cde57202c3ede32890461ddcaebb2cd0bd09ba710a8b9",
-      "gitBlob": "45432353b2fb8a0d01716b57c856192f0bf7709a"
+      "bytes": 18811,
+      "sha256": "1a5504c1a679f8b6747c9dbedce427bd568cf475993c295bd53e03d4d8dc8c8c",
+      "gitBlob": "65ca3c414566c32d40f19517078302d86e0e1c32"
     },
     "src/session.mjs": {
       "bytes": 2578,
@@ -262,14 +263,14 @@
       "gitBlob": "0da8302dfba18fa491b0b0beac9a16b954b62fc8"
     },
     "src/ui.css": {
-      "bytes": 103195,
-      "sha256": "e9d85ca40725aa711c56035507c946aab67e1295b8ac8a0a7a406e1e60ede345",
-      "gitBlob": "882dd437ae9fe28f9a232b44083fb53d27fcf346"
+      "bytes": 103674,
+      "sha256": "6d55fa86530d1007384cf795fc33f9101e5160309882b8cdb07f29e08d5d0b52",
+      "gitBlob": "53733b3a42812d3b5979d773ba87ca0071110f45"
     },
     "src/ui.mjs": {
-      "bytes": 46099,
-      "sha256": "f46c98a18c46fb3c3d5d4217cf25b6c70cf870306179967e02ba3f6ee64c6a18",
-      "gitBlob": "e4955c73f85374afd6ccdce6145f3cee2ba6b0ff"
+      "bytes": 46393,
+      "sha256": "17a1640c4c540d565b904ee2291fea555ebcc69694457cb6518d554bae375cd0",
+      "gitBlob": "a5a22b8d1d2e74c2bb44792f90de917720e5d743"
     },
     "src/visit-route.mjs": {
       "bytes": 15631,

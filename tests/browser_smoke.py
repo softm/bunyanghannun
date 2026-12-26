@@ -121,6 +121,19 @@ try:
             assert collections()==[['a'],['a']]
             heart.click()
             assert collections()==[[],['a']]
+            nav=page.locator('.hn-header .service-bar button:visible,.hn-bottomnav button:visible')
+            fav=nav.filter(has_text='즐겨찾기')
+            fav.click()
+            tabs=page.locator('.hn-care-tabs button')
+            expect(tabs).to_have_text(['즐겨찾기 0','비교함 1'])
+            expect(tabs.first).to_have_attribute('aria-pressed','true')
+            nav.filter(has_text='비교함').click()
+            expect(tabs.last).to_have_attribute('aria-pressed','true')
+            expect(page.locator('#noticeGrid [data-card-id="a"]')).to_be_visible()
+            fav.click()
+            expect(tabs.first).to_have_attribute('aria-pressed','true')
+            nav.filter(has_text='분양찾기').click()
+            assert collections()==[[],['a']]
             heart.click()
             page.locator('#noticeGrid [data-card-id="a"] [data-add-compare]').click()
             assert collections()==[['a'],[]]

@@ -1117,3 +1117,9 @@ dialog.hn-care-filter>button{flex:none}
 [data-care-layout] .hn-list :is(.hn-row-favorite,[data-service-action=favorite])[aria-pressed=true]::before{content:'♥';color:#b02e49}
 [data-care-layout] .hn-row-wrap .hn-row-favorite{z-index:3}
 [data-care-layout][data-results=rich][data-mode=list][data-view=cards] .hn-row-wrap:has(.hn-card-photo) .hn-row-action[data-hn-action=compare][aria-pressed=true]{box-shadow:0 0 0 2px white}
+
+/* Collection tabs use the same symbols as the card controls. */
+[data-care-layout] :is(.hn-care-tabs,.hn-saved-tabs) button[data-collection]::before{margin-right:3px;font-size:1.1em;line-height:1}
+[data-care-layout] button[data-collection=favorites]::before{content:"♡"}
+[data-care-layout] button[data-collection=favorites][aria-pressed=true]::before{content:"♥"}
+[data-care-layout] button:is([data-collection=comparison],[data-collection=compared])::before{content:"＋"}
