@@ -1,3 +1,4 @@
+import {mountCareTools} from './care-tools.mjs';
 import {mountMapUI} from './ui.mjs';
 
 // Service data, marker rendering, original form listeners and per-card actions
@@ -9,7 +10,7 @@ import {mapIcon} from './icons.mjs';
 export function mountServiceWorkspace({host,title,canvas,list,input,filters,detail,select,close,
   controls,menu,compare,saved,workspace,map,refresh,modeChanged,viewChanged,searchForm,
   rowSelector,actionSelector,initialView,header,footer,history=false,onScrollSelect,shortcuts=[],actions=[],findLabel='찾기',
-  compareSelector,favoriteSelector,shareKeys=[],onBack,info,extraMenu=[]}) {
+  compareSelector,favoriteSelector,shareKeys=[],onBack,info,extraMenu=[],care}) {
   const q=(node,selector)=>node.querySelector(selector);
   const mobile=matchMedia('(max-width:1000px)');
   const home={listParent:list.parentNode,listNext:list.nextSibling,detailParent:detail.parentNode,detailNext:detail.nextSibling};
@@ -34,7 +35,8 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
   document.body.append(filterDialog);
   filterDialog.append(done);
   function filter(){
-    if(!mobile.matches||root.dataset.mode==='list'){filters.querySelector('select,button,input')?.focus();return}
+    if(care&&!filterDialog.contains(filters))filterDialog.insertBefore(filters,done);
+    if(!care&&(!mobile.matches||root.dataset.mode==='list')){filters.querySelector('select,button,input')?.focus();return}
     filterDialog.showModal();
   }
   button('필터',filter);
@@ -45,6 +47,15 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
   const heading=document.createElement('strong');
   heading.textContent='검색 조건';
   filterDialog.prepend(heading);
+  if(care){
+    filterDialog.classList.add('hn-care-filter');
+    const dismiss=document.createElement('button');
+    dismiss.type='button';dismiss.textContent='×';dismiss.setAttribute('aria-label','검색 조건 닫기');
+    dismiss.onclick=()=>filterDialog.close();heading.append(dismiss);
+    filterDialog.addEventListener('close',()=>{
+      if(!signal.aborted&&(!mobile.matches||root.dataset.mode==='list'))q(root,'.hn-sidebar-controls').append(filters);
+    });
+  }
   const jump=selector=>{
     filter();
     const field=filters.querySelector(selector);
@@ -177,6 +188,8 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
   scroller.append(list);
   root.classList.add('service-ui');
   root.dataset.serviceWorkspace='true';
+  if(care)root.dataset.care='true';
+  const careTools=care?mountCareTools({root,care,title,signal,compare}):null;
   const detailObserver=new MutationObserver(refreshActions);
   detailObserver.observe(detail,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-pressed','disabled','hidden','open'],characterData:true});
   refreshActions();
@@ -243,6 +256,8 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
   function sync(rows,selected){
     const nodes=[...list.querySelectorAll(rowSelector)];
     nodes.forEach(decorate);
+    careTools?.update(rows,nodes);
+    if(care)done.textContent=(care.count?.()??rows.length).toLocaleString('ko-KR')+'건 결과 보기';
     status.textContent=info?.()||((root.dataset.workspace==='saved'?saved.label:findLabel)+' · '+rows.length.toLocaleString('ko-KR')+'건');
     list.toggleAttribute('data-saved-cards',root.dataset.workspace==='saved');
     list.querySelector(':scope > .hn-service-empty')?.remove();

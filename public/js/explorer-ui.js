@@ -64,7 +64,7 @@ export function setupExplorer({refreshMap, closeDetail, onCompare}) {
   }
   let tray;
   function mountOverlay(root,onClear){
-    tray=mountCompareTray(root,{limit:4,onOpen:onCompare,onClear});
+    tray=mountCompareTray(root,{care:true,limit:4,onOpen:onCompare,onClear});
     new MutationObserver(()=>{if(feed.hidden)tray.collapse()}).observe(feed,{attributes:true,attributeFilter:["hidden"]});
   }
   document.addEventListener("keydown",e=>{if(e.key==="Escape"&&feed.dataset.detailOpen==="true"&&!document.querySelector("dialog:modal")){e.preventDefault();e.stopImmediatePropagation();closeDetail();}},true);

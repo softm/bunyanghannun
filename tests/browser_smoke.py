@@ -103,8 +103,6 @@ try:
             page.locator('#noticeGrid [data-card-id="a"] [data-add-compare]').click()
             tray=page.locator(".service-ui > .hn-compare-tray")
             expect(tray.locator(".hn-compare-item")).to_have_count(1)
-            if width == 390:
-                page.locator(".service-ui > .hn-compare-restore").click()
             expect(tray).to_be_visible()
             expect(tray).to_have_css("position","absolute")
             expect(page.locator(".hn-compare-count")).to_have_text("비교함 1/4")
