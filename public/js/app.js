@@ -1,5 +1,6 @@
-import {toggleCollectionId} from './vendor/hannun-map-web/src/comparison-workspace.mjs';
+import {createComparisonView,toggleCollectionId} from './vendor/hannun-map-web/src/comparison-workspace.mjs';
 import {mountWorkspace} from './workspace.js';
+const cardView=createComparisonView(n=>n.id), choiceView=createComparisonView();
 let common, savedKind='favorites';
 function noticeRecord(n){
   return {id:String(n.id),name:n.title,address:n.address,summary:formatPriceRange(n),
@@ -215,6 +216,7 @@ async function init() {
   views.querySelector('[data-view=rows]').setAttribute('aria-label','표형');
   explorer.mountOverlay(root,()=>{
     if(state.sharedCompare||!window.confirm("비교함을 비울까요? 관심 단지는 유지됩니다."))return;
+    cardView.reset();choiceView.reset();
     state.compared=[];
     persistJson(STORAGE.compared,state.compared);
     renderFeed();
@@ -524,7 +526,9 @@ function renderFeed() {
   }).filter(n=>(!state.conditions.minPrice||(!n.priceUnitIssue&&Number(n.minPriceTenThousand)>=state.conditions.minPrice))&&
     (!state.conditions.moveInFrom||normaliseMoveIn(n.moveIn)>=state.conditions.moveInFrom)), state.sort);
   atlas ??= createAtlas(openDetail, renderFeed, state.saved, showToast, toggleCompare, id=>!!state.compared?.includes(id));
-  const scoped = common?.ui.root.dataset.workspace==="saved"?(savedKind==="compared"?selectedNotices():state.notices.filter(n=>state.saved.has(n.id))):matches;
+  const saved=common?.ui.root.dataset.workspace==="saved";
+  const compared=cardView.update(selectedNotices(),state.view==='feed'&&saved&&savedKind==='compared');
+  const scoped=saved?(savedKind==='compared'?compared:state.notices.filter(n=>state.saved.has(n.id))):matches;
   const filtered = atlas.update(scoped, JSON.stringify([state.query,state.type,state.phase,state.region,state.conditions,state.district]));
   const visible = filtered.slice(0, state.visibleCount);
   const scroll=document.getElementById("listingScroll"),prevScroll=scroll.scrollTop;
@@ -554,7 +558,8 @@ function renderSaved() {
 function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.has(n.id)))){
   const panel=document.getElementById("comparisonPanel"),choices=document.getElementById("compareChoices"),table=document.getElementById("compareTable");
   const shared=state.sharedCompare,shareButton=document.getElementById("shareCompare"),status=document.getElementById("sharedCompareStatus");
-  panel.hidden=!shared&&!saved.length&&!state.compared.length;shareButton.disabled=true;
+  const visibleIds=choiceView.update(state.compared,!shared&&state.view==='saved');
+  panel.hidden=!shared&&!saved.length&&!visibleIds.length;shareButton.disabled=true;
   for(const id of ["saveCompareImage","shareCompareImage"])document.getElementById(id).disabled=true;
   document.getElementById("compareShareFallback").hidden=true;
   document.getElementById("exitSharedCompare").hidden=!shared;status.hidden=!shared;
@@ -562,9 +567,9 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
   // Comparison membership is independent. Keep missing IDs until explicitly removed.
   const selected=shared?shared.ids.map(id=>state.notices.find(n=>n.id===id)).filter(Boolean):selectedNotices();
   const candidates=[...saved];
-  if(!shared)for(const id of state.compared){
+  if(!shared)for(const id of visibleIds){
     if(!state.saved.has(id)||!saved.some(n=>n.id===id)){
-      candidates.push(selected.find(n=>n.id===id)||{id,title:'현재 공고에서 확인할 수 없는 단지 ('+id+')'});
+      candidates.push(state.notices.find(n=>n.id===id)||{id,title:'현재 공고에서 확인할 수 없는 단지 ('+id+')'});
     }
   }
   if(shared)status.textContent="공유받은 비교표 · 최신 공고 기준 · 내 관심 단지는 변경되지 않습니다."+ (selected.length<shared.ids.length?" · "+(shared.ids.length-selected.length)+"건은 현재 공고에서 미확인":"");
@@ -1181,6 +1186,7 @@ function setInitialView() {
 function setView(view, options = {}) {
   if (!["feed", "calendar", "saved", "prepare"].includes(view)) view = "feed";
   if(view!==state.view&&els.detailDialog?.open)els.detailDialog.close();
+  if(view!==state.view){cardView.reset();choiceView.reset()}
   state.view = view;
   // Keep native status and install controls reachable with either header.
   const menu = document.querySelector("#feedView .hn-menu");

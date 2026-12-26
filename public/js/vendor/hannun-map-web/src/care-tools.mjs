@@ -26,7 +26,12 @@ export function mountCareTools({root,care,title,signal,compare}){
   const summary=el('div','hn-care-summary')
   const facts=el('div','hn-care-stats')
   let current=[]
-  const shareList=action('목록 공유',()=>share(title+' · 표시된 목록 '+current.length+'건',current))
+  const included=()=>{
+    if(root.dataset.workspace!=='saved'||care.savedKind?.()!=='compared')return current
+    const ids=new Set(care.compared().map(r=>String(r.id)))
+    return current.filter(r=>ids.has(String(r.id)))
+  }
+  const shareList=action('목록 공유',()=>share(title+' · 표시된 목록 '+included().length+'건',included()))
   summary.append(facts,shareList)
   tools.after(summary)
   const planner=mountVisitPlanner(document)
@@ -74,7 +79,7 @@ export function mountCareTools({root,care,title,signal,compare}){
     pairs.find(v=>v.item.id===from)?.node?.querySelector('.hn-order-handle')?.focus()
   }
   const openCompare=action('비교하기',compare)
-  saved.append(openCompare,action('경로탐색',()=>route(current)),action('보고서',()=>report(current)))
+  saved.append(openCompare,action('경로탐색',()=>route(included())),action('보고서',()=>report(included())))
   if(care.switchSaved){
     const tabs=el('div','hn-care-tabs')
     const choice=(id,label)=>action(label,()=>care.switchSaved(id))
@@ -105,8 +110,16 @@ export function mountCareTools({root,care,title,signal,compare}){
       tabs.firstChild.setAttribute('aria-pressed',String(!compareTab))
     }
     pairs=current.map((item,i)=>({item,node:nodes[i],source:rows[i]}))
+    const selected=active&&care.savedKind?.()==='compared'?new Set(care.compared().map(r=>String(r.id))):null
     for(const {item,node,source} of pairs){
       if(!node)continue
+      const removed=selected&&!selected.has(String(item.id))
+      node.toggleAttribute('data-comparison-removed',!!removed)
+      const toggle=node.querySelector('[data-service-action=compare]')
+      if(removed&&toggle){
+        toggle.title='비교함에 다시 담기'
+        toggle.setAttribute('aria-label',item.name+' 비교함에 다시 담기')
+      }
       node.querySelector('.hn-order-handle')?.remove()
       delete node.dataset.hnOrderId
       if(!active||node.tagName==='TR')continue
@@ -122,8 +135,8 @@ export function mountCareTools({root,care,title,signal,compare}){
     facts.replaceChildren(...[['표시',rows.length+'건'],...stats].map(([label,value])=>{
       const cell=el('span','',label+' ');cell.append(el('b','',value));return cell
     }))
-    shareList.disabled=!rows.length
-    shareList.title='현재 표시된 '+rows.length+'건 공유'
+    shareList.disabled=!included().length
+    shareList.title='선택된 '+included().length+'건 공유'
   }
   return {update}
 }

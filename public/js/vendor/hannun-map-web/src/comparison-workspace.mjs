@@ -3,10 +3,42 @@ import {createThumbnail} from './detail-tools.mjs'
 import {createSavedOrderHandle} from './saved-order.mjs'
 import {mapIcon} from './icons.mjs'
 
+// Only the visible order is retained. The host's live collection remains the
+// sole source of truth for persistence, counts, sharing, and limits.
+export function createComparisonView(key=value=>value){
+ let rows=new Map()
+ function reset(){rows.clear();removed.clear()}
+ function update(items,active=true){
+   const live=new Map(Array.from(items,item=>[key(item),item]))
+   if(!active){reset();return [...live.values()]}
+   const pending=[...rows].some(([id])=>!live.has(id))
+   const restored=[...live.keys()].some(id=>removed.has(id))
+   if(!pending&&!restored)rows=live
+   else for(const [id,item] of live)rows.set(id,item)
+   removed=new Set([...rows.keys()].filter(id=>!live.has(id)))
+   return [...rows.values()]
+ }
+ let removed=new Set()
+ return {update,reset}
+}
+const tableViews=new WeakMap()
+
 // Semantic table keeps a fixed attribute column and facility headers. Domain
 // values, links, comparison limits and persistence are supplied by the host.
-export function renderComparisonTable(host,{items=[],fields=[],showDifferences=false,briefing,image,id=row=>row.id,name=row=>row.name,badge=()=>'',onRemove,onSelect,onMove,empty='비교할 장소를 담아 주세요.',valueText=v=>v==null||String(v).trim()===''?'정보 없음':String(v)}={}){
+export function renderComparisonTable(host,{items=[],fields=[],showDifferences=false,briefing,image,id=row=>row.id,name=row=>row.name,badge=()=>'',onRemove,onRestore,onSelect,onMove,empty='비교할 장소를 담아 주세요.',valueText=v=>v==null||String(v).trim()===''?'정보 없음':String(v)}={}){
  if(!host?.ownerDocument)throw TypeError('comparison host required')
+ const activeIds=new Set(items.map(id))
+ const dialog=host.closest?.('dialog')
+ if(onRestore&&dialog){
+   let view=tableViews.get(host)
+   if(!view){
+     view=createComparisonView(id)
+     tableViews.set(host,view)
+     dialog.addEventListener('close',()=>{if(!dialog.open)view.reset()})
+   }
+   if(!dialog.open)view.reset()
+   items=view.update(items)
+ }
  const doc=host.ownerDocument,scroll=[host.scrollLeft,host.scrollTop]
  const el=(tag,cls,txt)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(txt!=null)n.textContent=String(txt);return n}
  host.classList.add('hn-comparison-scroll');host.setAttribute('tabindex','0')
@@ -20,8 +52,17 @@ export function renderComparisonTable(host,{items=[],fields=[],showDifferences=f
    const title=el(onSelect?'button':'strong','hn-comparison-title',label)
    if(onSelect){title.type='button';title.onclick=()=>onSelect(id(item),item)}
    th.append(title)
-   if(onRemove){const remove=el('button','hn-comparison-remove');remove.type='button';remove.setAttribute('aria-label',label+' 비교함에서 빼기');remove.append(mapIcon(doc,'close'),doc.createTextNode(' 빼기'));remove.onclick=()=>onRemove(id(item),item);th.append(remove)}
-   if(onMove){th.dataset.hnOrderId=id(item);th.append(createSavedOrderHandle(doc,{id:id(item),name:label,onMove,getIds:()=>items.map(id),selector:'th[data-hn-order-id]'}))}
+   const removed=!activeIds.has(id(item))
+   if(removed)th.dataset.removed='true'
+   if(onRemove){
+     const remove=el('button','hn-comparison-remove')
+     remove.type='button'
+     remove.setAttribute('aria-label',label+(removed?' 비교함에 다시 담기':' 비교함에서 빼기'))
+     remove.append(mapIcon(doc,removed?'plus':'close'),doc.createTextNode(removed?' 다시 담기':' 빼기'))
+     remove.onclick=()=>(removed?onRestore:onRemove)(id(item),item)
+     th.append(remove)
+   }
+   if(onMove&&!removed){th.dataset.hnOrderId=id(item);th.append(createSavedOrderHandle(doc,{id:id(item),name:label,onMove,getIds:()=>[...activeIds],selector:'th[data-hn-order-id]'}))}
    tr.append(th)
  }
  head.append(tr);table.append(head)
@@ -29,6 +70,7 @@ export function renderComparisonTable(host,{items=[],fields=[],showDifferences=f
  for(const field of fields){
    const row=el('tr'),h=el('th',null,field.label);h.scope='row';row.append(h)
    for(const item of items){const td=el('td'),v=field.value(item)
+     if(!activeIds.has(id(item)))td.dataset.removed='true'
      if(field.render){const child=field.render(v,item,doc);if(child?.nodeType)td.append(child);else td.textContent=valueText(child)}
      else td.textContent=valueText(v)
      row.append(td)
@@ -44,7 +86,7 @@ export function renderComparisonTable(host,{items=[],fields=[],showDifferences=f
    const bar=el('div','hn-diff-bar'),button=el('button',null,'차이만 보기')
    button.type='button'
    const different=body.querySelectorAll('[data-diff=true]').length
-   bar.append(el('strong',null,items.length+'곳 비교 · 다른 항목 '+different+'개'),button)
+   bar.append(el('strong',null,(activeIds.size===items.length?items.length+'곳 비교':activeIds.size+'곳 담김 · '+items.length+'곳 표시')+' · 다른 항목 '+different+'개'),button)
    function apply(only){
      button.setAttribute('aria-pressed',String(only))
      button.textContent=only?'전체 보기':'차이만 보기'
