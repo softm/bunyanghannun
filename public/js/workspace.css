@@ -220,3 +220,12 @@ body:has(#feedView.active .service-ui) :is(#mainContent,.workspace,.workspace-ma
  .service-controls .quick-selects #toggleAdvanced{grid-column:1/-1}
  .service-controls .sort-control #sortSelect{width:100%;min-width:0}
 }
+/* Scroll the full listing instead of shrinking each price and date row to fit. */
+#feedView .service-ui[data-view=cards] .hn-panel>.hn-list{grid-auto-rows:max-content!important;align-content:start}
+#feedView .service-ui .hn-list #noticeGrid .notice-card{flex:none;min-height:max-content!important;height:auto!important;max-height:none!important}
+#feedView .service-ui .hn-list #noticeGrid .notice-card>.notice-open{flex:0 0 auto!important;height:auto!important;min-height:max-content!important;max-height:none!important;display:flex!important;flex-direction:column;align-items:stretch;justify-content:flex-start;padding:12px!important;gap:7px}
+#feedView .service-ui .hn-list #noticeGrid .notice-open>*{flex:none;min-width:0}
+#feedView .service-ui .hn-list #noticeGrid .notice-open>.card-topline{padding-inline:28px 74px;min-height:30px;align-items:center;flex-wrap:wrap}
+#feedView .service-ui .hn-list #noticeGrid .notice-open>h3{min-height:0;line-height:1.4;overflow-wrap:anywhere}
+#feedView .service-ui .hn-list #noticeGrid .notice-open>.card-schedule{grid-template-columns:repeat(2,minmax(0,1fr))}
+#feedView .service-ui .hn-list #noticeGrid .notice-open>.card-area-grid{flex-wrap:wrap}
