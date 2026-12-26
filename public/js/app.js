@@ -654,7 +654,8 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
 async function shareComparison(){
  const b=document.getElementById("shareCompare");if(b.disabled)return;
  const ids=JSON.parse(b.dataset.ids||"[]"),url=comparisonUrl(location.href,ids,state.compareArea,state.compareRadius,state.compareYear,state.compareBand);
- openLinkActions(document,{title:"분양한눈 비교표",url:String(url)});
+ const names=[...document.querySelectorAll("#compareTable [data-compare-open]")].map(el=>el.textContent.trim());
+ openLinkActions(document,{title:["분양한눈 비교표",...names].join(" · "),url:String(url)});
 }
 async function exportCompareImage(share){
  if(document.getElementById("saveCompareImage").disabled)return;
