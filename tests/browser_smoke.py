@@ -115,6 +115,12 @@ try:
             page.locator('.hn-views [data-view=rows]').click()
             expect(page.locator("#noticeGrid table tbody tr")).to_have_count(3)
             page.locator('.hn-views [data-view=cards]').click()
+            expect(page.locator(".hn-bottomnav button")).to_have_count(4)
+            if width==390:
+                page.locator(".hn-bottomnav button").nth(2).click()
+                expect(page.locator(".service-filters #quickRegion")).to_be_visible()
+                page.keyboard.press("Escape")
+                expect(page.locator(".hn-sidebar-controls #quickRegion")).to_be_visible()
             grid=page.locator("#noticeGrid")
             grid.evaluate("""el=>{
               const original=[...el.querySelectorAll('.notice-card')];

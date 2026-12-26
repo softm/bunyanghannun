@@ -229,3 +229,15 @@ body:has(#feedView.active .service-ui) :is(#mainContent,.workspace,.workspace-ma
 #feedView .service-ui .hn-list #noticeGrid .notice-open>h3{min-height:0;line-height:1.4;overflow-wrap:anywhere}
 #feedView .service-ui .hn-list #noticeGrid .notice-open>.card-schedule{grid-template-columns:repeat(2,minmax(0,1fr))}
 #feedView .service-ui .hn-list #noticeGrid .notice-open>.card-area-grid{flex-wrap:wrap}
+
+#feedView .service-ui[data-care-layout] .hn-list #noticeGrid .notice-open>h3{font-size:16px;line-height:1.4;margin:0}
+#feedView .service-ui[data-care-layout][data-view=cards] .hn-list #noticeGrid .notice-open>.card-schedule{display:grid;margin:0;gap:8px;padding:9px}
+#feedView .service-ui[data-care-layout] .hn-list .notice-card .schedule-cell strong{font-size:14px;color:var(--hn-primary);line-height:1.4}
+#feedView .service-ui[data-care-layout][data-view=compact] .hn-list .notice-card .notice-open{gap:3px}
+.service-controls .sort-control{white-space:nowrap}
+@media(max-width:1000px){
+ .service-ui[data-care-layout] .service-controls .quick-selects :is(select,button){border-radius:12px;min-height:40px}
+ .service-ui[data-care-layout] .service-controls #phaseFilters button{border-radius:20px;min-height:36px;padding-inline:9px}
+ .service-ui[data-care-layout] .service-controls #phaseFilters{overflow-x:auto;scrollbar-width:none}
+ .service-ui[data-care-layout] .service-controls .listing-tools{padding:2px 8px!important}
+}

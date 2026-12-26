@@ -37,7 +37,7 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
   function filter(){
     if(care&&!filterDialog.contains(filters))filterDialog.insertBefore(filters,done);
     if(!care&&(!mobile.matches||root.dataset.mode==='list')){filters.querySelector('select,button,input')?.focus();return}
-    filterDialog.showModal();
+    filterDialog.showModal();moveChips();
   }
   button('필터',filter);
   [saved.icon,'compare','filter'].forEach((key,i)=>dock.children[i].prepend(icon(key)));
@@ -94,6 +94,9 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
   }
   function decorate(card,index){
     card.classList.add('hn-service-card');
+    if(care?.layout)for(const [role,selector] of Object.entries(care.cardParts||{})){
+      for(const el of card.querySelectorAll(selector))el.classList.add('hn-care-'+role);
+    }
     if(card.tagName!=='TR'){
       const rank=document.createElement('span');rank.className='hn-service-rank';
       rank.textContent=String(index+1);rank.setAttribute('aria-hidden','true');
@@ -116,7 +119,7 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
   let storage;
   try{storage=localStorage}catch{}
   const ui=mountMapUI(host,{
-    title,history,returnKey:title+':workspace',savedCards:true,
+    title,history,careLayout:!!care?.layout,returnKey:title+':workspace',savedCards:true,
     onBack:()=>{if(filterDialog.open){filterDialog.close();return true}return !!onBack?.()},
     shareFilterKeys:shareKeys,interactionProfile:'hannun',workspaceLayout:{accountIconOnly:true,header:dock,sidebarExtra:filters,mapInfo,detailActions:actionBar},
     policy:{viewport:'manual',initialSheet:'focus',pullRefresh:!!refresh},
@@ -214,10 +217,48 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
   if(footer)q(root,'.hn-panel').append(footer);
   q(root,'.hn-tools').append(dock);
   q(root,'.hn-search').addEventListener('focusin',()=>{if(mobile.matches)ui.setSheet('focus')});
+  const sidebar=q(root,'.hn-sidebar-controls');
+  const shortcutsBar=document.createElement('div');
+  shortcutsBar.className='hn-care-shortcuts';
+  shortcutsBar.setAttribute('role','group');
+  shortcutsBar.setAttribute('aria-label','빠른 검색 조건');
+  const chips=care?.quick?filters.querySelector('.hn-active-filters'):null;
+  const anchor=document.createComment('applied filter position');
+  chips?.before(anchor);
+  const quickActions=[];
+  if(care?.quick){
+    sidebar.prepend(shortcutsBar);
+    for(const [label,key,selector] of [['필터','filter',null],...shortcuts]){
+      const b=document.createElement('button');b.type='button';
+      b.append(icon(key),document.createTextNode(label));
+      b.setAttribute('aria-haspopup','dialog');
+      b.onclick=()=>selector?jump(selector):filter();
+      shortcutsBar.append(b);
+      quickActions.push({b,label,selector});
+    }
+  }
+  function syncShortcuts(){
+    for(const {b,label,selector} of quickActions){
+      const field=selector&&filters.querySelector(selector);
+      const option=field?.selectedOptions?.[0];
+      const active=selector?!!option&&field.selectedIndex>0:!!chips&&!chips.hidden;
+      const value=option?.textContent.trim();
+      b.lastChild.textContent=active&&value?value:label;
+      b.setAttribute('aria-label',active&&value?label+' '+value:label);
+      b.setAttribute('aria-pressed',String(active));
+    }
+  }
+  function moveChips(){
+    if(!chips)return;
+    if(mobile.matches&&root.dataset.mode==='list'&&!filterDialog.open)shortcutsBar.after(chips);
+    else anchor.after(chips);
+  }
+  filterDialog.addEventListener('close',moveChips,{signal});
   const adapt=()=>{
     if(filterDialog.open)filterDialog.close();
     if(mobile.matches&&root.dataset.mode!=='list')filterDialog.insertBefore(filters,done);
     else q(root,'.hn-sidebar-controls').append(filters);
+    moveChips();syncShortcuts();
     if(mobile.matches)q(root,'.hn-tools').append(dock);
     else q(root,'.hn-header').insertBefore(dock,q(root,'.hn-segment'));
   };
@@ -256,7 +297,7 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
   function sync(rows,selected){
     const nodes=[...list.querySelectorAll(rowSelector)];
     nodes.forEach(decorate);
-    careTools?.update(rows,nodes);
+    careTools?.update(rows,nodes);syncShortcuts();
     if(care)done.textContent=(care.count?.()??rows.length).toLocaleString('ko-KR')+'건 결과 보기';
     status.textContent=info?.()||((root.dataset.workspace==='saved'?saved.label:findLabel)+' · '+rows.length.toLocaleString('ko-KR')+'건');
     list.toggleAttribute('data-saved-cards',root.dataset.workspace==='saved');
@@ -290,7 +331,7 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
   const destroy=ui.destroy;
   ui.destroy=()=>{
     if(signal.aborted)return;
-    life.abort();detailObserver.disconnect();layoutObserver.disconnect();recognition?.abort();
+    if(chips){anchor.after(chips);anchor.remove()}life.abort();detailObserver.disconnect();layoutObserver.disconnect();recognition?.abort();
     filterDialog.remove();place.remove();
     for(const [node,parent,next] of [[list,home.listParent,home.listNext],[detail,home.detailParent,home.detailNext]]){
       if(parent&&parent!==node)parent.insertBefore(node,next?.parentNode===parent?next:null);

@@ -30,6 +30,7 @@ export function mountMapUI(host, {
   const on=(node,type,fn,opts={})=>node.addEventListener(type,fn,{...opts,signal:life.signal})
   const root=doc.createElement('div')
   root.setAttribute('data-hannun-map','')
+  if(options.careLayout)root.dataset.careLayout='true'
   root.innerHTML=`
     <header class="hn-header">
       <button class="hn-toggle" aria-expanded="false" aria-label="메뉴">☰</button>
@@ -106,7 +107,11 @@ export function mountMapUI(host, {
     float.append(iconButton('list','목록 열기',()=>setSheet(sheet.state()==='focus'?'split':'focus'),'목록'),iconButton('saved',options.savedLabel||'담은 장소',()=>workspace==='saved'?setWorkspace('search'):options.openSaved?options.openSaved(api):setWorkspace('saved'),options.savedLabel||'담은 장소'),iconButton('more','더보기',()=>showMenu(nav.hidden),'더보기'))
     float.children[1].hidden=!options.onWorkspace&&!controls.saved
     bottom=doc.createElement('nav');bottom.className='hn-bottomnav';bottom.setAttribute('aria-label','주요 메뉴');root.append(bottom)
-    for(const action of options.bottomNav??[])bottom.append(iconButton(action.icon??'more',action.label,()=>action.run(api),action.label))
+    const destinations=[...(options.bottomNav??[])]
+    if(options.careLayout&&controls.filter&&destinations.length===3){
+      destinations.splice(2,0,{icon:'filter',label:'필터',run:a=>controls.filter(a)})
+    }
+    for(const action of destinations)bottom.append(iconButton(action.icon??'more',action.label,()=>action.run(api),action.label))
     bottom.hidden=!bottom.children.length
   }
   // Optional full-width desktop workspace. Move the original nodes (not clones)
@@ -261,6 +266,11 @@ export function mountMapUI(host, {
     syncConditions()
     root.dataset.mode=mode
     root.dataset.reading=mode==='list'?reading:'expanded'
+    if(options.careLayout&&bottom){
+      for(const [i,b] of [...bottom.children].entries()){
+        b.setAttribute('aria-current',(i===0&&workspace==='search')||(i===1&&workspace==='saved')?'page':'false')
+      }
+    }
     if(enhanced){root.dataset.surface=surface;root.dataset.workspace=workspace;float.children[1].setAttribute('aria-pressed',String(workspace==='saved'));const savedText=workspace==='saved'?'검색 결과':options.savedLabel||'담은 장소';float.children[1].lastChild.textContent=savedText;float.children[1].setAttribute('aria-label',savedText)}
     root.dataset.sheet=sheet.state()
     root.dataset.view=view

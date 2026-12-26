@@ -138,7 +138,8 @@ async function init() {
   const modeButtons=document.getElementById('browseModes');
   setupSaleFilters();
   common=mountWorkspace({
-    care:{record:noticeRecord,compared:()=>selectedNotices().map(noticeRecord),
+    care:{layout:true,cardParts:{title:'h3',subtitle:'.card-location',facts:'.card-schedule',secondary:'.tag-row,.card-area-grid'},
+      record:noticeRecord,compared:()=>selectedNotices().map(noticeRecord),
       metrics:rows=>[['접수중',rows.filter(n=>getNoticePhase(n).id==='open').length],['예정',rows.filter(n=>getNoticePhase(n).id==='upcoming').length]],
       fields:[{label:'입주 예정',value:r=>r.move||'미정'}],manage:()=>setView('saved'),
       savedKind:()=>savedKind,favoriteCount:()=>state.saved.size,switchSaved:key=>{savedKind=key;renderFeed()}},
