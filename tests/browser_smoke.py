@@ -100,15 +100,32 @@ try:
             expect(page.locator(".hn-detail[open] #detailDialog")).to_be_visible()
             expect(page.locator('.hn-detail-actions button:visible')).to_have_count(4)
             page.locator(".hn-detail[open] .hn-close,body>#detailDialog[open] #closeDetailButton").first.click()
+            def collections():
+                return page.evaluate('''()=>['saved','compared'].map(k=>JSON.parse(localStorage.getItem('bunyanghannun:'+k+':v1'))||[])''')
+            heart=page.locator('#noticeGrid [data-card-id="a"] .save-button')
+            heart.click()
+            assert collections()==[['a'],[]]
+            expect(page.locator('.hn-compare-tray')).to_be_hidden()
+            heart.click()
+            assert collections()==[[],[]]
             page.locator('#noticeGrid [data-card-id="a"] [data-add-compare]').click()
+            assert collections()==[[],['a']]
+
             tray=page.locator(".service-ui > .hn-compare-tray")
             expect(tray.locator(".hn-compare-item")).to_have_count(1)
             expect(tray).to_be_visible()
             expect(tray).to_have_css("position","absolute")
             expect(page.locator(".hn-compare-count")).to_have_text("비교함 1/4")
             page.locator(".hn-compare-close").click()
+            heart.click()
+            assert collections()==[['a'],['a']]
+            heart.click()
+            assert collections()==[[],['a']]
+            heart.click()
             page.locator('#noticeGrid [data-card-id="a"] [data-add-compare]').click()
-            page.locator('#noticeGrid [data-card-id="a"] .save-button').click()
+            assert collections()==[['a'],[]]
+            heart.click()
+            assert collections()==[[],[]]
             page.locator(".hn-segment [data-mode=list]").click()
             page.locator('.hn-views [data-view=compact]').click()
             expect(page.locator("#noticeGrid")).to_have_attribute("data-density","simple")
@@ -184,6 +201,9 @@ try:
             page.locator('.hn-menu button').filter(has_text='관심 단지 관리').click()
             expect(page.locator(".app-header #installButton")).to_be_attached()
             expect(page.locator("#savedGrid h3")).to_have_text(["검증 A"])
+            assert collections()==[['a'],[]]
+            page.locator("#compareChoices input").check()
+            assert collections()==[['a'],['a']]
             expect(page.locator("#compareTable")).to_contain_text("전용 기준 평당가")
             expect(page.locator("#compareTable")).to_contain_text("1,353만원/평")
             expect(page.locator("#compareTable")).to_contain_text("주택형별 최고 공급금액")
@@ -207,7 +227,9 @@ try:
             expect(page.locator("#compareCount")).to_have_text("2/4개 선택")
             # Restore selection for the existing saved-state regression.
             page.locator(".hn-detail[open] .hn-close,body>#detailDialog[open] #closeDetailButton").first.click()
-            page.locator('#savedGrid [data-card-id="c"] .save-button').click()
+            assert collections()==[['a'],['a','c']]
+            expect(page.locator('#savedGrid [data-card-id="c"]')).to_have_count(0)
+            page.locator('#compareChoices [data-compare-id="c"]').uncheck()
             expect(page.locator("#compareCount")).to_have_text("1/4개 선택")
             page.locator("#compareTable [data-compare-open]").click()
             page.locator(".hn-detail[open] .hn-close,body>#detailDialog[open] #closeDetailButton").first.click()
@@ -253,6 +275,12 @@ try:
             expect(page.locator("#compareTable [data-compare-open]")).to_have_text(["검증 A","검증 B"])
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
             page.locator('#savedGrid [data-card-id="b"] .save-button').click()
+            expect(page.locator("#compareCount")).to_have_text("2/4개 선택")
+            assert collections()==[['a'],['a','b']]
+            page.reload()
+            expect(page.locator('#compareChoices [data-compare-id="b"]')).to_be_checked()
+            assert collections()==[['a'],['a','b']]
+            page.locator('#compareChoices [data-compare-id="b"]').uncheck()
             expect(page.locator("#compareCount")).to_have_text("1/4개 선택")
             page.locator("#feedTab" if width>=680 else ".bottom-nav [data-view-target=feed]").click()
             page.locator(".hn-segment [data-mode=list]").click()

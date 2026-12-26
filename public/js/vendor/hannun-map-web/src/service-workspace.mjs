@@ -107,6 +107,7 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
       const control=selector&&card.querySelector(selector);
       if(!control)continue;
       control.dataset.serviceAction=key;
+      if(care?.layout&&key==='favorite')control.title=control.getAttribute('aria-pressed')==='true'?'즐겨찾기 해제':'즐겨찾기 추가';
       if(key==='compare'&&card.tagName!=='TR'){
         // Keep the delegated native handler and accessible text, including updates.
         control.classList.add('hn-service-add');

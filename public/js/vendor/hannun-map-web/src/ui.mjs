@@ -553,7 +553,7 @@ export function mountMapUI(host, {
     for(const row of rows){
       const wrap=buttons.get(row.id)?.parentElement
       const favorite=wrap?.querySelector('.hn-row-favorite')
-      if(favorite){const chosen=!!options.favoriteAction.selected(row);favorite.hidden=workspace!=='saved';favorite.setAttribute('aria-pressed',String(chosen));favorite.setAttribute('aria-label',row.name+' '+(chosen?'즐겨찾기 해제':'즐겨찾기 추가'));favorite.title=chosen?'즐겨찾기 해제':'즐겨찾기 추가'}
+      if(favorite){const chosen=!!options.favoriteAction.selected(row);favorite.hidden=!options.careLayout&&workspace!=='saved';favorite.setAttribute('aria-pressed',String(chosen));favorite.setAttribute('aria-label',row.name+' '+(chosen?'즐겨찾기 해제':'즐겨찾기 추가'));favorite.title=chosen?'즐겨찾기 해제':'즐겨찾기 추가'}
       const action=wrap?.querySelector('[data-hn-action=compare]')
       if(!action)continue
       const selected=!!options.rowAction.selected(row)
@@ -599,7 +599,7 @@ export function mountMapUI(host, {
         if(options.rowAction||options.favoriteAction||options.savedOrder){
           const wrap=doc.createElement('div');wrap.className='hn-row-wrap';wrap.dataset.id=row.id;wrap.append(b)
           if(options.rowAction){const action=button('');action.className='hn-row-action';action.dataset.hnAction='compare';action.onclick=()=>{options.rowAction.toggle(row);refreshRowActions()};wrap.append(action)}
-          if(options.favoriteAction){const favorite=button('');favorite.className='hn-row-action hn-row-favorite';favorite.dataset.hnAction='favorite';favorite.append(mapIcon(doc,'saved'));favorite.onclick=()=>{options.favoriteAction.toggle(row);refreshRowActions()};wrap.append(favorite)}
+          if(options.favoriteAction){const favorite=button('');favorite.className='hn-row-action hn-row-favorite';favorite.dataset.hnAction='favorite';if(!options.careLayout)favorite.append(mapIcon(doc,'saved'));favorite.onclick=()=>{options.favoriteAction.toggle(row);refreshRowActions()};wrap.append(favorite)}
           if(options.savedOrder&&workspace==='saved'){wrap.dataset.hnOrderId=row.id;wrap.append(createSavedOrderHandle(doc,{id:row.id,name:row.name,onMove:options.savedOrder.move,getIds:()=>rows.map(r=>r.id)}))}
           fragment.append(wrap)
         }else fragment.append(b)

@@ -1106,3 +1106,14 @@ dialog.hn-care-filter>button{flex:none}
  [data-hannun-map][data-care-layout] .hn-bottomnav button{flex-direction:row;min-height:36px}
  [data-care-layout][data-mode=list] .hn-sidebar-controls:has(.hn-care-shortcuts){max-height:48px!important;overflow:auto!important}
 }
+
+/* The heart and the comparison action always reflect separate state. */
+[data-care-layout] .hn-list :is(.hn-row-favorite,[data-service-action=favorite]){
+ font-size:0!important;line-height:1!important;display:grid;place-items:center;
+ padding:0!important;background:#fff!important;color:var(--hn-primary)!important;border:1px solid var(--care-line)!important;border-radius:10px
+}
+[data-care-layout] .hn-list :is(.hn-row-favorite,[data-service-action=favorite]) svg{display:none!important}
+[data-care-layout] .hn-list :is(.hn-row-favorite,[data-service-action=favorite])::before{content:'♡';font:normal 23px/1 system-ui,sans-serif;pointer-events:none}
+[data-care-layout] .hn-list :is(.hn-row-favorite,[data-service-action=favorite])[aria-pressed=true]::before{content:'♥';color:#b02e49}
+[data-care-layout] .hn-row-wrap .hn-row-favorite{z-index:3}
+[data-care-layout][data-results=rich][data-mode=list][data-view=cards] .hn-row-wrap:has(.hn-card-photo) .hn-row-action[data-hn-action=compare][aria-pressed=true]{box-shadow:0 0 0 2px white}

@@ -1,3 +1,4 @@
+import {toggleCollectionId} from './vendor/hannun-map-web/src/comparison-workspace.mjs';
 import {mountWorkspace} from './workspace.js';
 let common, savedKind='compared';
 function noticeRecord(n){
@@ -5,7 +6,7 @@ function noticeRecord(n){
     point:n.sites?.find(s=>!s.approximate&&!s.representative),move:n.moveIn,url:safeOfficialUrl(n.officialUrl)};
 }
 function selectedNotices(){
-  return (state.compared||[]).map(id=>state.notices.find(n=>n.id===id&&state.saved.has(id))).filter(Boolean);
+  return (state.compared||[]).map(id=>state.notices.find(n=>n.id===id)).filter(Boolean);
 }
 function setupSaleFilters(){
   const by=id=>document.getElementById(id);
@@ -63,7 +64,7 @@ import {
   todayKey,
   toDateKey
 } from "./domain.js";
-import { unitPriceSummary, formatUnitPrice, selectCompared, COMPARE_LIMIT, comparableModels, sameAreaGroups, normaliseCompared, UNIT_SORT_MODES, unitSortValue, sameAreaPriceDifferences, comparisonFromUrl, comparisonUrl } from "./compare.js";
+import { unitPriceSummary, formatUnitPrice, COMPARE_LIMIT, comparableModels, sameAreaGroups, normaliseCompared, UNIT_SORT_MODES, unitSortValue, sameAreaPriceDifferences, comparisonFromUrl, comparisonUrl } from "./compare.js";
 import { attachTrades, tradeComparison } from "./trades.js";
 import { attachRadiusTrades, radiusComparison, coordinateLabel, reliabilityNotes, priceAnalysis } from "./trade-radius.js";
 import { nearbyComparable } from "./nearby.js";
@@ -93,7 +94,7 @@ const state = {
   sort: ["deadline", "recent", "title", "priceAsc", "priceDesc", "averagePriceAsc", "averagePriceDesc", "areaAsc", "areaDesc", "moveInAsc", "moveInDesc", ...Object.keys(UNIT_SORT_MODES)].includes(urlParams.get("sort")) ? urlParams.get("sort") : "deadline",
   conditions: Object.fromEntries(["minPrice","maxPrice","maxAveragePrice","minArea","maxArea","moveInBy","moveInFrom"].map(key => [key, key.startsWith("moveIn") ? normaliseMoveIn(urlParams.get(key)) : positiveNumber(urlParams.get(key)) || ""])),
   saved: new Set(readJson(STORAGE.saved, [])),
-  compared: normaliseCompared(readJson(STORAGE.compared, null)),
+  compared: normaliseCompared(readJson(STORAGE.compared, null))??[],
   sharedCompare: comparisonFromUrl(location.href),
   compareArea: comparisonFromUrl(location.href)?.area||"",
   compareRadius: comparisonFromUrl(location.href)?.radius||"3",
@@ -325,7 +326,7 @@ function bindEvents() {
     const selected=new Set(state.compared||[]);
     if(input.checked&&selected.size>=COMPARE_LIMIT){input.checked=false;showToast("비교는 최대 4개 단지까지 가능합니다.");return;}
     if(input.checked)selected.add(input.dataset.compareId);else selected.delete(input.dataset.compareId);
-    state.compared=[...selected];renderComparison();
+    state.compared=[...selected];persistJson(STORAGE.compared,state.compared);renderFeed();renderSaved();
     [...document.querySelectorAll("[data-compare-id]")].find(e=>e.dataset.compareId===input.dataset.compareId)?.focus();
   });
   document.getElementById("compareArea").addEventListener("change",e=>{state.compareArea=e.target.value;state.compareYear="";state.compareBand="";renderComparison();document.getElementById("compareArea").focus();});
@@ -541,21 +542,24 @@ function renderSaved() {
   els.savedGrid.hidden=Boolean(state.sharedCompare);
   els.savedEmpty.hidden = Boolean(state.sharedCompare)||saved.length > 0;
   els.savedCountBadge.textContent = String(saved.length);
-  if(!state.sharedCompare)persistJson(STORAGE.saved, [...state.saved]);
-  if(!state.sharedCompare&&state.dataLoaded&&state.compared===null&&saved.length)state.compared=saved.slice(0,COMPARE_LIMIT).map(n=>n.id);
   renderComparison(saved);
 }
 function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.has(n.id)))){
   const panel=document.getElementById("comparisonPanel"),choices=document.getElementById("compareChoices"),table=document.getElementById("compareTable");
   const shared=state.sharedCompare,shareButton=document.getElementById("shareCompare"),status=document.getElementById("sharedCompareStatus");
-  panel.hidden=!shared&&!saved.length;shareButton.disabled=true;
+  panel.hidden=!shared&&!saved.length&&!state.compared.length;shareButton.disabled=true;
   for(const id of ["saveCompareImage","shareCompareImage"])document.getElementById(id).disabled=true;
   document.getElementById("compareShareFallback").hidden=true;
   document.getElementById("exitSharedCompare").hidden=!shared;status.hidden=!shared;
   if(!state.dataLoaded)return;
-  if(!shared&&!saved.length){renderTray();choices.innerHTML="";table.innerHTML="";if(state.saved.size===0){state.compared=null;persistJson(STORAGE.compared,null);}return;}
-  if(!shared){state.compared=selectCompared(saved,state.compared);persistJson(STORAGE.compared,state.compared);}
-  const selected=shared?shared.ids.map(id=>state.notices.find(n=>n.id===id)).filter(Boolean):state.compared.map(id=>saved.find(n=>n.id===id)).filter(Boolean);
+  // Comparison membership is independent. Keep missing IDs until explicitly removed.
+  const selected=shared?shared.ids.map(id=>state.notices.find(n=>n.id===id)).filter(Boolean):selectedNotices();
+  const candidates=[...saved];
+  if(!shared)for(const id of state.compared){
+    if(!state.saved.has(id)||!saved.some(n=>n.id===id)){
+      candidates.push(selected.find(n=>n.id===id)||{id,title:'현재 공고에서 확인할 수 없는 단지 ('+id+')'});
+    }
+  }
   if(shared)status.textContent="공유받은 비교표 · 최신 공고 기준 · 내 관심 단지는 변경되지 않습니다."+ (selected.length<shared.ids.length?" · "+(shared.ids.length-selected.length)+"건은 현재 공고에서 미확인":"");
   shareButton.disabled=!selected.length;
   for(const id of ["saveCompareImage","shareCompareImage"])document.getElementById(id).disabled=!selected.length;
@@ -566,8 +570,8 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
   areaControl.value=state.compareArea;areaControl.disabled=!groups.length;
   const radiusControl=document.getElementById("compareRadius");radiusControl.value=state.compareRadius;radiusControl.disabled=!state.compareArea;
   const yc=document.getElementById("compareYear"),bc=document.getElementById("compareBand");yc.disabled=bc.disabled=true;
-  choices.innerHTML=shared?"":saved.map(n=>`<label class="compare-choice"><input type="checkbox" data-compare-id="${escapeAttribute(n.id)}" ${state.compared.includes(n.id)?"checked":""}> <span>${escapeHtml(n.title)}</span></label>`).join("");
-  document.getElementById("compareCount").textContent=selected.length+"/4개 선택";renderTray();
+  choices.innerHTML=shared?"":candidates.map(n=>`<label class="compare-choice"><input type="checkbox" data-compare-id="${escapeAttribute(n.id)}" ${state.compared.includes(n.id)?"checked":""}> <span>${escapeHtml(n.title)}</span></label>`).join("");
+  document.getElementById("compareCount").textContent=(shared?selected.length:state.compared.length)+"/4개 선택";renderTray();
   if(!selected.length){table.innerHTML='<p class="detail-caution">비교할 관심 단지를 선택하세요.</p>';return;}
   const values=selected.map(n=>({n,price:unitPriceSummary(n)}));
   const differences=state.compareArea?sameAreaPriceDifferences(selected,state.compareArea):new Map();
@@ -676,13 +680,13 @@ function renderNoticeCard(notice) {
         <span class="card-area-grid"><span><small>전용면적</small><b>${escapeHtml(formatAreaRange(notice))}</b></span><span><small>공급면적</small><b>${escapeHtml(formatAreaRange({minAreaSquareMeter:notice.minSupplyAreaSquareMeter,maxAreaSquareMeter:notice.maxSupplyAreaSquareMeter}))}</b></span><span><small>입주 예정</small><b>${escapeHtml(formatMoveIn(notice.moveIn))}</b></span></span>
         <span class="tag-row">${tags.map((tag) => `<span>#${escapeHtml(tag)}</span>`).join("")}</span>
       </button>
-      <footer class="card-footer"><span>${notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : escapeHtml(notice.provider || "공식 분양")} · 전용 ${formatAreaRange(notice)} <small class="area-status ${areaVerification(notice).tone}">${escapeHtml(areaVerification(notice).label)}</small></span>${(notice.sites?.length || areaOf(notice)) ? `<button class="locate" data-locate="${escapeAttribute(notice.id)}">${notice.sites?.length?"지도 보기":"권역 보기"}</button>` : notice.sites?.length ? "" : '<small>좌표 미확인</small>'}<button class="compare-add" type="button" data-add-compare="${escapeAttribute(notice.id)}" aria-pressed="${!!state.compared?.includes(notice.id)}">${state.compared?.includes(notice.id)?"✓ 비교":"＋ 비교"}</button><button class="save-button ${saved ? "saved" : ""}" type="button" data-save-notice="${escapeAttribute(notice.id)}" aria-label="${saved ? "관심 단지에서 삭제" : "관심 단지로 저장"}" aria-pressed="${saved}">${saved ? "♥" : "♡"}</button></footer>
+      <footer class="card-footer"><span>${notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : escapeHtml(notice.provider || "공식 분양")} · 전용 ${formatAreaRange(notice)} <small class="area-status ${areaVerification(notice).tone}">${escapeHtml(areaVerification(notice).label)}</small></span>${(notice.sites?.length || areaOf(notice)) ? `<button class="locate" data-locate="${escapeAttribute(notice.id)}">${notice.sites?.length?"지도 보기":"권역 보기"}</button>` : notice.sites?.length ? "" : '<small>좌표 미확인</small>'}<button class="compare-add" type="button" data-add-compare="${escapeAttribute(notice.id)}" aria-pressed="${!!state.compared?.includes(notice.id)}">${state.compared?.includes(notice.id)?"✓ 비교":"＋ 비교"}</button><button class="save-button ${saved ? "saved" : ""}" type="button" data-save-notice="${escapeAttribute(notice.id)}" aria-label="${saved ? "즐겨찾기 해제" : "즐겨찾기 추가"}" aria-pressed="${saved}">${saved ? "♥" : "♡"}</button></footer>
     </article>`;
 }
 
 function renderNoticeTable(rows){
  if(!rows.length)return "";
- return `<table class="notice-table"><thead><tr><th scope="col">단지 · 상태</th><th scope="col">분양가 · 면적</th><th scope="col">입주 · 비교</th></tr></thead><tbody>${rows.map(n=>{const id=escapeAttribute(n.id),checked=!!state.compared?.includes(n.id),saved=state.saved.has(n.id);return `<tr data-card-id="${id}"><td><button type="button" class="notice-open" data-open-notice="${id}">${escapeHtml(n.title)}</button><small>${escapeHtml([n.region,n.district,n.sourceName,getNoticePhase(n).label].filter(Boolean).join(" · "))}</small><small>${escapeHtml(formatDateRange(n.applyStart,n.applyEnd))}</small></td><td><small>${escapeHtml(priceLabel(n))}</small><b>${escapeHtml(formatPriceRange(n))}</b><small>전용 ${escapeHtml(formatAreaRange(n))} · 공급 ${escapeHtml(formatAreaRange({minAreaSquareMeter:n.minSupplyAreaSquareMeter,maxAreaSquareMeter:n.maxSupplyAreaSquareMeter}))}</small></td><td><small>${escapeHtml(formatMoveIn(n.moveIn))}</small><button type="button" class="compare-add" data-add-compare="${id}" aria-pressed="${checked}">${checked?"✓ 비교":"＋ 비교"}</button><button type="button" class="save-button" data-save-notice="${id}" aria-pressed="${saved}" aria-label="${saved?"관심 단지 삭제":"관심 단지 저장"}">${saved?"♥":"♡"}</button></td></tr>`;}).join("")}</tbody></table>`;
+ return `<table class="notice-table"><thead><tr><th scope="col">단지 · 상태</th><th scope="col">분양가 · 면적</th><th scope="col">입주 · 비교</th></tr></thead><tbody>${rows.map(n=>{const id=escapeAttribute(n.id),checked=!!state.compared?.includes(n.id),saved=state.saved.has(n.id);return `<tr data-card-id="${id}"><td><button type="button" class="notice-open" data-open-notice="${id}">${escapeHtml(n.title)}</button><small>${escapeHtml([n.region,n.district,n.sourceName,getNoticePhase(n).label].filter(Boolean).join(" · "))}</small><small>${escapeHtml(formatDateRange(n.applyStart,n.applyEnd))}</small></td><td><small>${escapeHtml(priceLabel(n))}</small><b>${escapeHtml(formatPriceRange(n))}</b><small>전용 ${escapeHtml(formatAreaRange(n))} · 공급 ${escapeHtml(formatAreaRange({minAreaSquareMeter:n.minSupplyAreaSquareMeter,maxAreaSquareMeter:n.maxSupplyAreaSquareMeter}))}</small></td><td><small>${escapeHtml(formatMoveIn(n.moveIn))}</small><button type="button" class="compare-add" data-add-compare="${id}" aria-pressed="${checked}">${checked?"✓ 비교":"＋ 비교"}</button><button type="button" class="save-button" data-save-notice="${id}" aria-pressed="${saved}" aria-label="${saved?"즐겨찾기 해제":"즐겨찾기 추가"}">${saved?"♥":"♡"}</button></td></tr>`;}).join("")}</tbody></table>`;
 }
 
 function handleNoticeGridClick(event) {
@@ -746,7 +750,7 @@ function renderQuickConditions(){
  for(const button of document.querySelectorAll('.sale-presets button'))button.sync();
 }
 function renderTray(){
- const ids=(state.compared||[]).filter(id=>state.saved.has(id)),selected=ids.map(id=>state.notices.find(n=>n.id===id)).filter(Boolean);
+ const ids=state.compared,selected=selectedNotices();
  for(const b of document.querySelectorAll("[data-compare-notice]")){
    const active=ids.includes(b.dataset.compareNotice);
    b.setAttribute("aria-pressed",String(active));
@@ -761,23 +765,19 @@ function openComparison(){setView("saved",{scroll:true});document.getElementById
 function toggleCompare(id){
  if(state.sharedCompare){showToast("내 관심 단지 보기로 돌아가 비교함을 변경하세요.");return;}
  if(!state.notices.some(n=>n.id===id))return;
- const ids=new Set(state.compared||[]);
- if(ids.has(id)){ids.delete(id);showToast("비교 선택을 해제했습니다.");}
- else{if(ids.size>=COMPARE_LIMIT){showToast("비교는 최대 4개 단지까지 가능합니다.");return;}ids.add(id);state.saved.add(id);persistJson(STORAGE.saved,[...state.saved]);showToast("비교함에 담았습니다.");}
- state.compared=[...ids];persistJson(STORAGE.compared,state.compared);renderFeed();renderSaved();
+ const ids=new Set(state.compared);
+ if(!toggleCollectionId(ids,id,COMPARE_LIMIT)){showToast("비교는 최대 4개 단지까지 가능합니다.");return;}
+ state.compared=[...ids];
+ persistJson(STORAGE.compared,state.compared);
+ showToast(ids.has(id)?"비교함에 담았습니다.":"비교 선택을 해제했습니다.");
+ renderFeed();renderSaved();
 }
 function toggleSaved(id) {
-  if (state.saved.has(id)) {
-    state.saved.delete(id);
-    if(state.compared)state.compared=state.compared.filter(v=>v!==id);
-    persistJson(STORAGE.compared,state.compared);
-    showToast("관심 단지에서 뺐어요.");
-  } else {
-    state.saved.add(id);
-    showToast("관심 단지에 저장했어요.");
-  }
-  renderFeed();
-  renderSaved();
+  if(state.sharedCompare||!state.notices.some(n=>n.id===id))return;
+  toggleCollectionId(state.saved,id);
+  persistJson(STORAGE.saved,[...state.saved]);
+  showToast(state.saved.has(id)?"즐겨찾기에 저장했어요.":"즐겨찾기에서 뺐어요.");
+  renderFeed();renderSaved();
 }
 
 function openDetail(id) {
@@ -862,8 +862,8 @@ function openDetail(id) {
     const selected=new Set(state.compared||[]);
     selected.add(notice.id);selected.add(add.dataset.nearbyAdd);
     if(selected.size>COMPARE_LIMIT){showToast("비교함은 최대 4개입니다. 기존 선택을 해제해주세요.");return;}
-    state.saved.add(notice.id);state.saved.add(add.dataset.nearbyAdd);state.compared=[...selected];state.compareArea=nearby.value;
-    renderFeed();renderSaved();showToast("두 단지를 관심 단지 비교함에 담았어요.");render();
+    state.compared=[...selected];persistJson(STORAGE.compared,state.compared);state.compareArea=nearby.value;
+    renderFeed();renderSaved();showToast("두 단지를 비교함에 담았어요.");render();
    });
   }
   const feed=document.getElementById("feedView"),dialog=els.detailDialog;
