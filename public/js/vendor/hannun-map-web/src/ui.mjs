@@ -104,14 +104,18 @@ export function mountMapUI(host, {
     shareNode=doc.createElement('div');shareNode.className='hn-share';get('stage').append(shareNode)
     filterRow=doc.createElement('div');filterRow.className='hn-filterrow';get('stage').append(filterRow)
     float=doc.createElement('div');float.className='hn-float';get('stage').append(float)
-    float.append(iconButton('list','목록 열기',()=>setSheet(sheet.state()==='focus'?'split':'focus'),'목록'),iconButton('saved',options.savedLabel||'담은 장소',()=>workspace==='saved'?setWorkspace('search'):options.openSaved?options.openSaved(api):setWorkspace('saved'),options.savedLabel||'담은 장소'),iconButton('more','더보기',()=>showMenu(nav.hidden),'더보기'))
+    float.append(iconButton('list','목록 열기',()=>setSheet(sheet.state()==='focus'?'split':'focus'),'목록'),iconButton(options.savedIcon||'saved',options.savedLabel||'담은 장소',()=>workspace==='saved'?setWorkspace('search'):options.openSaved?options.openSaved(api):setWorkspace('saved'),options.savedLabel||'담은 장소'),iconButton('more','더보기',()=>showMenu(nav.hidden),'더보기'))
     float.children[1].hidden=!options.onWorkspace&&!controls.saved
     bottom=doc.createElement('nav');bottom.className='hn-bottomnav';bottom.setAttribute('aria-label','주요 메뉴');root.append(bottom)
     const destinations=[...(options.bottomNav??[])]
     if(options.careLayout&&controls.filter&&destinations.length===3){
       destinations.splice(2,0,{icon:'filter',label:'필터',run:a=>controls.filter(a)})
     }
-    for(const action of destinations)bottom.append(iconButton(action.icon??'more',action.label,()=>action.run(api),action.label))
+    for(const action of destinations){
+      const b=iconButton(action.icon??'more',action.label,()=>action.run(api),action.label)
+      if(action.collection)b.dataset.destination=action.collection
+      bottom.append(b)
+    }
     bottom.hidden=!bottom.children.length
   }
   // Optional full-width desktop workspace. Move the original nodes (not clones)
@@ -268,7 +272,7 @@ export function mountMapUI(host, {
     root.dataset.reading=mode==='list'?reading:'expanded'
     if(options.careLayout&&bottom){
       for(const [i,b] of [...bottom.children].entries()){
-        b.setAttribute('aria-current',(i===0&&workspace==='search')||(i===1&&workspace==='saved')?'page':'false')
+        b.setAttribute('aria-current',(i===0&&workspace==='search')||(workspace==='saved'&&(b.dataset.destination?b.dataset.destination===root.dataset.collectionKind:i===1))?'page':'false')
       }
     }
     if(enhanced){root.dataset.surface=surface;root.dataset.workspace=workspace;float.children[1].setAttribute('aria-pressed',String(workspace==='saved'));const savedText=workspace==='saved'?'검색 결과':options.savedLabel||'담은 장소';float.children[1].lastChild.textContent=savedText;float.children[1].setAttribute('aria-label',savedText)}
@@ -808,9 +812,9 @@ export function mountResultLayout(ui,{regions=[],sort,type,toggle,actions=[],col
  const head=el('div','hn-result-columns')
  for(const label of columns)head.append(el('span','',label))
  tools.after(strip,analysis,head)
- const syncNav=()=>tabs.forEach((b,i)=>{if(actions[i].workspace)b.setAttribute('aria-pressed',String(actions[i].workspace===root.dataset.workspace))})
+ const syncNav=()=>tabs.forEach((b,i)=>{if(actions[i].workspace)b.setAttribute('aria-pressed',String(actions[i].workspace===root.dataset.workspace&&(!actions[i].collection||actions[i].collection===root.dataset.collectionKind)))})
  const observer=new doc.defaultView.MutationObserver(syncNav)
- observer.observe(root,{attributes:true,attributeFilter:['data-workspace']})
+ observer.observe(root,{attributes:true,attributeFilter:['data-workspace','data-collection-kind']})
  syncNav()
  function update(total,items=[]){
    title.textContent='검색 결과 '+total.toLocaleString('ko-KR')+'곳'

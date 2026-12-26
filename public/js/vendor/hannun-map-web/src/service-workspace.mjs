@@ -1,3 +1,4 @@
+import {createCollectionMenu} from './comparison-workspace.mjs';
 import {mountCareTools} from './care-tools.mjs';
 import {mountMapUI} from './ui.mjs';
 
@@ -25,8 +26,17 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
     b.type='button';b.textContent=label;b.onclick=run;dock.append(b);return b;
   };
   const goFind=a=>{if(a.root.dataset.workspace!=='search')a.setWorkspace('search');else a.setMode('map')};
-  const savedButton=button(saved.label,()=>saved.run(ui));
-  button('비교함',compare);
+  const collections=care?.collectionMenu;
+  const [favoriteNav,compareNav]=collections?createCollectionMenu(kind=>{
+    ui.closeDetail();
+    const key=kind==='favorites'?'favorites':'compared';
+    if(care.savedKind()!==key)care.switchSaved(key);
+    ui.setWorkspace('saved');
+    if(ui.root.dataset.mode!=='list')ui.setMode('list');
+  }):[saved,{label:'비교함',icon:'compare',run:compare}];
+  const savedButton=button(favoriteNav.label,()=>favoriteNav.run(ui));
+  const compareButton=button(compareNav.label,compareNav.run);
+  if(collections)compareButton.dataset.section='comparison';
   const filterDialog=document.createElement('dialog');
   filterDialog.className='service-filters';
   filterDialog.setAttribute('aria-label','검색 조건');
@@ -40,7 +50,7 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
     filterDialog.showModal();moveChips();
   }
   button('필터',filter);
-  [saved.icon,'compare','filter'].forEach((key,i)=>dock.children[i].prepend(icon(key)));
+  [favoriteNav.icon,compareNav.icon,'filter'].forEach((key,i)=>dock.children[i].prepend(icon(key)));
   const findButton=button(findLabel,()=>goFind(ui));
   findButton.prepend(icon('search'));findButton.dataset.section='search';
   savedButton.dataset.section='saved';
@@ -129,10 +139,10 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
     mobileFilters:shortcuts.map(([label,key,selector])=>({label,icon:key,run:()=>jump(selector)})),
     controls:{filter,...controls},
     menu:[{icon:'search',label:'지도에서 찾기',run:a=>{a.setWorkspace('search');a.setMode('map')}},
-      {icon:'list',label:'목록 보기',run:a=>a.setMode('list')},saved,
-      {label:'비교함 보기',icon:'compare',run:compare},{label:'검색 조건',icon:'filter',run:filter},...menu,...extraMenu],
-    savedLabel:saved.label,openSaved:saved.run,onWorkspace:switchWorkspace,
-    bottomNav:[{label:findLabel,icon:'search',run:goFind},saved,{label:'비교함',icon:'compare',run:compare}],
+      {icon:'list',label:'목록 보기',run:a=>a.setMode('list')},favoriteNav,...(collections?[compareNav]:[]),
+      {label:collections?'비교표 보기':'비교함 보기',icon:'compare',run:compare},{label:'검색 조건',icon:'filter',run:filter},...menu,...extraMenu],
+    savedLabel:favoriteNav.label,savedIcon:favoriteNav.icon,openSaved:favoriteNav.run,onWorkspace:switchWorkspace,
+    bottomNav:[{label:findLabel,icon:'search',run:goFind},favoriteNav,compareNav],
     onRefresh:refresh,onSearch:()=>searchForm.requestSubmit(),
     createMap(slot){
       slot.append(canvas);
@@ -272,10 +282,12 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
     if(view!==next.view){view=next.view;viewChanged?.(view)}
     findButton.setAttribute('aria-pressed',String(next.workspace==='search'));
     const nav=root.querySelectorAll('.hn-bottomnav button');
-    nav.forEach((item,index)=>item.setAttribute('aria-current',(index===0&&next.workspace==='search')||(index===1&&next.workspace==='saved')?'page':'false'));
-    savedButton.setAttribute('aria-pressed',String(next.workspace==='saved'));
+    if(!collections)nav.forEach((item,index)=>item.setAttribute('aria-current',(index===0&&next.workspace==='search')||(index===1&&next.workspace==='saved')?'page':'false'));
+    const comparison=collections&&next.collectionKind==='comparison';
+    savedButton.setAttribute('aria-pressed',String(next.workspace==='saved'&&!comparison));
+    if(collections)compareButton.setAttribute('aria-pressed',String(next.workspace==='saved'&&comparison));
   }
-  const layoutObserver=new MutationObserver(reflect);layoutObserver.observe(root,{attributes:true,attributeFilter:['data-mode','data-view','data-workspace','data-sheet']});
+  const layoutObserver=new MutationObserver(reflect);layoutObserver.observe(root,{attributes:true,attributeFilter:['data-mode','data-view','data-workspace','data-sheet','data-collection-kind']});
   panel.addEventListener('close',()=>{if(!panel.open){requested=null;close()}});
   detail.addEventListener('close',()=>{if(!detail.open&&panel.open)ui.closeDetail()},{signal});
   q(root,'.hn-grip').addEventListener('keydown',e=>{
@@ -300,7 +312,7 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
     nodes.forEach(decorate);
     careTools?.update(rows,nodes);syncShortcuts();
     if(care)done.textContent=(care.count?.()??rows.length).toLocaleString('ko-KR')+'건 결과 보기';
-    status.textContent=info?.()||((root.dataset.workspace==='saved'?saved.label:findLabel)+' · '+rows.length.toLocaleString('ko-KR')+'건');
+    status.textContent=info?.()||((root.dataset.workspace==='saved'?(root.dataset.collectionKind==='comparison'?compareNav.label:favoriteNav.label):findLabel)+' · '+rows.length.toLocaleString('ko-KR')+'건');
     list.toggleAttribute('data-saved-cards',root.dataset.workspace==='saved');
     list.querySelector(':scope > .hn-service-empty')?.remove();
     if(!nodes.length&&!list.textContent.trim()&&list.childElementCount===0){

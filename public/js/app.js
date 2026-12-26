@@ -1,6 +1,6 @@
 import {toggleCollectionId} from './vendor/hannun-map-web/src/comparison-workspace.mjs';
 import {mountWorkspace} from './workspace.js';
-let common, savedKind='compared';
+let common, savedKind='favorites';
 function noticeRecord(n){
   return {id:String(n.id),name:n.title,address:n.address,summary:formatPriceRange(n),
     point:n.sites?.find(s=>!s.approximate&&!s.representative),move:n.moveIn,url:safeOfficialUrl(n.officialUrl)};
@@ -139,7 +139,7 @@ async function init() {
   const modeButtons=document.getElementById('browseModes');
   setupSaleFilters();
   common=mountWorkspace({
-    care:{layout:true,cardParts:{title:'h3',subtitle:'.card-location',facts:'.card-schedule',secondary:'.tag-row,.card-area-grid'},
+    care:{layout:true,collectionMenu:true,cardParts:{title:'h3',subtitle:'.card-location',facts:'.card-schedule',secondary:'.tag-row,.card-area-grid'},
       record:noticeRecord,compared:()=>selectedNotices().map(noticeRecord),
       metrics:rows=>[['접수중',rows.filter(n=>getNoticePhase(n).id==='open').length],['예정',rows.filter(n=>getNoticePhase(n).id==='upcoming').length]],
       fields:[{label:'입주 예정',value:r=>r.move||'미정'}],manage:()=>setView('saved'),
@@ -166,7 +166,6 @@ async function init() {
       research:()=>document.getElementById('searchMapArea').click(),
       share:()=>shareDiscovery()
     },compare:openComparison,
-    saved:{label:'관심 단지',icon:'saved',run:a=>{savedKind=selectedNotices().length?'compared':'favorites';a.setWorkspace(a.root.dataset.workspace==='saved'?'search':'saved')}},
     workspace:()=>renderFeed(),
     menu:[{label:'관심조건 설정',icon:'filter',run:()=>document.getElementById('openWatchButton').click()},
       {label:'관심 단지 관리',icon:'saved',run:()=>setView('saved')},

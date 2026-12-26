@@ -101,6 +101,10 @@ export function mountSavedWorkspace(host,{savedCards=false,mapRoot,onClear,onFin
  let brief
  function update({briefing,active=false,savedCount=0,compareCount=0,selected,counts={},emptyText=empty}={}){
    node.hidden=dock.hidden=!active
+   if(mapRoot&&choices.length&&selected){
+     reflectCollection(mapRoot,selected)
+     title.textContent=collections.find(c=>c.key===selected)?.label||label
+   }
    const expanded=brief?.open
    brief?.remove()
    if(active&&panel&&savedCount&&briefing){
@@ -127,4 +131,19 @@ export function toggleCollectionId(ids,id,limit=Infinity){
   if(ids.size>=limit)return false
   ids.add(id)
   return true
+}
+
+// Both destinations share the saved workspace, but never infer intent from its contents.
+export function createCollectionMenu(open){
+ if(typeof open!=='function')throw new TypeError('collection handler required')
+ const entry=(collection,icon,label)=>({workspace:'saved',collection,icon,label,run:()=>open(collection)})
+ return [entry('favorites','heart','즐겨찾기'),entry('comparison','plus','비교함')]
+}
+
+export function reflectCollection(root,kind){
+ root.dataset.collectionKind=kind
+ const active=root.dataset.workspace==='saved'
+ for(const b of root.querySelectorAll('.hn-bottomnav [data-destination]')){
+   b.setAttribute('aria-current',active&&b.dataset.destination===kind?'page':'false')
+ }
 }

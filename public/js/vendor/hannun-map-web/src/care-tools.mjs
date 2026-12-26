@@ -1,3 +1,4 @@
+import {reflectCollection} from './comparison-workspace.mjs'
 import {mountVisitPlanner} from './visit-route.mjs'
 import {openMapReport} from './report.mjs'
 import {moveSavedItem,createSavedOrderHandle} from './saved-order.mjs'
@@ -77,7 +78,9 @@ export function mountCareTools({root,care,title,signal,compare}){
   if(care.switchSaved){
     const tabs=el('div','hn-care-tabs')
     const choice=(id,label)=>action(label,()=>care.switchSaved(id))
-    tabs.append(choice('compared','비교함'),choice('favorites','즐겨찾기'))
+    tabs.append(choice('favorites','즐겨찾기'),choice('compared','비교함'))
+    tabs.firstChild.dataset.collection='favorites'
+    tabs.lastChild.dataset.collection='comparison'
     summary.prepend(tabs)
   }
   if(care.manage)saved.append(action('관리',care.manage))
@@ -91,10 +94,11 @@ export function mountCareTools({root,care,title,signal,compare}){
     if(tabs){
       tabs.hidden=!active
       const compareTab=care.savedKind()==='compared'
-      tabs.firstChild.textContent='비교함 '+care.compared().length
-      tabs.lastChild.textContent='즐겨찾기 '+care.favoriteCount()
-      tabs.firstChild.setAttribute('aria-pressed',String(compareTab))
-      tabs.lastChild.setAttribute('aria-pressed',String(!compareTab))
+      reflectCollection(root,compareTab?'comparison':'favorites')
+      tabs.lastChild.textContent='비교함 '+care.compared().length
+      tabs.firstChild.textContent='즐겨찾기 '+care.favoriteCount()
+      tabs.lastChild.setAttribute('aria-pressed',String(compareTab))
+      tabs.firstChild.setAttribute('aria-pressed',String(!compareTab))
     }
     pairs=current.map((item,i)=>({item,node:nodes[i]}))
     for(const {item,node} of pairs){
