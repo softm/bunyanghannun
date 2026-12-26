@@ -162,3 +162,61 @@ body:has(#feedView.active .service-ui) :is(#mainContent,.workspace,.workspace-ma
 #feedView .service-ui .hn-service-card .card-topline{flex-wrap:wrap}
 #feedView .service-ui .hn-service-card .card-schedule{grid-template-columns:1fr 1fr}
 #mainContent .hn-menu #dataBanner{padding:8px 12px;gap:8px} .hn-menu #dataBanner p{font-size:12px;line-height:1.45} .hn-menu #installButton[hidden]{display:none!important}
+
+/* Sale controls use the shared list rail, dialog and workspace breakpoints. */
+#feedView.active[data-mode=list]:has(.service-ui){max-width:none!important}
+#feedView .service-ui:has(.hn-detail[open]) #mapSheet{display:none!important}
+.service-controls .explore-top{display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center}
+.service-controls .integrated-search{grid-column:1/-1;min-width:0}
+.service-controls .quick-selects{grid-template-columns:repeat(6,minmax(0,1fr))!important;overflow:visible;width:100%}
+.service-controls .quick-selects label,.service-controls #toggleAdvanced{grid-column:span 2;width:100%!important;font-size:0;min-width:0}
+.service-controls .quick-selects label:nth-child(-n+2){grid-column:span 3}
+.service-controls .quick-selects :is(select,button),.sale-regions select,.sale-range input{padding:0 6px;border:1px solid #cddedb;border-radius:9px;height:40px;background:white;color:#173f35;font-size:13px;max-width:100%;min-width:0}
+.service-controls #toggleAdvanced{font-size:13px;display:flex;align-items:center;justify-content:center;gap:4px}
+.service-controls #toggleAdvanced:not([data-count=""]){background:#e1f6ef;color:#006658;border-color:#139482}
+#toggleAdvanced:after{content:attr(data-count)}
+.service-controls #activeConditions:not([hidden]){display:flex;min-width:0;flex-wrap:nowrap;overflow-x:auto;gap:5px;padding:0}
+.service-controls #activeConditions button,.service-controls #resetFiltersButton{white-space:nowrap;font-size:12px;background:#e1f6ef;color:#006658;padding:6px 8px;border-radius:8px;border:0;flex:none;min-height:32px}
+.service-controls #resetFiltersButton{grid-column:2;background:white;color:#426462}
+.service-controls #phaseBrief,.service-controls .feed-heading>div{display:none!important}
+.service-controls #phaseFilters{display:flex;flex-wrap:nowrap;overflow:auto;gap:4px;padding:0}
+.service-controls #phaseFilters button{white-space:nowrap;flex:1 0 auto;padding:5px;min-height:36px}
+.service-controls .feed-heading .sort-control{display:flex;flex-direction:row;align-items:center;gap:6px}
+.service-controls #sortSelect{width:150px;font-size:13px}
+.service-controls .result-bar{margin:0;padding:4px;font-size:12px}
+.sale-presets fieldset{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:0;margin:18px 0 10px;border:0}
+.sale-presets legend{margin-bottom:8px;font-size:14px;font-weight:750}
+.sale-presets button,.hn-filter-dialog footer button:not(.hn-filter-done){border:1px solid #cfdddc;background:white;border-radius:9px;min-height:42px;font-size:12px;padding:2px;color:#264654}
+.sale-presets button[aria-pressed=true],.service-controls #phaseFilters .active{background:#e2f6f0;color:#006456;border-color:#139482;font-weight:700}
+.sale-range,.sale-regions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-size:12px}
+.sale-range input{width:100%;margin-top:5px}
+.hn-filter-dialog footer{display:flex;gap:8px}
+.hn-filter-dialog footer button:first-child{flex:0 0 25%}
+@media(max-width:1000px){
+ .hn-filter-dialog:has(#advancedFilters){width:100%;max-width:100%;margin:auto auto 0;border-radius:20px 20px 0 0;max-height:91dvh}
+ .service-ui[data-care=true][data-mode=list] .hn-panel>.hn-sidebar-controls,.service-ui[data-mode=list] .hn-sidebar-controls .service-controls{max-height:none!important;overflow:visible!important;flex:none}
+ .service-controls .quick-selects{grid-template-columns:1fr 1.15fr 1fr!important}
+ .service-controls .quick-selects :is(label:nth-child(n),#toggleAdvanced){grid-column:span 1}
+ .service-controls .quick-selects label:nth-child(4),.service-controls .quick-selects label:nth-child(5),.service-controls .quick-selects[data-regional=false] label:nth-child(2){display:none!important}
+ .service-controls .quick-selects[data-regional=true] label:nth-child(2){order:5;grid-column:1/-1}
+ .service-controls{display:grid!important;grid-template-columns:1fr auto}
+ .service-controls .explore-top,.service-controls .listing-tools{grid-column:1/-1;min-width:0}
+ .service-controls .feed-heading{grid-row:2;grid-column:2;align-self:end;z-index:1}
+ .service-controls .listing-tools{grid-row:2}
+ .service-controls #resultSummary{display:block;max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .service-controls .result-bar{min-height:42px;align-content:center}
+ .service-controls #sortSelect{width:115px}
+}
+/* The sale menu includes the PWA install action and source banner. */
+#feedView .service-ui[data-menu=true] :is(.hn-compare-tray,.hn-compare-restore){visibility:hidden}
+.service-controls .explore-top:not(:has(#activeConditions button)) #resetFiltersButton{display:none}
+@media(max-width:1000px){
+ .service-controls .quick-selects[data-regional=true]{grid-template-columns:1fr 1fr 1.1fr 1fr!important}
+ .service-controls .quick-selects[data-regional=true] label:nth-child(2){order:0;grid-column:auto}
+ .service-controls .quick-selects[data-regional=true] #toggleAdvanced svg{display:none}
+ .service-controls .quick-selects select{padding-inline:3px}
+}
+@media(min-width:1001px){
+ .service-controls .quick-selects #toggleAdvanced{grid-column:1/-1}
+ .service-controls .sort-control #sortSelect{width:100%;min-width:0}
+}

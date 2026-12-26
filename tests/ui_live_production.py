@@ -85,7 +85,7 @@ with sync_playwright() as p:
             tray=page.locator(".service-ui > .hn-compare-tray")
             expect(tray.locator(".hn-compare-item")).to_have_count(1)
             expect(tray.locator(".hn-compare-count")).to_have_text("비교함 1/4")
-            if width == 390:
+            if width == 390 and not page.locator(".hn-care-tray").count():
                 page.locator(".service-ui > .hn-compare-restore").click()
             expect(tray).to_be_visible()
             expect(tray).to_have_css("position","absolute")

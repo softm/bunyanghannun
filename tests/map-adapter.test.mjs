@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {groupSaleSites,createSaleMarkerLayer} from "../public/js/map-adapter.mjs";
 import {verifyMapVendor} from "../scripts/verify-map-vendor.mjs";
-test("pinned vendor integrity and public exports",async()=>assert.equal(await verifyMapVendor(),35));
+test("pinned vendor integrity and public exports",async()=>assert.equal(await verifyMapVendor(),36));
 test("distinct site precision, multiple parcels and duplicate notice IDs",()=>{
  const site={lat:37.5,lng:127}, second={lat:37.51,lng:127};
  const rows=[{id:"a",sites:[site,site,second]},{id:"b",sites:[{...site,representative:true}]},{id:"c",sites:[{...site,approximate:true}]},{id:"d",sites:[site]}];

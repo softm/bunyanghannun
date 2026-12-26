@@ -1,7 +1,7 @@
 import {mapIcon} from './icons.mjs'
 
 // The service owns membership, persistence and the full comparison dialog.
-export function mountCompareTray(root,{onOpen,onClear,label='비교함',limit}={}){
+export function mountCompareTray(root,{onOpen,onClear,label='비교함',limit,care=false,onRoute,onReport}={}){
   if(!root?.ownerDocument||typeof onOpen!=='function')throw new TypeError('root and onOpen required')
   const doc=root.ownerDocument,win=doc.defaultView
   const node=doc.createElement('aside');node.className='hn-compare-tray';node.setAttribute('aria-label',label)
@@ -16,15 +16,25 @@ export function mountCompareTray(root,{onOpen,onClear,label='비교함',limit}={
   const open=create('button','hn-compare-open','비교표 보기');open.type='button'
   const clear=create('button','hn-compare-clear','비우기');clear.type='button';clear.hidden=typeof onClear!=='function'
   actions.append(open,clear);node.append(bar,names,actions);root.append(node,dock)
+  if(care){
+    node.classList.add('hn-care-tray')
+    for(const [label,kind,run] of [['경로탐색','route',onRoute],['보고서','report',onReport]]){
+      const b=create('button','hn-compare-'+kind,label);b.type='button'
+      b.onclick=run||(()=>root.dispatchEvent(new win.CustomEvent('hn-collection',{detail:kind})))
+      actions.insertBefore(b,clear)
+    }
+  }
+  let initialized=false
   let items=[],expanded=false,dead=false,previousDetail=false
   const detail=()=>Boolean(root.querySelector('.hn-detail[open]'))
   const mobile=()=>win.matchMedia('(max-width:1000px)').matches
   function sync(){
     if(dead)return
     const d=detail()
+    if(care&&root.dataset.workspace==='saved')expanded=false
     if(d&&!previousDetail)expanded=false
     previousDetail=d
-    const visible=items.length>0,blocked=d&&mobile()
+    const visible=items.length>0,blocked=(d&&mobile())||(care&&root.dataset.workspace==='saved')
     node.hidden=!visible||!expanded||blocked;dock.hidden=!visible||expanded||blocked
     root.dataset.compareTray=String(!node.hidden)
     dock.setAttribute('aria-expanded',String(expanded))
@@ -38,7 +48,8 @@ export function mountCompareTray(root,{onOpen,onClear,label='비교함',limit}={
   function update(next){
     if(dead)return
     const old=new Set(items.map(x=>x.id));items=Array.isArray(next)?next.map(x=>({id:String(x.id),name:String(x.name??''),badge:String(x.badge??'')})):[]
-    if(items.some(x=>!old.has(x.id))&&!detail()&&!mobile())expanded=true
+    if(items.some(x=>!old.has(x.id))&&!detail()&&(!mobile()||(care&&initialized)))expanded=true
+    initialized=true
     if(!items.length)expanded=false
     title.textContent=Number.isInteger(limit)&&limit>0?label+' '+items.length+'/'+limit:'담은 장소 '+items.length+'곳'
     names.replaceChildren(...items.map(x=>{const box=create('span','hn-compare-item');if(x.badge)box.append(create('b','hn-compare-badge',x.badge));const name=create('span','hn-compare-name',x.name);name.title=x.name;box.append(name);return box}))
