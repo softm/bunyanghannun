@@ -1,3 +1,6 @@
+import {openLinkActions} from './vendor/hannun-map-web/src/link-actions.mjs';
+import {connectLists} from './public-lists.mjs';
+let publicLists;
 import {createComparisonView,toggleCollectionId} from './vendor/hannun-map-web/src/comparison-workspace.mjs';
 import {mountWorkspace} from './workspace.js';
 const cardView=createComparisonView(n=>n.id), choiceView=createComparisonView();
@@ -193,6 +196,7 @@ async function init() {
     }
   });
   const root=common.ui.root;
+  publicLists=connectLists({root,site:'bunyanghannun',title:'분양한눈',compared:selectedNotices,details:openDetail,demo:state.demo});
   const nativeTools=feed.querySelector('#mapTools');
   function syncControls(){
     for(const [key,cls] of [['locate','home'],['plus','plus'],['minus','minus'],['layers','layers']]){
@@ -536,6 +540,8 @@ function renderFeed() {
   els.noticeGrid.classList.toggle("table-mode",state.listStyle==="table");
   els.noticeGrid.innerHTML = state.listStyle==="table"?renderNoticeTable(visible):visible.map(renderNoticeCard).join("");
   if(els.detailDialog.open){const id=els.detailDialog.dataset.noticeId;[...els.noticeGrid.querySelectorAll("[data-card-id]")].find(c=>c.dataset.cardId===id)?.classList.add("selected-card");}
+  publicLists?.update(visible);
+  if(state.dataLoaded)publicLists?.receive(state.notices);
   common?.sync(visible,els.detailDialog.open&&state.view==='feed'?els.detailDialog.dataset.noticeId:null);
   scroll.scrollTop=prevScroll;
   renderQuickConditions();renderTray();
@@ -648,12 +654,7 @@ function renderComparison(saved=sortNotices(state.notices.filter(n=>state.saved.
 async function shareComparison(){
  const b=document.getElementById("shareCompare");if(b.disabled)return;
  const ids=JSON.parse(b.dataset.ids||"[]"),url=comparisonUrl(location.href,ids,state.compareArea,state.compareRadius,state.compareYear,state.compareBand);
- const lines=[...document.querySelectorAll("#compareTable tr")].map(r=>[...r.querySelectorAll("th,td")].map(c=>c.textContent.trim()).join(" | "));
- const text=["분양한눈 관심 단지 비교표",...lines,"가격 기준·공고 시점에 따라 달라질 수 있습니다.",url].join("\n");
- try{if(navigator.share){await navigator.share({title:"분양한눈 비교표",text:lines.join("\n"),url});return;}}catch(e){if(e.name==="AbortError")return;}
- try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);showToast("비교표와 공유 링크를 복사했어요.");return;}}catch{}
- const fallback=document.getElementById("compareShareFallback"),area=document.getElementById("compareShareText");
- fallback.hidden=false;area.value=text;area.focus();area.select();
+ openLinkActions(document,{title:"분양한눈 비교표",url:String(url)});
 }
 async function exportCompareImage(share){
  if(document.getElementById("saveCompareImage").disabled)return;
@@ -1236,10 +1237,7 @@ async function shareDiscovery(notice){
   const url=new URL(location.href);
   for(const key of [...url.searchParams.keys()])if(key.startsWith('compare')||key==='view')url.searchParams.delete(key);
   if(notice){url.search='';url.searchParams.set('q',notice.title);url.searchParams.set('phase','all')}
-  try{
-    if(navigator.share)await navigator.share({title:notice?.title||'분양한눈',url:url.href});
-    else{await navigator.clipboard.writeText(url.href);showToast('공유 링크를 복사했습니다.')}
-  }catch(error){if(error.name!=='AbortError')showToast('공유 링크를 복사할 수 없습니다.')}
+  openLinkActions(document,{title:notice?.title||'분양한눈',url:url.href});
 }
 
 function syncBrowseUrl() {

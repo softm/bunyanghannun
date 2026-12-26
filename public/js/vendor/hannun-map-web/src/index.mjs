@@ -32,3 +32,4 @@ export {openPhotoViewer,createThumbnail,mountDetailTools,mountDetailCatalog,crea
 export * from './discovery-tools.mjs'
 
 export {mountServiceWorkspace} from './service-workspace.mjs'
+export {linkActionPolicy,bindLinkActions,openLinkActions} from './link-actions.mjs'
