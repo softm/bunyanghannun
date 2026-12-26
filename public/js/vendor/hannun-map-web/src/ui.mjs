@@ -1,3 +1,4 @@
+import {openLinkActions} from './link-actions.mjs'
 import {createSavedOrderHandle} from './saved-order.mjs'
 import { createMapShareUrl, createReturnStore } from './session.mjs'
 import { mapIcon } from './icons.mjs'
@@ -644,7 +645,7 @@ export function mountMapUI(host, {
     action(hud,'minus','minus','지도 축소',map.zoomBy?()=>map.zoomBy(-1):null)
     action(hud,'fit','fit','전체 위치',map.fitBounds?()=>map.fitBounds(rows.map(r=>r.point).filter(Boolean)):null)
     action(hud,'surface','map','전체 지도',()=>mobile.matches?setSheet(sheet.state()==='focus'?'split':'focus'):setSurface(surface==='focus'?'split':'focus'))
-    action(shareNode,'share','share','지도 공유 (지도 중심 포함)',()=>share())
+    action(shareNode,'share','share','지도 공유 (지도 중심 포함)',()=>share(true))
     action(filterRow,'filter','filter','필터',null,'필터')
     action(filterRow,'search','search','검색',()=>{root.dataset.search='true';input.focus()},'검색')
     for(const item of options.mobileFilters??[]){
@@ -697,10 +698,11 @@ export function mountMapUI(host, {
     const b=root.querySelector('[data-action=layers]')
     if(b)b.setAttribute('aria-pressed',String(type==='hybrid'))
   }
-  async function share(){
+  async function share(choose=false){
     if(workspace==='shared'&&options.shareShared)return options.shareShared()
     const state=controller.snapshot(), extra=options.shareState?.()??{}
     const url=createMapShareUrl(options.shareHref??doc.location.href,{mode,listView:view,mapType:map.getMapType?.(),center:state.view.center,zoom:state.view.zoom,id:dialog.open?selected:null,filters:extra.filters},{includeCenter:true,filterKeys:options.shareFilterKeys??[]})
+    if(choose===true){openLinkActions(doc,{title,url});return {url,method:'menu'}}
     try{if(win.navigator.share){await win.navigator.share({title,url});return {url,method:'share'}}}
     catch(error){if(error.name==='AbortError')return {url,method:'cancelled'}}
     try{await win.navigator.clipboard.writeText(url);toast('공유 링크를 복사했습니다.');return {url,method:'clipboard'}}
@@ -757,7 +759,7 @@ export function mountMapUI(host, {
 
 // Desktop controls mirror the original form. All filtering and navigation
 // remain with the host, including dependent options and login state.
-export function mountResultLayout(ui,{regions=[],sort,type,toggle,actions=[],columns=[],locate,comparison,share=ui.share}={}){
+export function mountResultLayout(ui,{regions=[],sort,type,toggle,actions=[],columns=[],locate,comparison,share=()=>ui.share(true)}={}){
  const {root}=ui,doc=root.ownerDocument
  const el=(tag,cls,text)=>{const n=doc.createElement(tag);n.className=cls;if(text!=null)n.textContent=text;return n}
  const make=({icon,label,run})=>{
