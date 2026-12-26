@@ -564,7 +564,10 @@ export function mountMapUI(host, {
       action.replaceChildren(mapIcon(doc,selected?(workspace==='saved'&&options.savedCards?'check':'minus'):'plus'))
       action.setAttribute('aria-pressed',String(selected))
       action.setAttribute('aria-label',row.name+' '+(selected?'담기 해제':'담기'))
-      action.title=selected?'담기 해제':'담기'
+      const removed=workspace==='saved'&&root.dataset.collectionKind==='comparison'&&!selected
+      wrap.toggleAttribute('data-comparison-removed',removed)
+      action.title=removed?'비교함에 다시 담기':selected?'담기 해제':'담기'
+      if(removed)action.setAttribute('aria-label',row.name+' 비교함에 다시 담기')
     }
   }
   function render(state){

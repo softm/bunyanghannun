@@ -1230,3 +1230,14 @@ dialog.hn-care-filter>button{flex:none}
    & .hn-header .hn-saved-workspace button svg{width:18px;height:18px}
  }
 }
+
+/* An unchecked item stays actionable only while this list is open. */
+[data-workspace=saved][data-collection-kind=comparison] .hn-list [data-comparison-removed]:not(tr){
+ outline:2px dashed #869d96;outline-offset:-3px
+}
+[data-workspace=saved] .hn-list [data-comparison-removed] :is(.hn-saved-name,h3,h2)::before{
+ content:'해제됨';display:inline-block;background:#e5ebe9;color:#465954;font:bold 12px/1.5 var(--hn-font,sans-serif);padding:1px 5px;border-radius:5px;margin-right:5px
+}
+[data-comparison-removed] :is([data-service-action=compare],[data-hn-action=compare]),
+.hn-comparison-table th[data-removed] .hn-comparison-remove{background:#e1f5ec!important;color:#005847!important;border:1px solid #3a8672!important}
+.hn-comparison-table td[data-removed]{color:#687573;background:#f1f4f3}
