@@ -139,7 +139,15 @@ async function init() {
   const modeButtons=document.getElementById('browseModes');
   setupSaleFilters();
   common=mountWorkspace({
-    care:{layout:true,collectionMenu:true,cardParts:{title:'h3',subtitle:'.card-location',facts:'.card-schedule',secondary:'.tag-row,.card-area-grid'},
+    care:{savedOpener:'.notice-open',savedCard:n=>({
+      name:n.title,address:[n.region,n.district,n.type].filter(Boolean).join(' · ')||n.address,
+      metrics:[[priceLabel(n),formatPriceRange(n)],['접수 기간',formatDateRange(n.applyStart,n.applyEnd)],
+        ['전용면적',formatAreaRange(n)],['입주 예정',formatMoveIn(n.moveIn)]],
+      tags:[getNoticePhase(n).label,n.supersededBy&&'이전 공고',getDday(n.applyEnd||n.applyStart||n.publishedAt),
+        n.sourceName||n.provider,n.totalUnits&&Number(n.totalUnits).toLocaleString('ko-KR')+'세대',
+        '공급 '+formatAreaRange({minAreaSquareMeter:n.minSupplyAreaSquareMeter,maxAreaSquareMeter:n.maxSupplyAreaSquareMeter}),
+        areaVerification(n).label,UNIT_SORT_MODES[state.sort]&&unitSortValue(n,state.sort)!=null&&Math.round(unitSortValue(n,state.sort)).toLocaleString('ko-KR')+'만원/평']
+    }),layout:true,collectionMenu:true,cardParts:{title:'h3',subtitle:'.card-location',facts:'.card-schedule',secondary:'.tag-row,.card-area-grid'},
       record:noticeRecord,compared:()=>selectedNotices().map(noticeRecord),
       metrics:rows=>[['접수중',rows.filter(n=>getNoticePhase(n).id==='open').length],['예정',rows.filter(n=>getNoticePhase(n).id==='upcoming').length]],
       fields:[{label:'입주 예정',value:r=>r.move||'미정'}],manage:()=>setView('saved'),

@@ -1,4 +1,4 @@
-import {reflectCollection} from './comparison-workspace.mjs'
+import {appendSavedCard,reflectCollection} from './comparison-workspace.mjs'
 import {mountVisitPlanner} from './visit-route.mjs'
 import {openMapReport} from './report.mjs'
 import {moveSavedItem,createSavedOrderHandle} from './saved-order.mjs'
@@ -90,6 +90,10 @@ export function mountCareTools({root,care,title,signal,compare}){
     current=rows.map(care.record)
     const active=root.dataset.workspace==='saved'
     saved.hidden=!active
+    if(care.savedCard){
+      if(active&&tools.previousElementSibling!==summary)tools.before(summary)
+      if(!active&&tools.nextElementSibling!==summary)tools.after(summary)
+    }
     const tabs=summary.querySelector('.hn-care-tabs')
     if(tabs){
       tabs.hidden=!active
@@ -100,12 +104,14 @@ export function mountCareTools({root,care,title,signal,compare}){
       tabs.lastChild.setAttribute('aria-pressed',String(compareTab))
       tabs.firstChild.setAttribute('aria-pressed',String(!compareTab))
     }
-    pairs=current.map((item,i)=>({item,node:nodes[i]}))
-    for(const {item,node} of pairs){
+    pairs=current.map((item,i)=>({item,node:nodes[i],source:rows[i]}))
+    for(const {item,node,source} of pairs){
       if(!node)continue
       node.querySelector('.hn-order-handle')?.remove()
       delete node.dataset.hnOrderId
       if(!active||node.tagName==='TR')continue
+      const opener=care.savedCard&&node.querySelector(care.savedOpener)
+      if(opener)appendSavedCard(opener,care.savedCard(source))
       node.dataset.hnOrderId=item.id
       const handle=createSavedOrderHandle(document,{id:item.id,name:item.name,getIds:()=>current.map(r=>r.id),onMove:move})
       handle.onclick=e=>e.stopPropagation()
