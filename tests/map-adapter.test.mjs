@@ -25,3 +25,19 @@ test("semantic marker updates, unchanged icon and fresh click group",()=>{
  layer.update(new Map(),render(""));
  assert.deepEqual(patches[3].remove,["site:37,127"]);
 });
+
+import {linkActionPolicy} from '../public/js/vendor/hannun-map-web/src/link-actions.mjs'
+import {createCollectionShareUrl,readCollectionShareUrl} from '../public/js/vendor/hannun-map-web/src/collection-share.mjs'
+test('share priority and public list isolation',()=>{
+ const share=()=>{}
+ assert.equal(linkActionPolicy({navigator:{share,userAgent:'Android'}}).primary,'share')
+ assert.equal(linkActionPolicy({navigator:{share,userAgent:'Windows'}}).primary,'copy')
+ assert.equal(linkActionPolicy({navigator:{userAgent:'Android'}}).primary,'copy')
+ assert.equal(linkActionPolicy({HannunTextShare:{postMessage:share}}).primary,'share')
+ const site='bunyanghannun'
+ const href=createCollectionShareUrl('https://example.org/?token=private&lat=37#private',{site,kind:'comparison',ids:['a','b','a']})
+ assert.deepEqual([...new URL(href).searchParams.keys()],['hns'])
+ assert.equal(new URL(href).hash,'')
+ assert.deepEqual(readCollectionShareUrl(href,{site}).ids,['a','b'])
+ assert.ok(readCollectionShareUrl(href,{site:'another'}).error)
+})
