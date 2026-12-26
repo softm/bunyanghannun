@@ -1,0 +1,66 @@
+name: Verify link behavior
+on:
+  push:
+    branches: [verify/browser-links-046]
+permissions:
+  contents: read
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --prefix .check-links --ignore-scripts playwright-core@1.56.0
+      - run: |
+          node <<EOF
+          const {chromium}=require('./.check-links/node_modules/playwright-core'),path=require('path'),fs=require('fs'),assert=require('assert/strict');
+          (async()=>{
+           const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']})
+           try {
+           for(const repo of ["."]){
+           const p=await b.newPage(); p.setDefaultTimeout(3500)
+           await p.route('https://example.org/**',r=>{
+           const name=new URL(r.request().url()).pathname.slice(1)
+           if(!name)return r.fulfill({contentType:'text/html',body:'<main><div class="hn-care-summary"><button>목록 공유</button></div></main>'})
+           const file=path.join(repo,'public',name)
+           if(!fs.existsSync(file))return r.abort()
+           return r.fulfill({contentType:'text/javascript',body:fs.readFileSync(file)})
+           })
+           await p.goto('https://example.org/?token=secret#test')
+           await p.evaluate(async()=>{
+           window.writes=[];window.shares=[]
+           Object.defineProperty(navigator,'share',{value:async data=>{shares.push(data);throw new DOMException('cancel','AbortError')}})
+           Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>writes.push(text)}})
+           const {connectLists}=await import('/js/public-lists.mjs')
+           const root=document.querySelector('main')
+           window.items=[{id:'abc',name:'A'},{id:'item-2',name:'B'}]
+           window.connect=()=>connectLists({root,site:'test',title:'test',details:id=>window.selected=id,compared:()=>items.slice(1)})
+           connect().update(items)
+           })
+           await p.locator('main button').click()
+           assert.equal(await p.locator('[data-primary=true]').textContent(),'링크 복사')
+           await p.locator('[data-link-action=share]').click()
+           assert.equal(await p.evaluate(()=>writes.length),0)
+           await p.locator('[data-link-action=copy]').click()
+           const url=await p.evaluate(()=>writes[0])
+           assert.deepEqual([...new URL(url).searchParams.keys()],['hns'])
+           await p.locator('dialog header button').click()
+           await p.evaluate(()=>document.querySelector('main').dispatchEvent(new CustomEvent('hn-collection',{detail:'share'})))
+           assert.deepEqual(JSON.parse(new URL(await p.locator('dialog input').inputValue()).searchParams.get('hns')).ids,['item-2'])
+           await p.locator('dialog header button').click()
+           await p.evaluate(url=>{history.replaceState(null,'',url);connect().receive(items)},url)
+           await p.getByText('B',{exact:true}).click()
+           assert.equal(await p.evaluate(()=>window.selected),'item-2')
+           await p.evaluate(()=>{window.HannunTextShare={postMessage:v=>window.message=JSON.parse(v)}})
+           await p.locator('main button').click()
+           assert.equal(await p.locator('[data-primary=true]').textContent(),'링크 공유')
+           await p.locator('[data-link-action=share]').click()
+           assert.equal(await p.evaluate(()=>message.url),url)
+           await p.close()
+           console.log(repo,'pass')
+           }
+           }finally{await b.close()}
+          })()
+          
+          EOF
