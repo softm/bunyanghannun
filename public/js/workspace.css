@@ -207,3 +207,12 @@ body:has(#feedView.active .service-ui) :is(#mainContent,.workspace,.workspace-ma
  .service-controls .result-bar{min-height:42px;align-content:center}
  .service-controls #sortSelect{width:115px}
 }
+/* The sale menu includes the PWA install action and source banner. */
+#feedView .service-ui[data-menu=true] :is(.hn-compare-tray,.hn-compare-restore){visibility:hidden}
+.service-controls .explore-top:not(:has(#activeConditions button)) #resetFiltersButton{display:none}
+@media(max-width:1000px){
+ .service-controls .quick-selects[data-regional=true]{grid-template-columns:1fr 1fr 1.1fr 1fr!important}
+ .service-controls .quick-selects[data-regional=true] label:nth-child(2){order:0;grid-column:auto}
+ .service-controls .quick-selects[data-regional=true] #toggleAdvanced svg{display:none}
+ .service-controls .quick-selects select{padding-inline:3px}
+}
