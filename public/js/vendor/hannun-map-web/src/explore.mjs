@@ -20,3 +20,33 @@ export function currentLocationView(point,currentZoom=0,{minZoom=13,maxZoom=17}=
   if(!point||!Number.isFinite(point.lat)||!Number.isFinite(point.lng)||Math.abs(point.lat)>85||Math.abs(point.lng)>180)return null
   return {center:{lat:point.lat,lng:point.lng},zoom:Math.min(maxZoom,Math.max(minZoom,Number.isFinite(currentZoom)?currentZoom:0))}
 }
+
+// Request only after an explicit search change, never on map idle or marker redraw.
+export function createResultFit(host, apply, options = {}) {
+  let observer, pending
+  function cancel() {
+    observer?.disconnect()
+    observer = pending = undefined
+  }
+  function flush() {
+    if (!pending) return
+    const width = host.clientWidth, height = host.clientHeight
+    if (!width || !height) {
+      if (!observer && typeof ResizeObserver === 'function') {
+        observer = new ResizeObserver(flush)
+        observer.observe(host)
+      }
+      return
+    }
+    const view = fitPointView(pending, {padding: 100, maxZoom: 15, ...options, width, height})
+    cancel()
+    if (view) apply(view)
+  }
+  function request(points) {
+    cancel()
+    if (!points.length) return
+    pending = points
+    flush()
+  }
+  return {request, cancel, flush}
+}

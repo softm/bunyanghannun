@@ -1,3 +1,4 @@
+import {bindLinkActions} from './link-actions.mjs'
 import {createThumbnail} from './detail-tools.mjs'
 import {mapIcon} from './icons.mjs'
 const validId=id=>typeof id==='string'&&/^[\p{L}\p{N}:._-]{1,160}$/u.test(id)
@@ -59,8 +60,9 @@ export function mountCollectionShare(doc,{site,href=()=>doc.location.href,rows,o
    let url
    try{const state=payload({site,kind,ids},{maxItems});url=createCollectionShareUrl(href(),state,{maxItems});fill(p.list,state.ids)
      const input=el('textarea');input.readOnly=true;input.value=url;input.rows=2;input.setAttribute('aria-label','공유 링크');p.list.after(input)
-     p.action('카카오톡 등 공유',async()=>{const method=await shareCollectionLink({url,title:(kind==='comparison'?'비교함':'즐겨찾기')+' '+state.ids.length+unit},win);p.status.textContent=({shared:'공유 요청을 완료했습니다.',cancelled:'공유를 취소했습니다.',copied:'링크를 복사했습니다. 카카오톡에 붙여넣으세요.',manual:'링크를 직접 선택해 복사해 주세요.','native-requested':'기기 공유창을 요청했습니다.'})[method]},'share')
-     p.action('링크 복사',async()=>{try{await win.navigator.clipboard.writeText(url);p.status.textContent='링크를 복사했습니다.'}catch{input.focus();input.select();p.status.textContent='선택된 링크를 복사해 주세요.'}},'share')
+     const share=p.action('링크 공유',null,'share'),copy=p.action('링크 복사',null,'share')
+     const title=(kind==='comparison'?'비교함':'즐겨찾기')+' '+state.ids.length+unit
+     bindLinkActions({share,copy,input,status:p.status,resolve:()=>({title,url})})
    }catch(e){p.status.textContent=e.message}
    p.d.showModal()
  }
