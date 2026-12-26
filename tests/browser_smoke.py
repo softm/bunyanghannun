@@ -229,7 +229,8 @@ try:
             page.locator(".hn-detail[open] .hn-close,body>#detailDialog[open] #closeDetailButton").first.click()
             assert collections()==[['a'],['a','c']]
             expect(page.locator('#savedGrid [data-card-id="c"]')).to_have_count(0)
-            page.locator('#compareChoices [data-compare-id="c"]').uncheck()
+            page.locator('#compareChoices [data-compare-id="c"]').click()
+            assert collections()==[['a'],['a']]
             expect(page.locator("#compareCount")).to_have_text("1/4개 선택")
             page.locator("#compareTable [data-compare-open]").click()
             page.locator(".hn-detail[open] .hn-close,body>#detailDialog[open] #closeDetailButton").first.click()
@@ -280,7 +281,7 @@ try:
             page.reload()
             expect(page.locator('#compareChoices [data-compare-id="b"]')).to_be_checked()
             assert collections()==[['a'],['a','b']]
-            page.locator('#compareChoices [data-compare-id="b"]').uncheck()
+            page.locator('#compareChoices [data-compare-id="b"]').click()
             expect(page.locator("#compareCount")).to_have_text("1/4개 선택")
             page.locator("#feedTab" if width>=680 else ".bottom-nav [data-view-target=feed]").click()
             page.locator(".hn-segment [data-mode=list]").click()
