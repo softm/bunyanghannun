@@ -119,9 +119,9 @@
       "gitBlob": "a4a2de10ba94145488910ee20c35afe58047f284"
     },
     "src/comparison-workspace.mjs": {
-      "bytes": 9918,
-      "sha256": "6acc5e6edfca28c223280d498ab160523e2af403dad928f5652aa3f41ae615db",
-      "gitBlob": "16d6034d58078c73ae28215f4553c111e90ccdbf"
+      "bytes": 9932,
+      "sha256": "d9d70003940276c7a57b69d7d90029356700c10768becf6a0ab87f5d65cf5fb9",
+      "gitBlob": "3991f83fb00d218619408d0711583f7c0758afe6"
     },
     "src/controller.mjs": {
       "bytes": 8104,
@@ -264,9 +264,9 @@
       "gitBlob": "0da8302dfba18fa491b0b0beac9a16b954b62fc8"
     },
     "src/ui.css": {
-      "bytes": 110586,
-      "sha256": "e17b0ef6d4b1a87809387bef63d92088a4bc2c1c73bbb9326c7515aaafa21db9",
-      "gitBlob": "f16caf5503ff93dcf7daae54b055b5b6c2429a31"
+      "bytes": 111941,
+      "sha256": "6c9f672fdd0668c2d86c7446eb3e72e6c7888209897269b4da7d9a66433d8efd",
+      "gitBlob": "e08ca584c469709b3a408cbec3eaa35103a0bfcf"
     },
     "src/ui.mjs": {
       "bytes": 46459,

@@ -1128,15 +1128,15 @@ dialog.hn-care-filter>button{flex:none}
 .hn-saved-body{display:none}
 [data-hannun-map][data-collection-kind][data-workspace=saved][data-mode=list]{
  --saved-ink:#153f3a;--saved-line:#d4e4df;--saved-paper:#f8f5ef;
- & .hn-panel :is(.hn-care-tabs,.hn-saved-tabs):not([hidden]){
+ & :is(.hn-care-tabs,.hn-saved-tabs):not([hidden]){
    display:flex;gap:4px;padding:3px;border-radius:12px;background:#e9f2ef;min-width:0;flex:none
  }
- & .hn-panel :is(.hn-care-tabs,.hn-saved-tabs) button[data-collection]{
+ & :is(.hn-care-tabs,.hn-saved-tabs) button[data-collection]{
    flex:1 1 auto;display:flex;justify-content:center;align-items:center;gap:2px;white-space:nowrap;
    min-height:38px;margin:0;padding:5px 12px;border:0;border-radius:9px;background:transparent;
    color:#27554d;font-family:inherit;font-weight:700;font-size:14px;line-height:1.25
  }
- & .hn-panel :is(.hn-care-tabs,.hn-saved-tabs) button[aria-pressed=true]{background:var(--hn-primary,#004d47);color:#fff}
+ & :is(.hn-care-tabs,.hn-saved-tabs) button[aria-pressed=true]{background:var(--hn-primary,#004d47);color:#fff}
  & .hn-panel>.hn-care-summary{order:-3;margin:0;padding:5px 8px;display:flex;align-items:center;gap:8px;background:white;border:0;border-radius:0}
  & .hn-care-summary .hn-care-stats{display:none}
  & .hn-care-summary>button{margin-left:auto;font-size:13px;padding:6px 9px;min-height:38px}
@@ -1159,8 +1159,8 @@ dialog.hn-care-filter>button{flex:none}
    & .hn-saved-actions:not(.hn-saved-dock){margin-left:0}
  }
  @media(max-width:1000px){
-   & .hn-panel :is(.hn-care-tabs,.hn-saved-tabs):not([hidden]){flex:1 1 auto}
-   & .hn-panel :is(.hn-care-tabs,.hn-saved-tabs) button[data-collection]{padding:4px 5px;font-size:13px;min-width:0}
+   & :is(.hn-care-tabs,.hn-saved-tabs):not([hidden]){flex:1 1 auto}
+   & :is(.hn-care-tabs,.hn-saved-tabs) button[data-collection]{padding:4px 5px;font-size:13px;min-width:0}
    & .hn-panel>.hn-care-summary{flex:none}
  }
 }
@@ -1190,7 +1190,7 @@ dialog.hn-care-filter>button{flex:none}
    color:var(--saved-ink);background:transparent!important;box-shadow:none;transform:none
  }
  & .hn-list .hn-saved-opener .hn-saved-body{
-   display:block!important;box-sizing:border-box;padding:12px;font:normal 14px/1.4 system-ui,sans-serif;
+   display:block!important;box-sizing:border-box;padding:12px;font:normal 14px/1.4 "Hannun Pretendard","Noto Sans CJK KR",sans-serif;
    text-align:left;letter-spacing:-.25px;white-space:normal;color:var(--saved-ink);overflow-wrap:anywhere;pointer-events:none
  }
  & .hn-saved-body .hn-saved-name{
@@ -1211,5 +1211,22 @@ dialog.hn-care-filter>button{flex:none}
  & .hn-list .hn-row-wrap .hn-saved-opener .hn-card-photo{display:block;width:calc(100% - 24px);height:120px!important;min-height:0;object-fit:cover;border-radius:9px;margin:0 12px 12px}
  @media(max-width:680px){
    & .hn-panel>.hn-list,& .hn-list #noticeGrid:not([hidden]){grid-template-columns:minmax(0,1fr)!important;gap:9px}
+ }
+}
+[data-hannun-map] .hn-saved-opener :is(.hn-saved-body,.hn-saved-body span){opacity:1}
+[data-hannun-map]:not([data-mode=list]) .hn-saved-opener>.hn-saved-body,
+[data-hannun-map]:not([data-view=cards]) .hn-saved-opener>.hn-saved-body,
+[data-hannun-map]:not([data-workspace=saved]) .hn-saved-opener>.hn-saved-body{display:none!important}
+[data-hannun-map] .hn-row .hn-native-title{display:inline;opacity:1;font:inherit}
+/* Some hosts relocate saved controls to the mobile header. */
+[data-hannun-map][data-collection-kind][data-workspace=saved][data-mode=list]{
+ & .hn-saved-workspace:has(.hn-saved-tabs):not([hidden]){background:white;margin:0;border:0;min-width:0;padding:0;gap:4px}
+ & .hn-saved-tabs{margin-right:auto}
+ & .hn-service-card .hn-service-add[data-service-action=compare][aria-pressed=true]::before{content:'✓';font-size:21px}
+ @media(min-width:380px) and (max-width:1000px){
+   & .hn-header .hn-saved-workspace:has(.hn-saved-tabs):not([hidden]){grid-template-columns:minmax(0,1fr) auto auto!important}
+   & .hn-header .hn-saved-workspace .hn-saved-actions{grid-area:1/3!important;display:flex;gap:3px}
+   & .hn-header .hn-saved-workspace :is(.hn-saved-heading,.hn-saved-actions) button{font-size:0;gap:0;padding:0;display:grid;place-items:center;width:34px;min-width:34px;height:38px}
+   & .hn-header .hn-saved-workspace button svg{width:18px;height:18px}
  }
 }

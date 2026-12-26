@@ -67,7 +67,7 @@ export function mountSavedWorkspace(host,{savedCards=false,mapRoot,onClear,onFin
  const count=doc.createElement('span');count.className='hn-saved-count';count.setAttribute('aria-live','polite')
  const heading=doc.createElement('div');heading.className='hn-saved-heading';heading.append(title,count)
  const actions=doc.createElement('div');actions.className='hn-saved-actions'
- function btn(icon,label,run){const b=doc.createElement('button');b.type='button';b.append(mapIcon(doc,icon),doc.createTextNode(' '+label));b.onclick=run;actions.append(b);return b}
+ function btn(icon,label,run){const b=doc.createElement('button');b.type='button';b.title=label;b.append(mapIcon(doc,icon),doc.createTextNode(' '+label));b.onclick=run;actions.append(b);return b}
  const tabs=doc.createElement('div')
  tabs.className='hn-saved-tabs'
  tabs.setAttribute('role','group');tabs.setAttribute('aria-label','저장 목록 선택')
