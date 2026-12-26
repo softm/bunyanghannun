@@ -141,7 +141,7 @@ async function init() {
   common=mountWorkspace({
     care:{savedOpener:'.notice-open',savedCard:n=>({
       name:n.title,address:[n.region,n.district,n.type].filter(Boolean).join(' · ')||n.address,
-      metrics:[[priceLabel(n),formatPriceRange(n)],['접수 기간',formatDateRange(n.applyStart,n.applyEnd)],
+      metrics:[[priceLabel(n),formatPriceRange(n)],['접수 기간',formatDateRange(n.applyStart,n.applyEnd).replace(/(\d+)월\s*(\d+)일/g,'$1/$2')],
         ['전용면적',formatAreaRange(n)],['입주 예정',formatMoveIn(n.moveIn)]],
       tags:[getNoticePhase(n).label,n.supersededBy&&'이전 공고',getDday(n.applyEnd||n.applyStart||n.publishedAt),
         n.sourceName||n.provider,n.totalUnits&&Number(n.totalUnits).toLocaleString('ko-KR')+'세대',
