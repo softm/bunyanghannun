@@ -90,6 +90,18 @@ with sync_playwright() as p:
             expect(tray).to_be_visible()
             expect(tray).to_have_css("position","absolute")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+            page.locator('.hn-compare-close').click()
+            page.locator('.hn-views [data-view=cards]').click()
+            page.locator('#resetFiltersButton').evaluate("button=>button.click()")
+            cards=page.locator('#noticeGrid .notice-card')
+            cards.first.wait_for()
+            page.screenshot(path=str(out / f"list-{width}.png"))
+            assert cards.evaluate_all("""cards=>cards.length>0 && cards.every(c=>{
+                const box=s=>c.querySelector(s).getBoundingClientRect();
+                const top=box('.card-topline'),title=box('h3'),address=box('.card-location'),price=box('.card-schedule');
+                return title.height>0 && title.top>=top.bottom-1 && address.top>=title.bottom-1 &&
+                  price.top>=address.bottom-1 && price.height>20 && price.bottom<=c.getBoundingClientRect().bottom+1;
+            })""")
             page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=60000)
             revision = page.locator("html").get_attribute("data-build")
             assert revision and len(revision) == 12

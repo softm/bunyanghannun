@@ -115,6 +115,25 @@ try:
             page.locator('.hn-views [data-view=rows]').click()
             expect(page.locator("#noticeGrid table tbody tr")).to_have_count(3)
             page.locator('.hn-views [data-view=cards]').click()
+            grid=page.locator("#noticeGrid")
+            grid.evaluate("""el=>{
+              const original=[...el.querySelectorAll('.notice-card')];
+              for(let i=original.length;i<24;i++){
+                const node=original[i%original.length].cloneNode(true);
+                node.dataset.cardId='size-check-'+i;
+                node.querySelector('h3').textContent='대규모 공동주택 분양 단지 장문 제목 '+i;
+                el.append(node);
+              }
+            }""")
+            expect(grid.locator(".notice-card")).to_have_count(24)
+            assert grid.locator(".notice-card").evaluate_all("""cards=>cards.length>0 && cards.every(c=>{
+                const box=s=>c.querySelector(s).getBoundingClientRect();
+                const top=box('.card-topline'),title=box('h3'),address=box('.card-location'),price=box('.card-schedule');
+                return title.height>0 && title.top>=top.bottom-1 && address.top>=title.bottom-1 &&
+                  price.top>=address.bottom-1 && price.height>20 && price.bottom<=c.getBoundingClientRect().bottom+1;
+            })""")
+            page.screenshot(path=f"review-{width}-24.png")
+            grid.locator('[data-card-id^="size-check-"]').evaluate_all("nodes=>nodes.forEach(n=>n.remove())")
             page.locator("#quickRegion").select_option("서울")
             page.screenshot(path=f"review-{width}-list.png")
             page.locator("#quickDistrict").select_option("서초구")
