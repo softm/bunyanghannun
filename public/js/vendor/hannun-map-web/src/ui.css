@@ -1123,3 +1123,110 @@ dialog.hn-care-filter>button{flex:none}
 [data-care-layout] button[data-collection=favorites]::before{content:"♡"}
 [data-care-layout] button[data-collection=favorites][aria-pressed=true]::before{content:"♥"}
 [data-care-layout] button:is([data-collection=comparison],[data-collection=compared])::before{content:"＋"}
+
+/* Saved lists. Keep the original compact, table, map and search layouts. */
+.hn-saved-body{display:none}
+[data-hannun-map][data-collection-kind][data-workspace=saved][data-mode=list]{
+ --saved-ink:#153f3a;--saved-line:#d4e4df;--saved-paper:#f8f5ef;
+ & :is(.hn-care-tabs,.hn-saved-tabs):not([hidden]){
+   display:flex;gap:4px;padding:3px;border-radius:12px;background:#e9f2ef;min-width:0;flex:none
+ }
+ & :is(.hn-care-tabs,.hn-saved-tabs) button[data-collection]{
+   flex:1 1 auto;display:flex;justify-content:center;align-items:center;gap:2px;white-space:nowrap;
+   min-height:38px;margin:0;padding:5px 12px;border:0;border-radius:9px;background:transparent;
+   color:#27554d;font-family:inherit;font-weight:700;font-size:14px;line-height:1.25
+ }
+ & :is(.hn-care-tabs,.hn-saved-tabs) button[aria-pressed=true]{background:var(--hn-primary,#004d47);color:#fff}
+ & .hn-panel>.hn-care-summary{order:-3;margin:0;padding:5px 8px;display:flex;align-items:center;gap:8px;background:white;border:0;border-radius:0}
+ & .hn-care-summary .hn-care-stats{display:none}
+ & .hn-care-summary>button{margin-left:auto;font-size:13px;padding:6px 9px;min-height:38px}
+ & .hn-panel .hn-saved-workspace:not([hidden]){padding:0;margin:0;background:white;border:0}
+ & .hn-saved-heading :is(strong,span){display:none}
+ & .hn-saved-heading{order:1;min-width:0;flex:0 0 auto;gap:4px}
+ & .hn-saved-actions:not(.hn-saved-dock){order:2}
+ & .hn-saved-empty{order:3}
+ & .hn-panel>.hn-tools{background:white;margin:0;min-height:46px}
+ & .hn-panel>.hn-care-actions:not([hidden]){max-width:680px;justify-self:center;width:100%;box-sizing:border-box}
+ & .hn-care-actions button{min-height:44px}
+ @media(min-width:1001px){
+   & .hn-stage .hn-panel{grid-template-columns:minmax(0,1fr) auto!important;grid-template-rows:auto auto minmax(0,1fr) auto auto!important;column-gap:0!important}
+   & .hn-panel>.hn-care-summary{grid-area:1/1;align-self:stretch}
+   & .hn-panel>.hn-tools{grid-area:1/2}
+   & .hn-panel>.hn-list{grid-area:3/1/4/-1!important}
+   & .hn-panel>:is(.hn-care-actions,.hn-saved-dock){grid-area:4/1/5/-1}
+   & .hn-panel>.sidebar-footer{grid-area:5/1/6/-1}
+   & .hn-saved-heading{margin-left:auto}
+   & .hn-saved-actions:not(.hn-saved-dock){margin-left:0}
+ }
+ @media(max-width:1000px){
+   & :is(.hn-care-tabs,.hn-saved-tabs):not([hidden]){flex:1 1 auto}
+   & :is(.hn-care-tabs,.hn-saved-tabs) button[data-collection]{padding:4px 5px;font-size:13px;min-width:0}
+   & .hn-panel>.hn-care-summary{flex:none}
+ }
+}
+[data-hannun-map][data-collection-kind][data-workspace=saved][data-mode=list][data-view=cards]{
+ & .hn-panel>.hn-list,& .hn-list #noticeGrid:not([hidden]){
+   display:grid!important;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))!important;
+   align-items:start;align-content:start;gap:12px;grid-auto-rows:max-content
+ }
+ & .hn-list :is(#listingScroll,#noticeGrid):not([hidden]){grid-column:1/-1}
+ & .hn-list :is(.hn-service-card,.hn-row-wrap):has(.hn-saved-body){
+   display:block!important;position:relative;box-sizing:border-box;min-width:0;min-height:0;height:auto;
+   width:100%;max-width:none;margin:0!important;padding:0!important;overflow:hidden;
+   background:var(--saved-paper)!important;border:1px solid #d8d4c7!important;border-left:4px solid #207664!important;
+   border-radius:14px!important;box-shadow:0 2px 5px #1d42370b;text-align:left
+ }
+ & .hn-list :is(.hn-service-card,.hn-row-wrap):has(.hn-saved-body):focus-within{outline:2px solid #207664;outline-offset:-2px}
+ & .hn-list .hn-service-rank,& .hn-list .hn-saved-opener>:not(.hn-saved-body,.hn-card-photo){display:none!important}
+ & .hn-list .station-main:has(.hn-saved-opener){display:contents!important}
+ & .hn-list .station-main:has(.hn-saved-opener)>:not(.hn-saved-opener,[data-service-action]){display:none!important}
+ & .hn-list .hn-service-card .card-footer:has([data-service-action]){position:static!important;display:flex!important;justify-content:flex-end;background:none;padding:0 12px 10px!important;border:0}
+ & .hn-list .hn-service-card .card-footer>span{display:none!important}
+ & .hn-list .hn-service-card .card-footer .locate{display:inline-flex;min-height:32px;align-items:center}
+ & .hn-list .hn-saved-opener.hn-saved-opener{
+   display:block!important;box-sizing:border-box;position:static!important;width:100%!important;height:auto!important;
+   min-height:0;max-height:none;max-width:none!important;overflow:visible;white-space:normal!important;
+   text-align:left;cursor:pointer;margin:0!important;padding:0!important;border:0!important;border-radius:0;
+   color:var(--saved-ink);background:transparent!important;box-shadow:none;transform:none
+ }
+ & .hn-list .hn-saved-opener .hn-saved-body{
+   display:block!important;box-sizing:border-box;padding:12px;font:normal 14px/1.4 "Hannun Pretendard","Noto Sans CJK KR",sans-serif;
+   text-align:left;letter-spacing:-.25px;white-space:normal;color:var(--saved-ink);overflow-wrap:anywhere;pointer-events:none
+ }
+ & .hn-saved-body .hn-saved-name{
+   display:block;min-height:27px;margin:0 79px 0 37px;font-size:16px;font-weight:800;line-height:1.42;word-break:keep-all
+ }
+ & .hn-saved-body .hn-saved-address{display:block;font-size:13px;line-height:1.45;color:#526963;margin:4px 0 9px}
+ & .hn-saved-body .hn-saved-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+ & .hn-saved-body .hn-saved-cell{display:flex;flex-direction:column;min-width:0;padding:7px 9px;border-radius:8px;background:#fff;border:1px solid #e6e5dc;gap:1px}
+ & .hn-saved-body .hn-saved-cell:first-child{background:#dff3eb;border-color:#cae7dc}
+ & .hn-saved-body .hn-saved-cell:nth-child(2){background:#fff0df;border-color:#f5dfc9}
+ & .hn-saved-body .hn-saved-key{font-size:12px;font-weight:500;color:#47615b}
+ & .hn-saved-body .hn-saved-value{font-size:15px;font-weight:750;line-height:1.35;font-variant-numeric:tabular-nums}
+ & .hn-saved-body .hn-saved-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+ & .hn-saved-body .hn-saved-tag{padding:3px 7px;border-radius:6px;color:#315d57;background:#e4ece9;font-size:12px;font-weight:600}
+ & .hn-list :is(.hn-service-card,.hn-row-wrap)>.hn-order-handle{position:absolute!important;inset:8px auto auto 8px!important;z-index:4;margin:0;width:34px;height:34px;min-height:34px;border-radius:9px;background:white;border:1px solid var(--saved-line);color:#27675a}
+ & .hn-list .hn-row-wrap .hn-row-action{position:absolute!important;inset:8px 8px auto auto!important;min-height:34px;height:34px;width:34px;margin:0}
+ & .hn-list .hn-row-wrap .hn-row-favorite{right:46px!important}
+ & .hn-list .hn-row-wrap .hn-saved-opener .hn-card-photo{display:block;width:calc(100% - 24px);height:120px!important;min-height:0;object-fit:cover;border-radius:9px;margin:0 12px 12px}
+ @media(max-width:680px){
+   & .hn-panel>.hn-list,& .hn-list #noticeGrid:not([hidden]){grid-template-columns:minmax(0,1fr)!important;gap:9px}
+ }
+}
+[data-hannun-map] .hn-saved-opener :is(.hn-saved-body,.hn-saved-body span){opacity:1}
+[data-hannun-map]:not([data-mode=list]) .hn-saved-opener>.hn-saved-body,
+[data-hannun-map]:not([data-view=cards]) .hn-saved-opener>.hn-saved-body,
+[data-hannun-map]:not([data-workspace=saved]) .hn-saved-opener>.hn-saved-body{display:none!important}
+[data-hannun-map] .hn-row .hn-native-title{display:inline;opacity:1;font:inherit}
+/* Some hosts relocate saved controls to the mobile header. */
+[data-hannun-map][data-collection-kind][data-workspace=saved][data-mode=list]{
+ & .hn-saved-workspace:has(.hn-saved-tabs):not([hidden]){background:white;margin:0;border:0;min-width:0;padding:0;gap:4px}
+ & .hn-saved-tabs{margin-right:auto}
+ & .hn-service-card .hn-service-add[data-service-action=compare][aria-pressed=true]::before{content:'✓';font-size:21px}
+ @media(min-width:380px) and (max-width:1000px){
+   & .hn-header .hn-saved-workspace:has(.hn-saved-tabs):not([hidden]){grid-template-columns:minmax(0,1fr) auto auto!important}
+   & .hn-header .hn-saved-workspace .hn-saved-actions{grid-area:1/3!important;display:flex;gap:3px}
+   & .hn-header .hn-saved-workspace :is(.hn-saved-heading,.hn-saved-actions) button{font-size:0;gap:0;padding:0;display:grid;place-items:center;width:34px;min-width:34px;height:38px}
+   & .hn-header .hn-saved-workspace button svg{width:18px;height:18px}
+ }
+}

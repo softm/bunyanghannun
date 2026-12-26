@@ -67,7 +67,7 @@ export function mountSavedWorkspace(host,{savedCards=false,mapRoot,onClear,onFin
  const count=doc.createElement('span');count.className='hn-saved-count';count.setAttribute('aria-live','polite')
  const heading=doc.createElement('div');heading.className='hn-saved-heading';heading.append(title,count)
  const actions=doc.createElement('div');actions.className='hn-saved-actions'
- function btn(icon,label,run){const b=doc.createElement('button');b.type='button';b.append(mapIcon(doc,icon),doc.createTextNode(' '+label));b.onclick=run;actions.append(b);return b}
+ function btn(icon,label,run){const b=doc.createElement('button');b.type='button';b.title=label;b.append(mapIcon(doc,icon),doc.createTextNode(' '+label));b.onclick=run;actions.append(b);return b}
  const tabs=doc.createElement('div')
  tabs.className='hn-saved-tabs'
  tabs.setAttribute('role','group');tabs.setAttribute('aria-label','저장 목록 선택')
@@ -146,4 +146,33 @@ export function reflectCollection(root,kind){
  for(const b of root.querySelectorAll('.hn-bottomnav [data-destination]')){
    b.setAttribute('aria-current',active&&b.dataset.destination===kind?'page':'false')
  }
+}
+
+// Render only text supplied by the service. Keep the original opener, drag
+// handle, comparison, favorite and navigation events on their native elements.
+export function appendSavedCard(opener,{name,address,metrics=[],tags=[]}={}){
+ if(!opener?.ownerDocument)throw new TypeError('saved card button required')
+ const doc=opener.ownerDocument
+ const span=(cls,text)=>{
+   const node=doc.createElement('span')
+   node.className=cls
+   if(text!=null)node.textContent=String(text)
+   return node
+ }
+ opener.querySelector(':scope > .hn-saved-body')?.remove()
+ const body=span('hn-saved-body')
+ body.append(span('hn-saved-name',name),span('hn-saved-address',address||'위치 정보 없음'))
+ const grid=span('hn-saved-grid')
+ for(const [label,value] of metrics.slice(0,4)){
+   const cell=span('hn-saved-cell')
+   cell.append(span('hn-saved-key',label),span('hn-saved-value',value==null||value===''?'미확인':value))
+   grid.append(cell)
+ }
+ body.append(grid)
+ const strip=span('hn-saved-tags')
+ for(const tag of new Set(tags.filter(Boolean)))strip.append(span('hn-saved-tag',tag))
+ if(strip.childElementCount)body.append(strip)
+ opener.classList.add('hn-saved-opener')
+ opener.append(body)
+ return body
 }

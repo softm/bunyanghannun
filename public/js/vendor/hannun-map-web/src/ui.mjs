@@ -579,6 +579,7 @@ export function mountMapUI(host, {
         b.dataset.id=row.id
         b.className='hn-row'
         fill(b,row,card)
+        if(workspace==='saved')options.decorateSavedCard?.(b,row)
         const supplied=options.cardPhoto?.(row)
         if(supplied){
           const candidates=new Set()
