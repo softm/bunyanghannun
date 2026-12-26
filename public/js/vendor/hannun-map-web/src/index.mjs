@@ -23,7 +23,7 @@ export * from './report.mjs'
 export {mountFilterPopup,mountFilterSummary} from './filter-popup.mjs'
 
 export {mountCompareTray} from './compare-tray.mjs'
-export {renderComparisonTable,mountSavedWorkspace} from './comparison-workspace.mjs'
+export {renderComparisonTable,mountSavedWorkspace,toggleCollectionId} from './comparison-workspace.mjs'
 export {normalizeSavedData,planSavedSync,mountSavedSync} from './saved-sync.mjs'
 export {createCollectionShareUrl,readCollectionShareUrl,clearCollectionShareUrl,shareCollectionLink,mountCollectionShare} from './collection-share.mjs'
 export {planVisitRoute,resolveVisitRoute,visitLegNavigation,mountVisitPlanner,createNaverVisitOverlay,createDirectionsProvider,visitRouteSummary,openVisitRouteReport} from './visit-route.mjs'

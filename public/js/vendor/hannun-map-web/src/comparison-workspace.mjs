@@ -118,3 +118,13 @@ export function mountSavedWorkspace(host,{savedCards=false,mapRoot,onClear,onFin
  }
  return Object.freeze({element:node,update,destroy(){dock.remove();if(panel)delete panel.dataset.savedCards;node.remove()}})
 }
+
+// Mutate exactly one caller-owned collection. No implicit enrollment or storage.
+export function toggleCollectionId(ids,id,limit=Infinity){
+  if(!(ids instanceof Set)||typeof id!=='string'||!id.length)throw new TypeError('Set and nonempty string id required')
+  if(limit!==Infinity&&(!Number.isSafeInteger(limit)||limit<0))throw new RangeError('invalid collection limit')
+  if(ids.delete(id))return true
+  if(ids.size>=limit)return false
+  ids.add(id)
+  return true
+}

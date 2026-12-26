@@ -213,13 +213,13 @@
 
         <section class="view" id="savedView" data-view-panel="saved" role="tabpanel" aria-labelledby="savedTab" hidden>
           <div class="feed-heading">
-            <div><p class="eyebrow">비교할 단지만 모아</p><h2>내 관심 단지</h2></div><button type="button" data-view-target="prepare">비교 가이드</button>
+            <div><p class="eyebrow">즐겨찾기와 비교함을 따로 관리하세요</p><h2>내 관심 단지</h2></div><button type="button" data-view-target="prepare">비교 가이드</button>
           </div>
           <section id="comparisonPanel" class="comparison-panel" hidden>
-            <div class="compare-heading"><h3>관심 단지 비교함</h3><span id="compareCount" aria-live="polite"></span></div>
+            <div class="compare-heading"><h3>비교함</h3><span id="compareCount" aria-live="polite"></span></div>
             <p id="sharedCompareStatus" class="detail-caution" hidden></p>
             <div class="compare-actions"><button type="button" id="shareCompare" disabled>비교표 공유</button><button type="button" id="saveCompareImage" disabled>이미지 저장</button><button type="button" id="shareCompareImage" disabled>이미지 공유</button><button type="button" id="exitSharedCompare" hidden>내 관심 단지 보기</button></div>
-            <div id="compareChoices" class="compare-choices" aria-label="비교할 관심 단지"></div>
+            <div id="compareChoices" class="compare-choices" aria-label="비교할 단지 선택"></div>
             <div class="radius-controls compare-radius-controls"><label class="compare-area">같은 전용면적급 <select id="compareArea"><option value="">전체 주택형</option></select></label><label>실거래 반경 <select id="compareRadius" disabled><option value="1">1km</option><option value="3" selected>3km</option><option value="5">5km</option></select></label><label>건축연도 <select id="compareYear" disabled><option value="">전체</option></select></label><label>분포 거리 구간 <select id="compareBand" disabled><option value="">반경 전체</option></select></label></div>
             <div id="compareShareFallback" hidden><label for="compareShareText">비교표 및 공유 링크</label><textarea id="compareShareText" readonly rows="5"></textarea></div>
             <div id="compareTable" class="compare-scroll" tabindex="0" aria-label="관심 단지 비교표"></div>
@@ -228,7 +228,7 @@
           <div class="notice-grid" id="savedGrid"></div>
           <div class="empty-state" id="savedEmpty">
             <span aria-hidden="true">♡</span>
-            <strong>저장한 분양 단지가 없어요</strong>
+            <strong>즐겨찾기한 단지가 없어요</strong>
             <p>단지 카드의 하트를 누르면 이곳에 모아 드려요.</p>
             <button type="button" data-view-target="feed">분양 단지 둘러보기</button>
           </div>
