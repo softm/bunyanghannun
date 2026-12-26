@@ -216,3 +216,7 @@ body:has(#feedView.active .service-ui) :is(#mainContent,.workspace,.workspace-ma
  .service-controls .quick-selects[data-regional=true] #toggleAdvanced svg{display:none}
  .service-controls .quick-selects select{padding-inline:3px}
 }
+@media(min-width:1001px){
+ .service-controls .quick-selects #toggleAdvanced{grid-column:1/-1}
+ .service-controls .sort-control #sortSelect{width:100%;min-width:0}
+}
