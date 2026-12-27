@@ -1,7 +1,7 @@
 // A release-only read-only gate. Empty checked-in snapshots are valid for source
 // builds and PR previews, but must never be packaged as a working comparison release.
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { lstat, readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { todayKey, NOTICE_TYPES } from "../public/js/domain.js";
@@ -70,15 +70,40 @@ export function validateReleaseBundle({notices,radius,status,trades},today=today
   coverage:c&&{freshMonths:c.freshMonths,totalMonths:c.totalMonths,locatedTrades:c.locatedTrades,validTrades:c.validTrades}};
 }
 
-if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- try{
-  const dir=resolve(process.argv[2]||"dist"),data=resolve(dir,"data");
+const sha=b=>createHash("sha256").update(b).digest("hex");
+const names=["notices.json","trades.json","trade-radius.json","trade-status.json"];
+const publicFiles=[...names,"release-provenance.json","sample-notices.json"];
+
+// ui-snapshot.py writes the report only after verifying the restored deployment
+// against live Pages. Recheck both directories after SEO generation.
+async function verifyPreservedData(data,temp){
+  if(!temp)throw Error("Missing UI snapshot evidence directory");
+  const report=JSON.parse(await readFile(resolve(temp,"ui-data-hashes.json"),"utf8"));
+  if(!object(report)||Object.keys(report).length!==publicFiles.length||
+     !publicFiles.every(name=>typeof report[name]==="string"&&/^[a-f0-9]{64}$/.test(report[name])))
+    throw Error("Invalid UI snapshot evidence");
+  for(const folder of [resolve(temp,"previous-restored/data"),data]){
+    if(!(await lstat(folder)).isDirectory())throw Error("Invalid UI data directory");
+    const entries=await readdir(folder,{withFileTypes:true});
+    if(entries.length!==publicFiles.length||entries.some(e=>!e.isFile()||!publicFiles.includes(e.name)))
+      throw Error("Unexpected UI data inventory");
+    for(const name of publicFiles){
+      if(sha(await readFile(resolve(folder,name)))!==report[name])
+        throw Error("Preserved UI snapshot mismatch: "+name);
+    }
+  }
+}
+
+export async function checkReleaseDirectory(dir,env=process.env,today=todayKey()){
+  const data=resolve(dir,"data");
+  const uiOnly=env.UI_ONLY==="true"&&env.GITHUB_REF==="refs/heads/main"&&
+    ["push","workflow_dispatch"].includes(env.GITHUB_EVENT_NAME);
+  if(uiOnly)await verifyPreservedData(data,env.RUNNER_TEMP);
   const json=async name=>JSON.parse(await readFile(resolve(data,name),"utf8"));
   const manifest=await json("release-provenance.json");
-  const sha=b=>createHash("sha256").update(b).digest("hex");
-  const names=["notices.json","trades.json","trade-radius.json","trade-status.json"];
   if(manifest.schemaVersion!==1||!integer(manifest.readyKeys)||manifest.readyKeys<533||
-     !fresh(manifest.generatedAt,todayKey(),2)||Object.keys(manifest.files||{}).length!==names.length||
+     !dateKey(manifest.generatedAt)||manifest.generatedAt>today||(!uiOnly&&!fresh(manifest.generatedAt,today,2))||
+     Object.keys(manifest.files||{}).length!==names.length||
      Object.keys(manifest.stateHashes||{}).length!==4||
      Object.values(manifest.stateHashes).some(v=>!(/^[0-9a-f]{64}$/).test(v)))
     throw Error("Missing or invalid release provenance");
@@ -88,8 +113,18 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   if(radius.generatedAt!==manifest.generatedAt||trades.generatedAt!==manifest.generatedAt||
      !radius.months?.slice(0,3).every((m,i)=>m===trades.months?.[i]))
     throw Error("Snapshot dates/months mismatch");
+  // Check an unchanged publication's internal consistency as of its original
+  // date. The browser still evaluates eligibility against the current day.
   const result=validateReleaseBundle({notices:await json("notices.json"),radius,
-   status:await json("trade-status.json"),trades});
+   status:await json("trade-status.json"),trades},uiOnly?manifest.generatedAt:today);
+  if(uiOnly)result.preservedSnapshot={files:publicFiles.length,generatedAt:manifest.generatedAt,
+    checkedOn:today,withinTwoDays:fresh(manifest.generatedAt,today,2)};
+  return result;
+}
+
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+ try{
+  const result=await checkReleaseDirectory(process.argv[2]||"dist");
   console.log("RELEASE_READINESS "+JSON.stringify(result));
   if(!result.ready)process.exitCode=1;
  }catch(e){console.error("RELEASE_READINESS blocked: "+e.message);process.exitCode=1;}
