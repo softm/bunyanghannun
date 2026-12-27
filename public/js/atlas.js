@@ -1,4 +1,4 @@
-import { createLocationViewport, createResultFit, loadNaverSdk, createNaverAdapter, createLocation, createQueue, mapIcon } from "./vendor/hannun-map-web/src/index.mjs";
+import { showLocationHelp, createLocationViewport, createResultFit, loadNaverSdk, createNaverAdapter, createLocation, createQueue, mapIcon } from "./vendor/hannun-map-web/src/index.mjs";
 import {groupSaleSites,saleSiteKey,createSaleMarkerLayer} from "./map-adapter.mjs";
 import { getNoticePhase } from "./domain.js";
 import { positiveNumber, validSite } from "./quality.js";
@@ -171,13 +171,13 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   function locateUser() {
     area.cancel();resultFit.cancel();
     if(!map || home.hasAttribute("aria-busy"))return;
-    if(!navigator.geolocation)return notify("이 환경에서는 위치를 확인할 수 없어요.");
+    if(!navigator.geolocation)return showLocationHelp({reason:'unsupported'},{retry:locateUser});
     const id=++requestId;
     home.setAttribute("aria-busy","true");
     const failed=reason=>{
       if(id!==requestId)return;
       cancelLocation();
-      notify(reason?.code===1?"위치 권한이 꺼져 있어요. 지역을 선택하거나 설정에서 허용해 주세요.":"현위치를 확인하지 못했어요. 현위치 버튼으로 다시 시도하세요.");
+      showLocationHelp(reason,{retry:locateUser});
     };
     location.request({isCurrent:()=>id===requestId}).then(({lat,lng})=>{
       if(id!==requestId)return;
@@ -188,7 +188,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
       clearArea();bounded=true;
       adapter.setView({center:{lat,lng},zoom:14});
       refresh();
-    },reason=>failed({code:reason?.reason==="denied"?1:0}));
+    },failed);
   }
   let areaBounds=null;
   const canSearchArea=()=>!!adapter&&!error&&!feed.hidden&&mode!=="list"&&
