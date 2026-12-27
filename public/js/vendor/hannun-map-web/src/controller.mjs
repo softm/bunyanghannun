@@ -22,13 +22,13 @@ export function createZoomResearch({enabled,prepare,search},clock=globalThis) {
 }
 
 // Separate idle policy from the legacy zoom-only contract.
-export function createViewportResearch({enabled,prepare,search,policy='idle'},clock=globalThis){
+export function createViewportResearch({enabled,prepare,search,policy='idle',delay=650},clock=globalThis){
   let timer, pending=null, until=-Infinity
   const now=()=>clock.now?.()??Date.now()
   const clear=()=>{clock.clearTimeout(timer);timer=null}
   const cancel=()=>{clear();pending=null;until=-Infinity}
   function research(reason='manual'){cancel();if(enabled(reason)){prepare(reason);return search(reason)}}
-  const schedule=()=>{clear();timer=clock.setTimeout(()=>research(pending),650)}
+  const schedule=()=>{clear();timer=clock.setTimeout(()=>research(pending),delay)}
   function mark(reason){if(policy==='manual'||!enabled(reason))return;pending=reason;prepare(reason);if(reason!=='drag')schedule()}
   return {gesture(){until=now()+2000},zoom(){if(now()<=until)mark('zoom')},
     drag(){clear();pending=null;if(policy==='idle')mark('drag')},
@@ -158,9 +158,9 @@ export function createMapController({map,source,cluster,measure,obstacles=()=>[]
 }
 
 // Opt-in transition from a distance search to the visible bounds on user movement.
-export function createLocationViewport({enabled,apply,clock=globalThis}){
+export function createLocationViewport({enabled,apply,clock=globalThis,delay=650}){
  let map,off=[],startZoom,latest
- const policy=createViewportResearch({enabled,prepare(){},search(reason){
+ const policy=createViewportResearch({enabled,delay,prepare(){},search(reason){
    const b=map?.view().bounds??latest
    if(!b||![b.west,b.south,b.east,b.north].every(Number.isFinite)||b.south>b.north)return
    apply({...b},reason)

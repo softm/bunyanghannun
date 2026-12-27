@@ -1,4 +1,4 @@
-import { createResultFit, loadNaverSdk, createNaverAdapter, createLocation, createQueue, mapIcon } from "./vendor/hannun-map-web/src/index.mjs";
+import { createLocationViewport, createResultFit, loadNaverSdk, createNaverAdapter, createLocation, createQueue, mapIcon } from "./vendor/hannun-map-web/src/index.mjs";
 import {groupSaleSites,saleSiteKey,createSaleMarkerLayer} from "./map-adapter.mjs";
 import { getNoticePhase } from "./domain.js";
 import { positiveNumber, validSite } from "./quality.js";
@@ -169,6 +169,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
     home.removeAttribute("aria-busy");
   }
   function locateUser() {
+    area.cancel();resultFit.cancel();
     if(!map || home.hasAttribute("aria-busy"))return;
     if(!navigator.geolocation)return notify("이 환경에서는 위치를 확인할 수 없어요.");
     const id=++requestId;
@@ -184,26 +185,38 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
       if(feed.hidden || mode==="list" || !adapter)return;
       adapter.setLocation({lat,lng});
       close();
-      bounded=true;updateSearchButton();
+      clearArea();bounded=true;
       adapter.setView({center:{lat,lng},zoom:14});
       refresh();
     },reason=>failed({code:reason?.reason==="denied"?1:0}));
   }
-  function browse() {
-    cancelLocation();selectedRow=null;
-    // Panning only moves the map. Restrict the list on explicit area search.
-    if(bounded){bounded=false;updateSearchButton();}
+  let areaBounds=null;
+  const area=createLocationViewport({
+    delay:400,
+    enabled:()=>!!adapter&&!error&&!feed.hidden&&mode!=="list"&&
+      !feed.closest('[data-workspace="saved"]')&&!feed.querySelector('[data-workspace="saved"]'),
+    apply(){
+      cancelLocation();close();
+      areaBounds=map.getBounds();bounded=true;
+      refresh();
+    }
+  });
+  function clearArea(){area.cancel();bounded=false;areaBounds=null;}
+  function nationwide(){
+    if(!adapter||error)return;
+    cancelLocation();resultFit.cancel();clearArea();close();
+    adapter.setView({center:{lat:36.1,lng:127.8},zoom:7});
+    refresh();
   }
-  const searchArea=byId("searchMapArea");
-  function updateSearchButton(){searchArea.setAttribute("aria-pressed",String(bounded));searchArea.textContent=bounded?"지도 범위 해제":"이 지도에서 다시 검색";}
-  searchArea.addEventListener("click",()=>{if(!map||error){notify("지도 연결 후 사용할 수 있어요.");return;}bounded=!bounded;close();updateSearchButton();refresh();});
+  function browse(){cancelLocation();selectedRow=null;}
   const bookmark=control("saved","관심 단지만 표시",()=>{
     fitRequested=true; savedOnly=!savedOnly; bookmark.setAttribute("aria-pressed",String(savedOnly)); close(); refresh();
   });
-  control("plus","확대",()=>{browse();map?.setZoom(map.getZoom()+1);});
-  control("minus","축소",()=>{browse();map?.setZoom(map.getZoom()-1);});
+  control("plus","확대",()=>{browse();adapter?.zoomBy(1);});
+  control("minus","축소",()=>{browse();adapter?.zoomBy(-1);});
   const layer=control("layers","기본지도로 전환",()=>{
     hybrid=!hybrid;
+    host.dataset.mapType=hybrid?"hybrid":"normal";
     adapter?.setMapType(hybrid?"hybrid":"normal");
     layer.setAttribute("aria-pressed",String(hybrid));
     layer.title=hybrid?"기본지도로 전환":"실사지도로 전환";
@@ -246,7 +259,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   }
   function reset() {
     cancelLocation();
-    close(); bounded=false;updateSearchButton(); savedOnly=false;
+    close(); clearArea(); savedOnly=false;
     bookmark.setAttribute("aria-pressed","false");
     fitRequested=true;
   }
@@ -256,6 +269,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
     else if(mode!=="split")switchMode("split");
   });
   function show(group,focusedRow=null) {
+    area.cancel();resultFit.cancel();
     cancelLocation();
     close();
     selectedRow=focusedRow;
@@ -384,7 +398,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
     }
     if(signature!==filter){
       if(signature){cancelLocation();fitRequested=true;}
-      const old=signature?JSON.parse(signature):null;signature=filter;bounded=false;updateSearchButton();close();
+      const old=signature?JSON.parse(signature):null;signature=filter;clearArea();close();
       const f=JSON.parse(filter),region=f[3],district=f[5],center=centers[region+" "+String(district||"").replace(/\s/g,"")]||centers[region];
       if(map&&!error&&!old&&!fitRequested){
         if(center){map.setCenter(new maps.LatLng(...center));map.setZoom(district&&district!=="전체"?12:10);}
@@ -398,7 +412,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
     }
     const located=source.filter(r=>r.sites?.length);
     const representative=located.filter(r=>r.sites.every(s=>s.representative)).length;
-    const bounds=map&&!error?map.getBounds():null;
+    const bounds=map&&!error?(areaBounds??map.getBounds()):null;
     const inMap=mode!=="list" && bounded && bounds;
     const visible=inMap?source.filter(r=>positions(r).some(s=>bounds.hasLatLng(point(s)))):source;
     if(map && !error && map.getProjection() && host.clientWidth)draw(visible);
@@ -420,12 +434,12 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
     // Establish fallback state before SDK teardown: a partially initialized
     // or auth-failed SDK can throw while removing its own event handlers.
     const failedAdapter=adapter;adapter=null;map=null;
-    cancelLocation();bounded=false;updateSearchButton();close();
+    cancelLocation();clearArea();close();
     panel.dataset.mapState="unavailable";
     panel.dataset.mapTiles="unverified";
     try {failedAdapter?.destroy();} catch {}
     for(const b of tools.querySelectorAll(".home,.plus,.minus,.layers"))b.disabled=true;
-    searchArea.disabled=true;priceControl.disabled=true;tradeGroupControl.disabled=true;
+    area.detach();priceControl.disabled=true;tradeGroupControl.disabled=true;
     note.textContent=error;note.disabled=false;note.onclick=()=>switchMode("list");
     refresh();
   };
@@ -439,6 +453,8 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
         icon:marker=>({content:marker.html,anchor:new maps.Point(24,32)})});
       if(mapUnavailable){adapter.destroy();adapter=null;return;}
       map=adapter.instance;
+      host.dataset.mapType=hybrid?"hybrid":"normal";
+      area.attach(adapter);
       markerLayer=createSaleMarkerLayer(adapter);
       adapter.on("marker",id=>{
         const group=markerLayer.group(id);
@@ -463,5 +479,5 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   // The host assigns its atlas facade only after createAtlas returns.
   // Even a synchronously rejected Preview origin must not re-enter renderFeed.
   queueMicrotask(initializeMap);
-  return {update,resize,locate,reset,selectCard:id=>mode==="split" && locate(id,false)};
+  return {update,resize,locate,reset,nationwide,selectCard:id=>mode==="split" && locate(id,false)};
 }

@@ -174,8 +174,9 @@ async function init() {
       plus:()=>feed.querySelector('#mapTools .plus').click(),
       minus:()=>feed.querySelector('#mapTools .minus').click(),
       layers:()=>feed.querySelector('#mapTools .layers').click(),
-      fit:()=>feed.querySelector('#mapTools .full').click(),
-      research:()=>document.getElementById('searchMapArea').click(),
+      fit:()=>atlas?.nationwide(),
+      surface:()=>feed.querySelector('#mapTools .full').click(),
+      research:false,
       share:()=>shareDiscovery()
     },compare:openComparison,
     workspace:()=>renderFeed(),
@@ -205,15 +206,9 @@ async function init() {
       button.disabled=original.disabled;
       if(key==='layers')button.setAttribute('aria-pressed',original.getAttribute('aria-pressed')||'false');
     }
-    const area=document.getElementById('searchMapArea');
-    const research=root.querySelector('.hn-research');
-    research.hidden=area.hidden;
-    research.setAttribute('aria-pressed',area.getAttribute('aria-pressed')||'false');
-    research.lastChild.textContent=area.getAttribute('aria-pressed')==='true'?' 지도 범위 해제':' 이 지역 재검색';
   }
   const toolObserver=new MutationObserver(syncControls);
   toolObserver.observe(nativeTools,{subtree:true,attributes:true,childList:true});
-  toolObserver.observe(document.getElementById('searchMapArea'),{attributes:true});
   syncControls();
   const views=root.querySelector('.hn-views');
   views.querySelector('[data-view=rows] span').textContent='표형';

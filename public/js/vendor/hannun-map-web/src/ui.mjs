@@ -643,7 +643,7 @@ export function mountMapUI(host, {
     action(hud,'locate','locate','현재 위치',null)
     action(hud,'plus','plus','지도 확대',map.zoomBy?()=>map.zoomBy(1):null)
     action(hud,'minus','minus','지도 축소',map.zoomBy?()=>map.zoomBy(-1):null)
-    action(hud,'fit','fit','전체 위치',map.fitBounds?()=>map.fitBounds(rows.map(r=>r.point).filter(Boolean)):null)
+    action(hud,'fit','fit',controls.research===false?'전국 지도 보기':'전체 위치',map.fitBounds?()=>map.fitBounds(rows.map(r=>r.point).filter(Boolean)):null)
     action(hud,'surface','map','전체 지도',()=>mobile.matches?setSheet(sheet.state()==='focus'?'split':'focus'):setSurface(surface==='focus'?'split':'focus'))
     action(shareNode,'share','share','지도 공유 (지도 중심 포함)',()=>share(true))
     action(filterRow,'filter','filter','필터',null,'필터')
@@ -656,6 +656,7 @@ export function mountMapUI(host, {
     if(options.searchInput){input.replaceWith(options.searchInput);input=options.searchInput}
   }
   let mapReady=!map.ready
+  if(controls.research===false)get('research').hidden=true
   get('research').disabled=!mapReady
   const controller=createMapController({...options,map,source,render,viewportPolicy:enhanced?(policy.viewport??'idle'):'legacy',
     enabled:()=>mapReady&&!dialog.open && (options.enabled?.()??true),

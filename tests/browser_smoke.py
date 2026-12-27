@@ -39,7 +39,7 @@ sdk = r"""
 (()=>{const ev=new WeakMap();class Pt{constructor(x,y){this.x=x;this.y=y}}
 class Map{constructor(host,opts){this.host=host;this.zoom=opts.zoom;this.center=opts.center;this.size={width:host.clientWidth,height:host.clientHeight}}
 getSize(){return this.size} setSize(s){this.size=s;this.host.style.width=s.width+"px";this.host.style.height=s.height+"px"} setCenter(p){this.center=p} getCenter(){return {lat:()=>this.center.x,lng:()=>this.center.y}} getZoom(){return this.zoom}
-setZoom(v){this.zoom=v;ev.get(this)?.idle?.()} setMapTypeId(){} getBounds(){return {hasLatLng:()=>true}}
+setZoom(v){this.zoom=v;ev.get(this)?.idle?.()} setMapTypeId(){} getBounds(){return {getSW:()=>({lat:()=>33,lng:()=>124}),getNE:()=>({lat:()=>39,lng:()=>132}),hasLatLng:p=>p.x>=33&&p.x<=39&&p.y>=124&&p.y<=132}}
 getProjection(){return {fromCoordToOffset:()=>({x:100,y:100})}}}
 class Marker{constructor(opts){this.el=document.createElement("div");this.el.innerHTML=opts.icon.content;opts.map.host.append(this.el);this.el.style.display="inline-block"}
 setOptions(opts){if(opts.icon)this.el.innerHTML=opts.icon.content}
@@ -75,7 +75,11 @@ try:
             # parent-driven resizing instead of reading the stale SDK host size.
             page.locator(".atlas[data-map-state=ready]").wait_for()
             page.evaluate("""()=>{const e=document.querySelector('.hn-naver-surface');e.style.width=e.clientWidth+'px';e.style.height=e.clientHeight+'px'}""")
+            initial_mode=page.locator("#feedView").get_attribute("data-mode")
             page.locator('.hn-hud [data-action=fit]').click()
+            assert page.locator("#feedView").get_attribute("data-mode") == initial_mode
+            expect(page.locator('.hn-research')).to_be_hidden()
+            page.locator('.hn-hud [data-action=surface]').click()
             expect(page.locator("#feedView")).to_have_attribute("data-mode","full")
             page.wait_for_function("""()=>{const h=document.querySelector('.hn-naver-surface'),p=h.parentElement;return p.clientHeight>0 && Math.abs(h.clientHeight-p.clientHeight)<=1 && Math.abs(h.clientWidth-p.clientWidth)<=1}""")
             page.locator("#mapTools .full").click()
