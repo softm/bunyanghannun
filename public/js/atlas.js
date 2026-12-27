@@ -1,4 +1,4 @@
-import { loadNaverSdk, createNaverAdapter, createLocation, createQueue, mapIcon } from "./vendor/hannun-map-web/src/index.mjs";
+import { createResultFit, loadNaverSdk, createNaverAdapter, createLocation, createQueue, mapIcon } from "./vendor/hannun-map-web/src/index.mjs";
 import {groupSaleSites,saleSiteKey,createSaleMarkerLayer} from "./map-adapter.mjs";
 import { getNoticePhase } from "./domain.js";
 import { positiveNumber, validSite } from "./quality.js";
@@ -135,6 +135,8 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   const tradeGroupControl=byId("tradeMapGroup");
   tradeGroupControl.addEventListener("change",()=>{refresh();});
   priceControl.addEventListener("change",()=>{priceMode=priceControl.value;byId("tradeMapGroupLabel").hidden=!["trade","difference"].includes(priceMode);legend.textContent=priceMode==="difference"?"동일 법정동·전용면적급 실거래 중앙값 대비 최저 공식 주택형 분양가 차이율 (3건 이상) · 반경 비교 아님":priceMode==="trade"?"분양 단지 위치에 동일 법정동·전용면적급 매매 중위가 표시(3건 이상) · 거래 위치 아님":priceMode==="total"?baseLegend:(priceMode==="exclusive"?"전용":"공급")+"면적 기준 최저 평당가 (만원/평) · LH 평균, 청약홈 최고액 기준 · 대표/권역 별도";refresh();});
+  const resultFit=createResultFit(panel,view=>adapter?.setView(view),{minZoom:6});
+  let fitRequested=false;
   let pending=false, error="", mapUnavailable=false, savedOnly=false, origin=0;
   const attempted=new Set(), cache=new Map();
   const geocodeQueue=createQueue(1), location=createLocation(window);
@@ -196,7 +198,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   function updateSearchButton(){searchArea.setAttribute("aria-pressed",String(bounded));searchArea.textContent=bounded?"지도 범위 해제":"이 지도에서 다시 검색";}
   searchArea.addEventListener("click",()=>{if(!map||error){notify("지도 연결 후 사용할 수 있어요.");return;}bounded=!bounded;close();updateSearchButton();refresh();});
   const bookmark=control("saved","관심 단지만 표시",()=>{
-    savedOnly=!savedOnly; bookmark.setAttribute("aria-pressed",String(savedOnly)); close(); refresh();
+    fitRequested=true; savedOnly=!savedOnly; bookmark.setAttribute("aria-pressed",String(savedOnly)); close(); refresh();
   });
   control("plus","확대",()=>{browse();map?.setZoom(map.getZoom()+1);});
   control("minus","축소",()=>{browse();map?.setZoom(map.getZoom()-1);});
@@ -246,7 +248,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
     cancelLocation();
     close(); bounded=false;updateSearchButton(); savedOnly=false;
     bookmark.setAttribute("aria-pressed","false");
-    if(map) {map.setCenter(new maps.LatLng(36.1,127.8));map.setZoom(7);}
+    fitRequested=true;
   }
   document.addEventListener("keydown",event=>{
     if(event.key!=="Escape" || document.querySelector("dialog[open]") || feed.hidden)return;
@@ -381,15 +383,19 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
      if(!tradeGroupControl.value)tradeGroupControl.value="84";
     }
     if(signature!==filter){
-      if(signature)cancelLocation();
+      if(signature){cancelLocation();fitRequested=true;}
       const old=signature?JSON.parse(signature):null;signature=filter;bounded=false;updateSearchButton();close();
       const f=JSON.parse(filter),region=f[3],district=f[5],center=centers[region+" "+String(district||"").replace(/\s/g,"")]||centers[region];
-      if(map&&!error&&(!old||old[3]!==region||old[5]!==district)){
+      if(map&&!error&&!old&&!fitRequested){
         if(center){map.setCenter(new maps.LatLng(...center));map.setZoom(district&&district!=="전체"?12:10);}
         else if(region==="전체"){map.setCenter(new maps.LatLng(36.1,127.8));map.setZoom(7);}
       }
     }
     const source=savedOnly?rows.filter(r=>saved.has(r.id)):rows;
+    if(fitRequested && adapter && !error){
+      fitRequested=false;
+      resultFit.request(source.flatMap(positions));
+    }
     const located=source.filter(r=>r.sites?.length);
     const representative=located.filter(r=>r.sites.every(s=>s.representative)).length;
     const bounds=map&&!error?map.getBounds():null;

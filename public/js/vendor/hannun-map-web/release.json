@@ -1,5 +1,5 @@
 {
-  "version": "0.4.46",
+  "version": "0.4.47",
   "publicExports": [
     "appendSavedCard",
     "armNavigationFallback",
@@ -25,6 +25,7 @@
     "createNaverVisitOverlay",
     "createPlaceSearch",
     "createQueue",
+    "createResultFit",
     "createReturnStore",
     "createSavedOrderHandle",
     "createSheetState",
@@ -104,8 +105,8 @@
   "files": {
     "package.json": {
       "bytes": 559,
-      "sha256": "3386c36025f3133c4dc085389e43d3366162e4a49da07c1e2e1551a26f14fe33",
-      "gitBlob": "0acd8324bee6f7a5a5819cbe1dcea9506d2cdf40"
+      "sha256": "d08311497ba77dbf8ded3ec3438cd717b9320a2cb0093e528ea00b57303a07c7",
+      "gitBlob": "70fbc439633f20d42976c90af1efc51a68f0c45a"
     },
     "src/care-tools.mjs": {
       "bytes": 6945,
@@ -148,9 +149,9 @@
       "gitBlob": "2d41b6291e25c357eb9d1e43e0853c763f6c4030"
     },
     "src/explore.mjs": {
-      "bytes": 1769,
-      "sha256": "6e0bdfd7cace4dd40d7a9fa2a21b95c4ccbb5b597405151b41e3bf91872a3a98",
-      "gitBlob": "605c997d1322de13d27f05615b4ee2c5918e2d8d"
+      "bytes": 2616,
+      "sha256": "7ff104306c2978d7e82677db29ecac7341e6b64e7d7ad335e811b703eafab4d5",
+      "gitBlob": "710644e1257dc96a2635520ad80fb1f3d7f50a24"
     },
     "src/filter-popup.mjs": {
       "bytes": 3822,
