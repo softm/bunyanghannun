@@ -49,6 +49,49 @@ MapTypeId:{HYBRID:1,NORMAL:2},Event:{addListener(obj,name,fn){if(name==="click"&
 Service:{reverseGeocode(){},Status:{OK:"OK"},geocode({query},fn){fn("OK",{v2:{addresses:[{jibunAddress:query,y:37.5,x:127+Number(query.split(" ").at(-1))/1000}]}})}}}};
 })();
 """
+def check_map_scroll(page):
+    notices=[]
+    for i in range(1,26):
+        n=row(f"scroll-{i}",f"스크롤 검증 {i}",i,i+1,84.92,45000,"2029-03")
+        n["sites"]=[dict(lat=37.5,lng=127+i/1000,address=n["address"],sourceUrl=n["officialUrl"])]
+        notices.append(n)
+    data={**fixture,"notices":notices[:3]}
+    def deliver_notices(route):
+        # A workspace render can detach the service list before data arrives.
+        # The existing grid reference must be enough for sync to reattach it.
+        if len(data["notices"])==3:
+            page.evaluate("document.getElementById('listingScroll')?.remove()")
+        route.fulfill(json=data)
+    page.route("**/data/notices.json?*",deliver_notices)
+    page.goto(base+"?phase=upcoming")
+    page.locator(".atlas[data-map-state=ready]").wait_for()
+    page.locator(".hn-views [data-view=compact]").click()
+    titles=page.locator("#noticeGrid h3")
+    ordered=[n["title"] for n in data["notices"]]
+    expect(titles).to_have_text(ordered)
+    page.locator(".hn-row").first.click()
+    position=page.locator(".hn-detail .hn-foot span")
+    expect(position).to_have_text("1 / 3")
+    listing=page.locator(".hn-list")
+    listing.hover()
+    for delta,index in [(2000,3),(-2000,1)]:
+        page.mouse.wheel(0,delta)
+        expect(page.locator("#detailDialog")).to_have_attribute("data-notice-id",f"scroll-{index}")
+        expect(position).to_have_text(f"{index} / 3")
+        expect(titles).to_have_text(ordered)
+        assert listing.evaluate("(el,end)=>Math.abs(el.scrollTop-(end?el.scrollHeight-el.clientHeight:0))<2",index==3)
+
+    # Selecting a marker beyond the first page must reveal it in place.
+    data["notices"]=notices
+    page.goto(base+"?phase=upcoming")
+    page.locator(".atlas[data-map-state=ready]").wait_for()
+    expect(titles).to_have_count(24)
+    page.locator(".hn-row").first.click()
+    page.locator('.salePin.price[data-notice-id="scroll-25"]').dispatch_event("click")
+    expect(position).to_have_text("25 / 25")
+    expect(titles).to_have_text([n["title"] for n in notices])
+    expect(page.locator('.hn-row[data-id="scroll-25"]')).to_be_in_viewport()
+
 class Handler(SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 server=ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(ROOT/"dist")))
@@ -411,6 +454,9 @@ try:
             expect(page.locator("#detailContent")).to_contain_text("98B1")
             expect(page.locator("#detailContent")).to_contain_text("현재 공식 공고문 · PDF 3쪽")
             fixture["notices"].remove(variant)
+            if width==1440:
+                check_map_scroll(page)
+                print("PASS detached list startup, map scroll, sort order, detail index and off-page marker")
             assert not errors, errors
             print(f"PASS Chromium {width}x{height}: filters, detail, saved, calendar, sorting, search, map markers")
             context.close()
