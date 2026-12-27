@@ -133,7 +133,7 @@ export function mountCareTools({root,care,title,signal,compare}){
     if(active&&pairs.length&&pairs.every(p=>p.node&&p.node.tagName!=='TR'&&p.node.parentElement===nodes[0].parentElement))arrange()
     const stats=care.metrics?.(rows)||[]
     facts.replaceChildren(...[['표시',rows.length+'건'],...stats].map(([label,value])=>{
-      const cell=el('span','',label+' ');cell.append(el('b','',value));return cell
+      const cell=el('span','',label+' ');if(label==='표시')cell.dataset.total='';cell.append(el('b','',value));return cell
     }))
     shareList.disabled=!included().length
     shareList.title='선택된 '+included().length+'건 공유'

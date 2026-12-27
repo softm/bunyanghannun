@@ -545,6 +545,7 @@ function renderFeed() {
   els.loadMoreButton.hidden = visible.length >= filtered.length;
   els.loadMoreButton.textContent = `분양 단지 더 보기 (${(filtered.length - visible.length).toLocaleString("ko-KR")}개 남음)`;
   els.resultSummary.textContent = `${filtered.length.toLocaleString("ko-KR")}개 분양 단지${visible.length < filtered.length ? ` · ${visible.length.toLocaleString("ko-KR")}개 표시` : ""}${state.phase !== "all" ? ` · ${phaseLabel(state.phase)}` : ""}`;
+  els.resultSummary.dataset.sameTotal = String(visible.length === filtered.length && state.phase === "all");
   syncBrowseUrl();
 }
 

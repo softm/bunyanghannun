@@ -48,7 +48,7 @@ export function mountCompareTray(root,{onOpen,onClear,label='비교함',limit,ca
   function update(next){
     if(dead)return
     const old=new Set(items.map(x=>x.id));items=Array.isArray(next)?next.map(x=>({id:String(x.id),name:String(x.name??''),badge:String(x.badge??'')})):[]
-    if(items.some(x=>!old.has(x.id))&&!detail()&&(!mobile()||(care&&initialized)))expanded=true
+    if(items.some(x=>!old.has(x.id))&&(!detail()||(care&&initialized&&!mobile()))&&(!mobile()||(care&&initialized)))expanded=true
     initialized=true
     if(!items.length)expanded=false
     title.textContent=Number.isInteger(limit)&&limit>0?label+' '+items.length+'/'+limit:'담은 장소 '+items.length+'곳'
@@ -57,6 +57,7 @@ export function mountCompareTray(root,{onOpen,onClear,label='비교함',limit,ca
   }
   dock.onclick=()=>{expanded=true;sync();if(!node.hidden)open.focus({preventScroll:true})}
   close.onclick=()=>{collapse();if(!dock.hidden)dock.focus({preventScroll:true})}
+  node.onkeydown=e=>{if(e.key==='Escape'&&!node.hidden){e.stopPropagation();close.click()}}
   open.onclick=()=>onOpen()
   clear.onclick=()=>onClear?.()
   const observer=new win.MutationObserver(sync)
