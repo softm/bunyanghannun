@@ -653,6 +653,13 @@ export function mountMapUI(host, {
       b.classList.add('hn-mobile-filter');filterRow.append(b)
     }
     action(filterRow,'layers','layers','지도 유형',map.setMapType?()=>{map.setMapType(map.getMapType?.()==='normal'?'hybrid':'normal');syncMapType()}:null)
+    // Keep map type reachable even when filters are collapsed or horizontally scrolled.
+    const layers=filterRow.querySelector('[data-action=layers]')
+    if(layers){
+      const positionLayers=()=> (mobile.matches?shareNode:filterRow).append(layers)
+      positionLayers()
+      on(mobile,'change',positionLayers)
+    }
     if(options.searchInput){input.replaceWith(options.searchInput);input=options.searchInput}
   }
   let mapReady=!map.ready
