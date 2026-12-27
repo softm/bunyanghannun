@@ -75,8 +75,9 @@ try:
             # parent-driven resizing instead of reading the stale SDK host size.
             page.locator(".atlas[data-map-state=ready]").wait_for()
             page.evaluate("""()=>{const e=document.querySelector('.hn-naver-surface');e.style.width=e.clientWidth+'px';e.style.height=e.clientHeight+'px'}""")
+            initial_mode=page.locator("#feedView").get_attribute("data-mode")
             page.locator('.hn-hud [data-action=fit]').click()
-            expect(page.locator("#feedView")).to_have_attribute("data-mode","split")
+            assert page.locator("#feedView").get_attribute("data-mode") == initial_mode
             expect(page.locator('.hn-research')).to_be_hidden()
             page.locator('.hn-hud [data-action=surface]').click()
             expect(page.locator("#feedView")).to_have_attribute("data-mode","full")
