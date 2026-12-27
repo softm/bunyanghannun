@@ -1,0 +1,30 @@
+name: Verify live revision and offline install
+on:
+  push:
+    branches: [verify/map049-offline]
+permissions:
+  contents: read
+jobs:
+  published:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python -m pip install -q playwright
+          export CHROMIUM_BIN=$(command -v google-chrome)
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('tests/ui_live_production.py')
+          s=p.read_text().replace('        images = []','''        images = []
+                  page.on("requestfailed",lambda r:print("FAILED",r.url.split("?")[0],r.failure) if r.url.startswith(BASE) else None)
+                  page.on("response",lambda r:print("HTTP",r.status,r.url.split("?")[0]) if r.url.startswith(BASE) and r.status>=400 else None)
+                  page.on("console",lambda m:print("SW",m.text[:240]) if "service worker" in m.text.lower() else None)
+                  page.on("pageerror",lambda e:print("JS",str(e)[:140]))''').replace('            raise\n','''            print(page.evaluate("""async()=>({revision:document.documentElement.dataset.build,regs:(await navigator.serviceWorker.getRegistrations()).map(r=>[r.scope,r.installing?.state,r.active?.state]),caches:await Promise.all((await caches.keys()).map(async k=>[k,(await (await caches.open(k)).keys()).length]))})"""))
+                      raise
+          ''')
+          p.write_text(s)
+          PY
+          python tests/ui_live_production.py "$RUNNER_TEMP/live"
