@@ -1,11 +1,12 @@
 {
-  "version": "0.4.55",
+  "version": "0.4.56",
   "publicExports": [
     "appendSavedCard",
     "armNavigationFallback",
     "bindLinkActions",
     "buildReverseResult",
     "canCollapseToolbar",
+    "cityHall",
     "clearCollectionShareUrl",
     "contains",
     "createCollectionMenu",
@@ -25,6 +26,7 @@
     "createNaverVisitOverlay",
     "createPlaceSearch",
     "createQueue",
+    "createRegionFallback",
     "createResultFit",
     "createReturnStore",
     "createSavedOrderHandle",
@@ -108,8 +110,8 @@
   "files": {
     "package.json": {
       "bytes": 559,
-      "sha256": "a1e3350a5f88bce9d95e85d331aad24d8155a250b0e9e9bbb769d2df19543d97",
-      "gitBlob": "10c73881e2975e5305168873f7c8d2f382c17e49"
+      "sha256": "dd3a7113f67a6e558016a090108194814bc0ac7d48408517cc77f4fee5365ac6",
+      "gitBlob": "865026867e5aec9616096d028ad1659f0777c938"
     },
     "src/care-tools.mjs": {
       "bytes": 6987,
@@ -177,9 +179,9 @@
       "gitBlob": "0a2fd0366bdbbfcc1d141c1a9d3129916ad81fdb"
     },
     "src/index.mjs": {
-      "bytes": 2115,
-      "sha256": "7ea6f9b23b4e620407401edc31e072cfd65fc146b2cdc7bcc723f466356b4e10",
-      "gitBlob": "c778097fdc90b7c46daaf2748959f2e06fec7c73"
+      "bytes": 2183,
+      "sha256": "b0eed52ceddb09935dc682f108bdeeb564327381c1b459903fb9927d92b92d13",
+      "gitBlob": "72ff7280658b103277a188f02e96bbf74782d179"
     },
     "src/interaction.mjs": {
       "bytes": 1169,
@@ -235,6 +237,11 @@
       "bytes": 2057688,
       "sha256": "9599f12fd42fc0bce1cd50b47a0c022e108d7aa64dd0d1bb0ed44f3282d900b4",
       "gitBlob": "49c54b5152a184a243e85f7281ed338b6569987e"
+    },
+    "src/region-fallback.mjs": {
+      "bytes": 7364,
+      "sha256": "c6354792d329eb790ccc9405d07566326f885da93f3023e90915a7504df64edf",
+      "gitBlob": "4d2e8d20436a6f2c19981840e1a79bb028ddde1e"
     },
     "src/report.mjs": {
       "bytes": 12271,

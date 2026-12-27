@@ -1,4 +1,4 @@
-import { showLocationHelp, createLocationViewport, createResultFit, loadNaverSdk, createNaverAdapter, createLocation, createQueue, mapIcon } from "./vendor/hannun-map-web/src/index.mjs";
+import { createRegionFallback, showLocationHelp, createLocationViewport, createResultFit, loadNaverSdk, createNaverAdapter, createLocation, createQueue, mapIcon } from "./vendor/hannun-map-web/src/index.mjs";
 import {groupSaleSites,saleSiteKey,createSaleMarkerLayer} from "./map-adapter.mjs";
 import { getNoticePhase } from "./domain.js";
 import { positiveNumber, validSite } from "./quality.js";
@@ -168,16 +168,29 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
     requestId++;
     home.removeAttribute("aria-busy");
   }
+  let lastError;
+  const fallbackView=createRegionFallback({
+    site:'bunyanghannun',host,enabled:()=>canSearchArea(),
+    read:()=>map&&({lat:map.getCenter().lat(),lng:map.getCenter().lng(),zoom:map.getZoom()}),
+    choices:()=>Object.entries(centers).map(([name,[lat,lng]])=>({name,lat,lng,zoom:12})),
+    retry:locateUser,help:()=>showLocationHelp(lastError,{retry:locateUser}),
+    move:({lat,lng,zoom})=>{
+      area.cancel();resultFit.cancel();close();clearArea();bounded=true;
+      adapter.setView({center:{lat,lng},zoom});
+      requestAnimationFrame(searchVisibleArea);
+    }
+  });
   function locateUser() {
     area.cancel();resultFit.cancel();
     if(!map || home.hasAttribute("aria-busy"))return;
-    if(!navigator.geolocation)return showLocationHelp({reason:'unsupported'},{retry:locateUser});
+    const token=fallbackView.begin();
+    if(!navigator.geolocation){lastError={reason:'unsupported'};return fallbackView.restore(token)}
     const id=++requestId;
     home.setAttribute("aria-busy","true");
     const failed=reason=>{
       if(id!==requestId)return;
       cancelLocation();
-      showLocationHelp(reason,{retry:locateUser});
+      lastError=reason;fallbackView.restore(token);
     };
     location.request({isCurrent:()=>id===requestId}).then(({lat,lng})=>{
       if(id!==requestId)return;
@@ -396,7 +409,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
      if(!tradeGroupControl.value)tradeGroupControl.value="84";
     }
     if(signature!==filter){
-      if(signature){cancelLocation();fitRequested=true;}
+      if(signature){fallbackView.cancel();cancelLocation();fitRequested=true;}
       const old=signature?JSON.parse(signature):null;signature=filter;clearArea();close();
       const f=JSON.parse(filter),region=f[3],district=f[5],center=centers[region+" "+String(district||"").replace(/\s/g,"")]||centers[region];
       if(map&&!error&&!old&&!fitRequested){
