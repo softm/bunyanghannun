@@ -26,7 +26,7 @@ self.addEventListener('fetch',event=>{
     if(!page)return; // Never replace an unknown route with the home document.
     // Precached documents belong to this worker's build. Do not overwrite one
     // with a response from another page or a newer, not-yet-installed build.
-    event.respondWith(fetch(request).catch(()=>caches.open(CACHE_NAME).then(cache=>cache.match(new URL(page,scope)))));
+    event.respondWith(fetch(request,{cache:"no-cache"}).catch(()=>caches.open(CACHE_NAME).then(cache=>cache.match(new URL(page,scope)))));
     return;
   }
   // Only known shell assets are served from this build's cache. Official data,
