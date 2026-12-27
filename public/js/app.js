@@ -176,7 +176,7 @@ async function init() {
       layers:()=>feed.querySelector('#mapTools .layers').click(),
       fit:()=>atlas?.nationwide(),
       surface:()=>feed.querySelector('#mapTools .full').click(),
-      research:false,
+      research:()=>atlas?.searchVisibleArea(),
       share:()=>shareDiscovery()
     },compare:openComparison,
     workspace:()=>renderFeed(),
