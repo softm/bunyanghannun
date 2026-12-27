@@ -3,6 +3,7 @@ Monthly district requests are bounded; complete pagination only, no partial medi
 """
 import argparse, datetime as dt, json, os, re, statistics, time, socket, ssl, urllib.request, urllib.parse, urllib.error, xml.etree.ElementTree as ET
 from collections import defaultdict, Counter
+from http.client import IncompleteRead
 from pathlib import Path
 SOURCE="https://www.data.go.kr/data/15126468/openapi.do"
 BASIC="https://www.data.go.kr/data/15126469/openapi.do"
@@ -22,6 +23,7 @@ def network_reason(error):
     if isinstance(cause,socket.gaierror):return "dns"
     if isinstance(cause,ssl.SSLError):return "tls"
     if isinstance(cause,ET.ParseError):return "invalid-xml"
+    if isinstance(cause,IncompleteRead):return "incomplete-response"
     if isinstance(cause,ConnectionError):return "connection"
     return "transport-other"
 def request(path,params,key):
@@ -36,7 +38,7 @@ def request(path,params,key):
             REQUEST_DIAGNOSTICS["http-"+str(e.code)]+=1
             if e.code in (500,502,503,504,408) and attempt==0: time.sleep(1);continue
             raise ValueError("http-"+str(e.code)) from None
-        except (OSError,ET.ParseError) as e:
+        except (OSError,ET.ParseError,IncompleteRead) as e:
             REQUEST_DIAGNOSTICS[network_reason(e)]+=1
             if attempt==0: time.sleep(1);continue
             raise ValueError("network-or-format") from None

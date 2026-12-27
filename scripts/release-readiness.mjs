@@ -31,6 +31,7 @@ export function validateReleaseBundle({notices,radius,status,trades},today=today
     !integer(s?.districts)||s.districts!==status.districts.length)
   errors.push("District/month status is absent, stale or differs from radius snapshot");
  if(!c||!s||s.uniqueApplicableMonths!==c.totalMonths||s.uniqueCollectedMonths!==c.readyMonths||
+    (s.uniqueFreshMonths!==undefined&&s.uniqueFreshMonths!==c.freshMonths)||
     s.validTrades!==c.validTrades||s.locatedTrades!==c.locatedTrades||s.uniqueDistricts!==radius?.coverage?.targetDistricts||
     status?.coordinateQuality?.validTrades!==c.validTrades||status?.coordinateQuality?.locatedTrades!==c.locatedTrades)
   errors.push("Radius and collection-status coverage totals disagree");
