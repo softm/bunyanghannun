@@ -191,16 +191,15 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
     },reason=>failed({code:reason?.reason==="denied"?1:0}));
   }
   let areaBounds=null;
-  const area=createLocationViewport({
-    delay:400,
-    enabled:()=>!!adapter&&!error&&!feed.hidden&&mode!=="list"&&
-      !feed.closest('[data-workspace="saved"]')&&!feed.querySelector('[data-workspace="saved"]'),
-    apply(){
-      cancelLocation();close();
-      areaBounds=map.getBounds();bounded=true;
-      refresh();
-    }
-  });
+  const canSearchArea=()=>!!adapter&&!error&&!feed.hidden&&mode!=="list"&&
+    !feed.closest('[data-workspace="saved"]')&&!feed.querySelector('[data-workspace="saved"]');
+  const area=createLocationViewport({delay:400,enabled:canSearchArea,apply:searchVisibleArea});
+  function searchVisibleArea(){
+    if(!canSearchArea())return;
+    area.cancel();resultFit.cancel();cancelLocation();close();
+    areaBounds=map.getBounds();bounded=true;
+    refresh();
+  }
   function clearArea(){area.cancel();bounded=false;areaBounds=null;}
   function nationwide(){
     if(!adapter||error)return;
@@ -479,5 +478,5 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   // The host assigns its atlas facade only after createAtlas returns.
   // Even a synchronously rejected Preview origin must not re-enter renderFeed.
   queueMicrotask(initializeMap);
-  return {update,resize,locate,reset,nationwide,selectCard:id=>mode==="split" && locate(id,false)};
+  return {update,resize,locate,reset,nationwide,searchVisibleArea,selectCard:id=>mode==="split" && locate(id,false)};
 }

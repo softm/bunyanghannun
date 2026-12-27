@@ -78,7 +78,9 @@ try:
             initial_mode=page.locator("#feedView").get_attribute("data-mode")
             page.locator('.hn-hud [data-action=fit]').click()
             assert page.locator("#feedView").get_attribute("data-mode") == initial_mode
-            expect(page.locator('.hn-research')).to_be_hidden()
+            page.locator('.hn-research').click()
+            expect(page.locator('#areaTitle')).to_have_text('지도 안')
+            page.locator('.hn-hud [data-action=fit]').click()
             page.locator('.hn-hud [data-action=surface]').click()
             expect(page.locator("#feedView")).to_have_attribute("data-mode","full")
             page.wait_for_function("""()=>{const h=document.querySelector('.hn-naver-surface'),p=h.parentElement;return p.clientHeight>0 && Math.abs(h.clientHeight-p.clientHeight)<=1 && Math.abs(h.clientWidth-p.clientWidth)<=1}""")
