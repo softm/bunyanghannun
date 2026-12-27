@@ -1241,3 +1241,19 @@ dialog.hn-care-filter>button{flex:none}
 [data-comparison-removed] :is([data-service-action=compare],[data-hn-action=compare]),
 .hn-comparison-table th[data-removed] .hn-comparison-remove{background:#e1f5ec!important;color:#005847!important;border:1px solid #3a8672!important}
 .hn-comparison-table td[data-removed]{color:#687573;background:#f1f4f3}
+
+/* Satellite imagery needs a dark edge on roads and a light edge over foliage. */
+[data-hannun-map] .hn-research[hidden]{display:none!important}
+[data-map-type=hybrid] .hn-facility-marker{--hn-marker-color:#ffdb45;color:#121b32!important}
+[data-map-type=hybrid] .hn-facility-marker[data-hn-marker-color=green]{--hn-marker-color:#ff7048}
+[data-map-type=hybrid] .hn-facility-marker[data-hn-marker-color=blue]{--hn-marker-color:#53dbff}
+[data-map-type=hybrid] .hn-facility-marker[data-hn-marker-color=purple]{--hn-marker-color:#ef9bff}
+[data-map-type=hybrid] .hn-facility-marker[data-hn-marker-color=amber]{--hn-marker-color:#ffc286}
+[data-map-type=hybrid] .hn-facility-marker[data-hn-marker-color=gray]{--hn-marker-color:#eef2ff}
+[data-map-type=hybrid] :is(.hn-facility-marker,.ev-map-pin,.salePin i){
+ box-shadow:0 0 0 2px #fff,0 0 0 3.5px #10162a,0 4px 8px #0009!important;
+}
+[data-map-type=hybrid] :is(.hn-facility-marker.selected-marker,.ev-map-pin.is-selected,.salePin.picked i){
+ box-shadow:0 0 0 2px #fff,0 0 0 5px #e60052,0 0 0 6px #190720!important;
+}
+[data-map-type=hybrid] .hn-facility-label{box-shadow:0 0 0 1px #111827,0 2px 6px #0009}

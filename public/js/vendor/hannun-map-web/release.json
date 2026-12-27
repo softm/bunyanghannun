@@ -1,5 +1,5 @@
 {
-  "version": "0.4.47",
+  "version": "0.4.48",
   "publicExports": [
     "appendSavedCard",
     "armNavigationFallback",
@@ -105,8 +105,8 @@
   "files": {
     "package.json": {
       "bytes": 559,
-      "sha256": "d08311497ba77dbf8ded3ec3438cd717b9320a2cb0093e528ea00b57303a07c7",
-      "gitBlob": "70fbc439633f20d42976c90af1efc51a68f0c45a"
+      "sha256": "0ada8f25294c3ccbe71b27248ee1e228a68f28280bc723d69e1724877f49e4c3",
+      "gitBlob": "b0c7de853c7096b92fc7e48caeb9a307e84ec59d"
     },
     "src/care-tools.mjs": {
       "bytes": 6945,
@@ -129,9 +129,9 @@
       "gitBlob": "cf00c1f52a16258adf9b6920765c49bf8d26571b"
     },
     "src/controller.mjs": {
-      "bytes": 8104,
-      "sha256": "cc8073fb15337458ef8214d761909dde3d3f1254835ceb121bfa6c275423ac15",
-      "gitBlob": "599dbd7f7bb3f31bdec8c6a6a6e8e3916fbd4012"
+      "bytes": 8132,
+      "sha256": "89fc627353a689ce3441114e336c24fa0995b55d33e859861a69d78b793eddf7",
+      "gitBlob": "af8986ce528356331397e1c78429336c07fa208d"
     },
     "src/data.mjs": {
       "bytes": 1019,
@@ -274,14 +274,14 @@
       "gitBlob": "0da8302dfba18fa491b0b0beac9a16b954b62fc8"
     },
     "src/ui.css": {
-      "bytes": 112737,
-      "sha256": "0ac2a7b38133b5869f22ff1c7859ca4f4563e66041d84ec276123ee5a21b0c80",
-      "gitBlob": "0f7d018cb71b403d5a74d27bfcd91f3152991831"
+      "bytes": 113885,
+      "sha256": "894cb61fd957f5196ec44c4e01f7b22d9a69e49da4e6f2e390cf0fce37a84299",
+      "gitBlob": "a5b80584dd0dd813333916c89a0c776675b4a7a1"
     },
     "src/ui.mjs": {
-      "bytes": 46903,
-      "sha256": "f006c4e57da5a8fe6cf54aa1352fc8ade500660c432eb44d3e7771035db90fd4",
-      "gitBlob": "010101cd2d42ec1dca529ff42473c7607de8ac99"
+      "bytes": 47011,
+      "sha256": "3e2245a8ac41c9cdbb95267ce523a556352470af0ba8d046c0d3f0660c805a0c",
+      "gitBlob": "18e1d79714fc8b355e663451132ddcb0e2a70770"
     },
     "src/visit-route.mjs": {
       "bytes": 15631,
