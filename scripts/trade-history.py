@@ -119,6 +119,29 @@ def set_attempt(d,m,today,status,reason=None):
 def coverage(cache,prefixes,months,today):
     records=[cache.get("districts",{}).get(p,{}).get("months",{}).get(m) for p in prefixes for m in months if applicable(cache,p,m) and p not in cache.get("codeConflicts",{})]
     return {"collected":sum(ready_record(r) for r in records),"applicable":sum(applicable(cache,p,m) for p in prefixes for m in months),"readyRecords":sum(ready_record(r) for d in cache.get("districts",{}).values() for r in d.get("months",{}).values())}
+
+def comparison_windows(cache,prefixes,months,today,budget,now):
+    """Finish three-month windows before spreading all requests across districts."""
+    if len(months)<3 or budget<3:return []
+    groups=[]
+    for p,notices in prefixes.items():
+        if not notices or p in cache.get("codeConflicts",{}):continue
+        if not all(applicable(cache,p,m) for m in months[:3]):continue
+        records=cache.get("districts",{}).get(p,{}).get("months",{})
+        needed=[m for m in months[:3] if not fresh(records.get(m),today,m)]
+        if not needed or not all(retry_allowed(cache,p,m,now) for m in needed):continue
+        # Prefer districts with previously observed trades near current notices.
+        dongs={item[1] for item in notices if isinstance(item,tuple)}
+        evidence=any(row.get("dong") in dongs for m in months[:3]
+                     for row in records.get(m,{}).get("rows",[]))
+        last=max(cache.get("attempts",{}).get(p+"|"+m,0) for m in needed)
+        groups.append((not evidence,len(needed),last,-len(notices),p,needed))
+    queue=[]
+    for *_,p,needed in sorted(groups):
+        if len(queue)+len(needed)<=budget:
+            queue.extend((p,m) for m in needed)
+    return queue
+
 def plan(cache,prefixes,months,today,limit,refresh_sweep=None):
     attempts=cache.get("attempts",{})
     now=time.time()
@@ -181,7 +204,11 @@ def plan(cache,prefixes,months,today,limit,refresh_sweep=None):
     retry_missing=round_robin({p:[m for m in ms if due_retry(p,m)] for p,ms in missing.items()},limit)
     backfill=list(dict.fromkeys(retry_missing+historical_first+round_robin(missing,limit-len(refresh_queue))))[:limit-len(refresh_queue)]
     extra=round_robin(refresh,limit)
-    return list(dict.fromkeys(refresh_queue+backfill+extra))[:limit]
+    # Reserve at most a quarter for complete recent windows. Keep retries,
+    # cancellation sweeps and ordinary backfill in the same bounded queue.
+    windows=comparison_windows(cache,prefixes,months,today,limit//4,now)
+    priority=retry_refresh[:max(1,limit//4)]
+    return list(dict.fromkeys(priority+windows+refresh_queue+backfill+extra))[:limit]
 def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=None,conflicts=None,metadata=None,checkpoint=None,refresh_sweep=None):
     months=api.months_before(today,12);cache.setdefault("districts",{});cache.setdefault("attempts",{})
     if metadata:
@@ -269,12 +296,12 @@ def collect(data,cache,today,key,codekey,limit=48,seconds=240,official_codes=Non
     audit["freshMonths"]=sum(fresh(d.get("months",{}).get(m),today,m) for p,d in cache["districts"].items() if p in prefixes and p not in conflicts for m in months if applicable(cache,p,m))
     audit["completeDistricts"]=sum(all(fresh(d.get("months",{}).get(m),today,m) for m in months if applicable(cache,p,m)) for p,d in cache["districts"].items() if p in prefixes and p not in conflicts and any(applicable(cache,p,m) for m in months))
     return audit
-def preflight(cache,codes,today,key):
+def check_pilot(cache,codes,today,key,p):
     # Select one verified, historically successful pilot from the official code file.
     # A distinct runner failure is not proof of API-wide unavailability.
     if not key:return {"status":"no-key"}
-    p="서울특별시 서초구";code=codes.get("codes",{}).get(p)
-    if not code:return {"status":"unverified-code"}
+    code=codes.get("codes",{}).get(p)
+    if not code or p in codes.get("conflicts",{}):return {"status":"unverified-code"}
     month=api.months_before(today,1)[0]
     try:
         detail=cache.get("endpoint")!="basic"
@@ -282,9 +309,30 @@ def preflight(cache,codes,today,key):
         except ValueError as e:
             if not detail or str(e) not in ("http-401","http-403","api-20","api-21","api-30","api-31","api-32"):raise
             items=api.fetch_month(code,month,key,False);cache["endpoint"]="basic";detail=False
-        if any(api.text(r,"sggCd")!=code for r in items):raise ValueError("district-mismatch")
+        if any(api.text(r,"sggCd")!=code or api.text(r,"dealYear")+api.text(r,"dealMonth").zfill(2)!=month for r in items):
+            raise ValueError("district-mismatch")
         return {"status":"ready","district":p,"month":month,"code":code,"rows":len(items),"sourceUrl":api.SOURCE if detail else api.BASIC}
     except ValueError as e:return {"status":"error","error":str(e),"district":p,"month":month,"code":code}
+
+def preflight(cache,codes,today,key):
+    primary="서울특별시 서초구"
+    check=check_pilot(cache,codes,today,key,primary)
+    # Only retry transient failures, never a quota, authentication or scope error.
+    if check.get("error") not in {"network-or-format","http-408","http-500","http-502","http-503","http-504"}:
+        return check
+    month=check["month"]
+    alternatives=[]
+    for p,d in cache.get("districts",{}).items():
+        code=codes.get("codes",{}).get(p)
+        record=d.get("months",{}).get(month)
+        if (not code or code==check["code"] or code!=d.get("code") or p in codes.get("conflicts",{})
+            or not applicable(cache,p,month) or not ready_record(record) or not retry_allowed(cache,p,month)):continue
+        if record.get("rows"):alternatives.append((len(record["rows"]),p))
+    if not alternatives:return check
+    # Both requests go through the same daily reservation and HTTP counter.
+    time.sleep(5)
+    retry=check_pilot(cache,codes,today,key,min(alternatives)[1])
+    return {**retry,"retried":True,"firstError":check["error"]}
 def scope_probes(cache,codes,today,key,limit=24,seconds=150,checkpoint=None):
     """Exact month scope probes, independent of the legal effective period."""
     saved=cache.setdefault("scopeProbes",{})
@@ -526,9 +574,18 @@ def status_report(data,cache,registry,today,codes):
             count=len(rows);located=sum(bool(point(registry,address(p,row,cache))) for row in rows)
             counts=r.get("counts",{}) if r else {}
             details.append({"month":m,"legalPeriod":legal_applicable(cache,p,m),"apiHistoricalVerified":bool(historical_probe(cache,p,m)),"historyAudit":r.get("historyAudit") if r else None,"excludedFromComparison":len(r.get("rows",[]))-count if r and state in ("fresh","stale") else 0,"state":state,"checked":r.get("checked") if r else None,"validTrades":count,"locatedTrades":located,"cancelledExcluded":counts.get("cancelled",0) if state in ("fresh","stale") else None,"cancellationUnknown":counts.get("cancellation-unknown",0) if state in ("fresh","stale") else None,"lastAttempt":attempt.get("date"),"attemptStatus":attempt.get("status"),"error":attempt.get("reason"),"retryAfter":attempt.get("retryAfter"),"refreshCount":r.get("refreshCount",0) if r else 0})
-        districts.append({"name":label,"legalPeriod":cache.get("periods",{}).get(p,{}),"scopeOnly":not bool(prefixes[label]),"canonicalName":p,"duplicate":duplicate,"code":None if code_status=="conflict" else code,"codeStatus":code_status,"collectedMonths":sum(m["state"] in ("fresh","stale") for m in details),"freshMonths":sum(m["state"]=="fresh" for m in details),"validTrades":sum(m["validTrades"] for m in details),"locatedTrades":sum(m["locatedTrades"] for m in details),"months":details})
+        # Keep historical month details for audit. Only fresh rows participate
+        # in the published comparison and coordinate totals.
+        current=[m for m in details if m["state"]=="fresh"]
+        districts.append({"name":label,"legalPeriod":cache.get("periods",{}).get(p,{}),
+            "scopeOnly":not bool(prefixes[label]),"canonicalName":p,"duplicate":duplicate,
+            "code":None if code_status=="conflict" else code,"codeStatus":code_status,
+            "collectedMonths":sum(m["state"] in ("fresh","stale") for m in details),
+            "freshMonths":len(current),"validTrades":sum(m["validTrades"] for m in current),
+            "locatedTrades":sum(m["locatedTrades"] for m in current),"months":details})
     summary={"districts":len(districts),"targetMonths":len(districts)*12,"collectedMonths":sum(d["collectedMonths"] for d in districts),"freshMonths":sum(d["freshMonths"] for d in districts),"fileVerifiedDistricts":sum(d["codeStatus"] in ("both","mois","molit","historical") for d in districts),"dualVerifiedDistricts":sum(d["codeStatus"]=="both" for d in districts),"conflicts":sum(d["codeStatus"]=="conflict" for d in districts),"validTrades":sum(d["validTrades"] for d in districts if not d["duplicate"]),"locatedTrades":sum(d["locatedTrades"] for d in districts if not d["duplicate"]),"cancelledExcluded":sum(m["cancelledExcluded"] or 0 for d in districts if not d["duplicate"] for m in d["months"]),"cancellationUnknown":sum(m["cancellationUnknown"] or 0 for d in districts if not d["duplicate"] for m in d["months"])}
     summary.update({"historicalDistricts":sum(d["codeStatus"]=="historical" for d in districts),
+       "uniqueFreshMonths":sum(d["freshMonths"] for d in districts if not d["duplicate"]),
        "uniqueDistricts":len(seen),"notApplicableMonths":sum(m["state"]=="not-applicable" for d in districts for m in d["months"]),
        "uniqueApplicableMonths":sum(m["state"]!="not-applicable" for d in districts if not d["duplicate"] for m in d["months"]),
        "uniqueCollectedMonths":sum(d["collectedMonths"] for d in districts if not d["duplicate"]),"refreshedMonths":sum(bool(m["refreshCount"]) for d in districts if not d["duplicate"] for m in d["months"] if m["state"] in ("fresh","stale")),"lastRefresh":cache.get("lastRefresh")})

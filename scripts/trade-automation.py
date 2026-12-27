@@ -50,7 +50,11 @@ def batch_result(a,previous_keys,keys):
     reason=a.get("stopReason")
     ok=a.get("preflight",{}).get("status")=="ready" and reason in ("queue-complete","batch-limit","request-budget-exhausted","time-budget") and not any(x.get("error") in ("http-401","http-403","http-429","api-20","api-21","api-22","api-30","api-31","api-32") for x in a.get("attempted",[]))
     progress=after["collected"]-a["before"]["collected"]
-    return {"remaining":remaining,"ready":len(keys),"httpCalls":a["httpCalls"],"newMonths":progress,"stopReason":reason,"continue":bool(ok and remaining>0 and progress>0),"providerStop":not ok}
+    successful=[x for x in a.get("attempted",[]) if not x.get("error")]
+    if a.get("attempted") and not successful:ok=False
+    return {"remaining":remaining,"ready":len(keys),"httpCalls":a["httpCalls"],"newMonths":progress,
+            "refreshedMonths":sum(x.get("kind")=="refresh" for x in successful),
+            "stopReason":reason,"continue":bool(ok and remaining>0 and progress>0),"providerStop":not ok}
 def summarize(state,keys,status):
     if {tuple(k) for k in state["readyKeys"]}-keys:raise ValueError("verified monthly key lost")
     if state["minimumReady"]>len(keys):raise ValueError("monthly cache below reservation floor")
@@ -91,4 +95,8 @@ def main():
         state["minimumReady"]=len(keys);state["readyKeys"]=sorted(keys);write(ledger,state)
         output("continue",result["continue"]);output("remaining",result["remaining"])
         print("BATCH_RESULT",json.dumps(result,ensure_ascii=False),flush=True)
+        # The production workflow saves the batch checkpoint on failure too.
+        # Do not mark a day lost to an upstream outage as a successful collection.
+        if os.getenv("GITHUB_EVENT_NAME")=="schedule" and result["providerStop"]:
+            raise SystemExit("Scheduled trade collection stopped: "+result["stopReason"])
 if __name__=="__main__":main()

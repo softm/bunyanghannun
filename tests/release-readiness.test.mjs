@@ -29,6 +29,13 @@ test("release gate accepts partial, coherent official coverage and both comparis
  assert.equal(r.ready,true,JSON.stringify(r.errors));
  assert.equal(r.radiusRows,1);assert.equal(r.usablePercentile,3);assert.equal(r.legacyGroups,1);
 });
+test("fresh months must agree independently of the preserved month count",()=>{
+ const b=bundle();
+ b.status.summary.uniqueFreshMonths=3;
+ assert.equal(validateReleaseBundle(b,today).ready,true);
+ b.status.summary.uniqueFreshMonths=4;
+ assert.equal(validateReleaseBundle(b,today).ready,false);
+});
 test("empty source placeholders are allowed for development but not release",async()=>{
  const data=async name=>JSON.parse(await readFile(new URL("../public/data/"+name,import.meta.url),"utf8"));
  const r=validateReleaseBundle({notices:await data("notices.json"),radius:{schemaVersion:1,notices:{}},status:{schemaVersion:1,districts:[]},trades:{schemaVersion:1,status:"unavailable",notices:{}}},today);
