@@ -1383,3 +1383,12 @@ dialog.hn-care-filter>button{flex:none}
    & .hn-detail-actions :is(a,button){min-height:34px}
  }
 }
+/* The left edge is occupied by the map zoom rail. Mirror only in map mode. */
+@media(max-width:1000px){
+ [data-hannun-map][data-care-layout=true][data-layout=workspace][data-mode=map]>.hn-compare-restore:not([hidden]){
+   left:auto;right:0;top:clamp(164px,48%,calc(100% - 64px));border-radius:14px 0 0 14px
+ }
+ [data-hannun-map][data-care-layout=true][data-layout=workspace][data-mode=map]>.hn-compare-tray:not([hidden]){
+   left:auto;right:0;border-radius:18px 0 0 18px
+ }
+}

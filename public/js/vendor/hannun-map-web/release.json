@@ -1,5 +1,5 @@
 {
-  "version": "0.4.52",
+  "version": "0.4.53",
   "publicExports": [
     "appendSavedCard",
     "armNavigationFallback",
@@ -106,8 +106,8 @@
   "files": {
     "package.json": {
       "bytes": 559,
-      "sha256": "f4349775aae961acf2f69e7afa2a7fc894788532e3f2ba06ab3a6d521cbe49b1",
-      "gitBlob": "a9195566c8a45e55f4d59c5e72d116c068631030"
+      "sha256": "fe5787858269108ec016f51d74822a4cc4d9e9efdd3729afb742ff190b896b30",
+      "gitBlob": "aae8482ad0d921ac379b4140af45fcde85ff9778"
     },
     "src/care-tools.mjs": {
       "bytes": 6987,
@@ -280,9 +280,9 @@
       "gitBlob": "cd2a572408bbd8f12987e83dc87ba78e50d221b1"
     },
     "src/ui.css": {
-      "bytes": 122239,
-      "sha256": "7fcbc33936db03397e82b428d854a7af80b4b414be4df24dbef18bff0eb87281",
-      "gitBlob": "d2f6aff759eacbf34ca96b4b478f10650aecf151"
+      "bytes": 122716,
+      "sha256": "4b6dc82e1bd75310ea1b703484e3885e60705e005c7b92940e23fd9891748e77",
+      "gitBlob": "a87ce85e09efa78ddd1dba9d15b4d6633d3295ef"
     },
     "src/ui.mjs": {
       "bytes": 47446,
