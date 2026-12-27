@@ -33,3 +33,4 @@ export * from './discovery-tools.mjs'
 
 export {mountServiceWorkspace} from './service-workspace.mjs'
 export {linkActionPolicy,bindLinkActions,openLinkActions} from './link-actions.mjs'
+export {mapStartupHTML} from './startup.mjs'

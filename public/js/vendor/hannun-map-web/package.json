@@ -1,6 +1,6 @@
 {
   "name": "@softm/hannun-map-web",
-  "version": "0.4.49",
+  "version": "0.4.51",
   "private": true,
   "type": "module",
   "sideEffects": [
