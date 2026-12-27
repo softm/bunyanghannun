@@ -128,7 +128,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   const byId = id=>document.getElementById(id);
   const host=byId("estateMap"), panel=host.parentElement, sheet=byId("mapSheet");
   const note=byId("mapNote"), feed=byId("feedView"), tools=byId("mapTools");
-  let maps,map,adapter,markerLayer,items=[],signature,selected="",mode="split",bounded=false,hybrid=true;
+  let maps,map,adapter,markerLayer,items=[],visible=[],signature,selected="",mode="split",bounded=false,hybrid=true;
   let priceMode="total";
   const priceControl=byId("mapPriceMode"),legend=panel.querySelector(".price-map-legend");
   const baseLegend=legend.textContent;
@@ -314,11 +314,9 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
       sync();add.onclick=()=>{compare(row.id);sync()};
       const item=document.createElement("div");item.className="map-result-row";item.append(b,add);sheet.append(item);
     }
-    refresh();
-    if(mode==="split" && group.id!=="unlocated") {
-      const card=[...byId("noticeGrid").querySelectorAll("[data-card-id]")].find(c=>c.dataset.cardId===group.rows[0].id);
-      const scroller=byId("listingScroll");if(card&&scroller.clientHeight){const r=card.getBoundingClientRect(),b=scroller.getBoundingClientRect();if(r.top<b.top||r.bottom>b.bottom)scroller.scrollTop+=r.top-b.top;}
-    }
+    // Scrolling an open detail also selects a site. Keep the list and its
+    // order intact while the map follows the active row.
+    redrawMarkers();
   }
   function positions(row) {
     if(row.sites?.some(validSite))return row.sites.filter(validSite);
@@ -329,6 +327,9 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   }
   const point = s=>new maps.LatLng(s.lat,s.lng);
   const key = saleSiteKey;
+  function redrawMarkers(){
+    if(map && !error && map.getProjection() && host.clientWidth)draw(visible);
+  }
   function draw(rows) {
     const groups=groupSaleSites(rows,positions);
     const labels=[];
@@ -359,6 +360,8 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
     const row=items.find(r=>r.id===id), site=row && positions(row)[0];
     if(!site||!map||error){if(expand)notify("지도를 표시할 수 없어요.");return false;}
     if(mode==="list")switchMode("split");
+    // Focusing a result is not a new search around the zoomed-in marker.
+    if(bounded && !areaBounds)areaBounds=map.getBounds();
     map.setCenter(point(site));map.setZoom(site.approximate?11:16);
     show({...site,id:key(site),rows:[row]},row);
     return true;
@@ -426,15 +429,15 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
     const representative=located.filter(r=>r.sites.every(s=>s.representative)).length;
     const bounds=map&&!error?(areaBounds??map.getBounds()):null;
     const inMap=mode!=="list" && bounded && bounds;
-    const visible=inMap?source.filter(r=>positions(r).some(s=>bounds.hasLatLng(point(s)))):source;
-    if(map && !error && map.getProjection() && host.clientWidth)draw(visible);
+    visible=inMap?source.filter(r=>positions(r).some(s=>bounds.hasLatLng(point(s)))):source;
+    redrawMarkers();
     const missing=source.filter(r=>!r.sites?.length);
     note.disabled=!mapUnavailable&&(!map || !missing.length || !!error);
     note.onclick=mapUnavailable?()=>switchMode("list"):()=>show({id:"unlocated",approximate:true,rows:missing});
     note.textContent=error||(!map?"네이버 지도 연결 중":("단지 "+located.length+"/"+source.length+"건"+(representative?" · 대표 "+representative+"건":"")+(missing.length?" · 위치 미확인 "+missing.length+"건 보기":"")+(pending?" · 변환 중":stopped?" · 이번 화면 호출 한도/연결 확인":"")));
     byId("areaTitle").textContent=savedOnly?"관심":inMap?"지도 안":JSON.parse(filter)[3]==="전체"?"전국":JSON.parse(filter)[3];
     if(map && mode!=="list" && !pending && !stopped && !error && rows.some(r=>!r.sites?.length&&!attempted.has(r.id)))queueMicrotask(resolveSites);
-    return selected ? [...visible].sort((a,b)=>Number(positions(b).some(s=>key(s)===selected)||false)-Number(positions(a).some(s=>key(s)===selected)||false)) : visible;
+    return visible;
   }
   document.querySelectorAll("[role=tab][data-view],[data-view-target]").forEach(button=>button.addEventListener("click",()=>{
     if(mode==="full")switchMode("split");
@@ -478,7 +481,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
       host.addEventListener("wheel",browse,{passive:true});
       host.addEventListener("touchstart",cancelLocation,{passive:true});
       adapter.on("drag",()=>{browse();close();});
-      adapter.on("idle",refresh);
+      adapter.on("idle",()=>bounded && !areaBounds ? refresh() : redrawMarkers());
       maps.Event.addListener(map,"click",()=>{close();refresh();});
       // Tile timeout is not an authentication verdict. Keep the original
       // explicit authentication failure/list fallback and diagnose separately.

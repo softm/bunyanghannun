@@ -515,7 +515,16 @@ function renderFilters() {
   els.phaseFilters.querySelectorAll("button").forEach((button) => button.addEventListener("click", () => { state.phase = button.dataset.phase; state.visibleCount = 24; renderFilters(); renderFeed(); }));
 }
 
-function renderFeed() {
+function openMapDetail(id) {
+  // A marker can belong to a later page. Load through that row so the
+  // workspace can reveal it in the user's sort order, without pinning it.
+  if(![...els.noticeGrid.querySelectorAll("[data-card-id]")].some(card=>card.dataset.cardId===id)){
+    renderFeed({revealId:id});
+  }
+  openDetail(id);
+}
+
+function renderFeed({revealId}={}) {
   common?.ui.setExtraConditionsActive(Boolean(state.query.trim() || state.phase!=="active" || [state.region,state.district,state.type].some(v=>v&&v!=="전체") || Object.values(state.conditions).some(Boolean)));
   const matches = sortNotices(filterNotices(state.notices, {
     region: state.region, district:state.district,
@@ -524,13 +533,13 @@ function renderFeed() {
     query: state.query, ...state.conditions
   }).filter(n=>(!state.conditions.minPrice||(!n.priceUnitIssue&&Number(n.minPriceTenThousand)>=state.conditions.minPrice))&&
     (!state.conditions.moveInFrom||normaliseMoveIn(n.moveIn)>=state.conditions.moveInFrom)), state.sort);
-  atlas ??= createAtlas(openDetail, renderFeed, state.saved, showToast, toggleCompare, id=>!!state.compared?.includes(id));
+  atlas ??= createAtlas(openMapDetail, renderFeed, state.saved, showToast, toggleCompare, id=>!!state.compared?.includes(id));
   const saved=common?.ui.root.dataset.workspace==="saved";
   const compared=cardView.update(selectedNotices(),state.view==='feed'&&saved&&savedKind==='compared');
   const scoped=saved?(savedKind==='compared'?compared:state.notices.filter(n=>state.saved.has(n.id))):matches;
   const filtered = atlas.update(scoped, JSON.stringify([state.query,state.type,state.phase,state.region,state.conditions,state.district]));
+  if(revealId)state.visibleCount=Math.max(state.visibleCount,filtered.findIndex(n=>n.id===revealId)+1);
   const visible = filtered.slice(0, state.visibleCount);
-  const scroll=document.getElementById("listingScroll"),prevScroll=scroll.scrollTop;
   els.noticeGrid.dataset.density=state.listStyle;
   els.noticeGrid.classList.toggle("table-mode",state.listStyle==="table");
   els.noticeGrid.innerHTML = state.listStyle==="table"?renderNoticeTable(visible):visible.map(renderNoticeCard).join("");
@@ -538,7 +547,6 @@ function renderFeed() {
   publicLists?.update(visible);
   if(state.dataLoaded)publicLists?.receive(state.notices);
   common?.sync(visible,els.detailDialog.open&&state.view==='feed'?els.detailDialog.dataset.noticeId:null);
-  scroll.scrollTop=prevScroll;
   renderQuickConditions();renderTray();
   document.querySelector('#advancedFilters').closest('dialog').querySelector('.hn-filter-done').textContent=filtered.length.toLocaleString('ko-KR')+'건 결과 보기';
   els.noticeEmpty.hidden = filtered.length > 0;
