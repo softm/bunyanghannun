@@ -5,10 +5,10 @@ export async function verifyMapVendor(){
   const adapter=await readFile(new URL("../../condition-indicator.mjs",root));
   if(createHash("sha256").update(adapter).digest("hex")!=="3ab6eef866559979dced48dfed4575959f274c1d92014650eaa3709898cecde9")throw Error("Indicator template mismatch");
   const raw=await readFile(new URL("release.json",root));
-  // softm/hannun-map-web e707373c925c27662fcbb41bcb3df61a0f570726
-  if(createHash("sha256").update(raw).digest("hex")!=="b15f1c7391eed6007371610d1d7656b5f8b48f3f0fdd93ee3891b680f0e7b70f")throw Error("Shared map release lock mismatch");
+  // softm/hannun-map-web 4c65a3008b9837f5c2845bf4677b5be013ee3556
+  if(createHash("sha256").update(raw).digest("hex")!=="11e679a44bf0ae153751a9a998e040843a64fb8f597cad92944e5283fe5785c7")throw Error("Shared map release lock mismatch");
   const manifest=JSON.parse(raw);
-  if(manifest.version!=="0.4.51")throw Error("Unexpected shared map release");
+  if(manifest.version!=="0.4.54")throw Error("Unexpected shared map release");
   async function files(dir,prefix=""){
     const out=[];
     for(const entry of await readdir(dir,{withFileTypes:true})){
