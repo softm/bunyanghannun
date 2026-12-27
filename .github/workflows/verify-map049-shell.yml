@@ -1,0 +1,29 @@
+name: Check published shell assets
+on:
+  push:
+    branches: [verify/map049-shell]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check PWA response and precache status
+        run: |
+          python - <<'PY'
+          from urllib.request import urlopen,Request
+          import json,re,concurrent.futures
+          root='https://softm.github.io/bunyanghannun/'
+          sw=urlopen(root+'sw.js').read().decode()
+          print(sw[:120],urlopen(root).geturl())
+          assets=json.loads(re.search(r'const BUILD_ASSETS=(.*?);',sw)[1])
+          def check(p):
+              if not p.startswith('./') or '..' in p: return
+              try:
+                  with urlopen(Request(root+p[2:],headers={'Cache-Control':'no-cache'}),timeout=15) as r:
+                      if r.status!=200 or r.geturl()!=root+p[2:]:print(p,r.status,r.geturl())
+              except Exception as e:print(p,e)
+          print(len(assets))
+          with concurrent.futures.ThreadPoolExecutor(6) as ex:
+              list(ex.map(check,assets+['./','./index.html','./privacy.html','./delete-account.html','./data-status.html','./manifest.webmanifest','./assets/icon.svg','./assets/icon-192.png','./assets/icon-512.png','./assets/icon-maskable-512.png','./assets/apple-touch-icon.png']))
+          PY
