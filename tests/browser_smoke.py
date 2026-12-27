@@ -39,7 +39,7 @@ sdk = r"""
 (()=>{const ev=new WeakMap();class Pt{constructor(x,y){this.x=x;this.y=y}}
 class Map{constructor(host,opts){this.host=host;this.zoom=opts.zoom;this.center=opts.center;this.size={width:host.clientWidth,height:host.clientHeight}}
 getSize(){return this.size} setSize(s){this.size=s;this.host.style.width=s.width+"px";this.host.style.height=s.height+"px"} setCenter(p){this.center=p} getCenter(){return {lat:()=>this.center.x,lng:()=>this.center.y}} getZoom(){return this.zoom}
-setZoom(v){this.zoom=v;ev.get(this)?.idle?.()} setMapTypeId(){} getBounds(){return {hasLatLng:()=>true}}
+setZoom(v){this.zoom=v;ev.get(this)?.idle?.()} setMapTypeId(){} getBounds(){return {getSW:()=>({lat:()=>33,lng:()=>124}),getNE:()=>({lat:()=>39,lng:()=>132}),hasLatLng:p=>p.x>=33&&p.x<=39&&p.y>=124&&p.y<=132}}
 getProjection(){return {fromCoordToOffset:()=>({x:100,y:100})}}}
 class Marker{constructor(opts){this.el=document.createElement("div");this.el.innerHTML=opts.icon.content;opts.map.host.append(this.el);this.el.style.display="inline-block"}
 setOptions(opts){if(opts.icon)this.el.innerHTML=opts.icon.content}
