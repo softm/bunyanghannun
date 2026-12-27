@@ -58,7 +58,7 @@ export function mountCompareTray(root,{onOpen,onClear,label='비교함',limit,ca
   dock.onclick=()=>{expanded=true;sync();if(!node.hidden)open.focus({preventScroll:true})}
   close.onclick=()=>{collapse();if(!dock.hidden)dock.focus({preventScroll:true})}
   node.onkeydown=e=>{if(e.key==='Escape'&&!node.hidden){e.stopPropagation();close.click()}}
-  open.onclick=()=>onOpen()
+  open.onclick=()=>{if(care)collapse();onOpen()}
   clear.onclick=()=>onClear?.()
   const observer=new win.MutationObserver(sync)
   observer.observe(root,{subtree:true,attributes:true,attributeFilter:['open','data-mode','data-workspace','data-sheet']})

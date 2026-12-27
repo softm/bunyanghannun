@@ -1376,8 +1376,8 @@ dialog.hn-care-filter>button{flex:none}
  }
  @media(max-width:360px){
    & .hn-care-shortcuts button svg{display:none}
-   & .hn-tools .hn-views button{font-size:12px;padding-inline:4px}
-   & .hn-tools .hn-views svg{display:none}
+   & .hn-tools .hn-views button{min-width:38px;padding-inline:4px}
+   & .hn-tools .hn-views button svg{display:block;width:18px;height:18px}
  }
  @media(max-height:500px) and (orientation:landscape){
    & .hn-detail-actions :is(a,button){min-height:34px}
