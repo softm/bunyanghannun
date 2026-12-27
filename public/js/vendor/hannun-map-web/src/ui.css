@@ -1287,3 +1287,42 @@ dialog.hn-care-filter>button{flex:none}
 @media(max-width:480px), (max-width:1000px) and (orientation:landscape) and (max-height:600px){
  [data-profile=hannun][data-mode=map]:not([data-sheet=focus]) .hn-float button{font-size:0;gap:0;min-width:40px;padding:4px}
 }
+
+/* Static loading cover. The host removes it on readiness or error. */
+.hn-startup{
+ position:fixed;inset:0;z-index:10000;display:grid;align-content:center;justify-items:center;
+ gap:12px;background:linear-gradient(145deg,#f7fbf9,#e6f1ec);color:#153d36;
+ text-align:center;padding:16px;font:500 14px/1.45 system-ui,sans-serif;
+ animation:hn-startup-exit .2s 5s forwards;pointer-events:none
+}
+.hn-startup img{border-radius:20px;box-shadow:0 8px 22px #173f3526}
+.hn-startup strong{font-size:26px;letter-spacing:-.04em}
+.hn-startup span{color:#45645b}
+.hn-startup div{width:min(180px,80%);height:5px;border-radius:8px;background:#17695b20;overflow:hidden}
+.hn-startup div::after{content:"";display:block;width:42%;height:100%;border-radius:inherit;background:#17695b;animation:hn-startup-load 1.2s ease-in-out infinite}
+@keyframes hn-startup-load{from{transform:translateX(-105%)}to{transform:translateX(245%)}}
+@keyframes hn-startup-exit{to{opacity:0;visibility:hidden}}
+@media(prefers-reduced-motion:reduce){.hn-startup div::after{animation:none}.hn-startup{animation-duration:1ms}}
+
+/* Service-owned actions stay separate from the permanent navigation. */
+[data-layout=workspace] .hn-menu{
+ width:min(268px,calc(100% - 16px));min-width:0;max-height:calc(100% - 74px);
+ overflow:auto;overscroll-behavior:contain;padding:6px;border:1px solid var(--hn-line)
+}
+[data-layout=workspace] .hn-menu > button{min-height:44px;padding:10px;gap:10px;overflow-wrap:anywhere}
+[data-layout=workspace] .hn-menu > button svg{color:var(--hn-primary)}
+[data-layout=workspace] .hn-menu [data-menu-icon=locate] svg{color:var(--hn-locate-color,#1565c0)}
+[data-layout=workspace] .hn-menu [data-menu-icon=mic] svg{color:var(--hn-surface-icon-color,#6841b8)}
+[data-layout=workspace] .hn-menu [data-menu-section=help] svg{color:#50665e}
+[data-layout=workspace] .hn-menu > button:not([data-menu-section=help]) + [data-menu-section=help]{
+ margin-top:9px;position:relative
+}
+[data-layout=workspace] .hn-menu > button:not([data-menu-section=help]) + [data-menu-section=help]::before{
+ content:"";position:absolute;inset:-5px 8px auto;height:1px;background:var(--hn-line)
+}
+@media(max-width:1000px){
+ [data-layout=workspace][data-profile=hannun][data-mode=map][data-menu=true][data-sheet] .hn-menu{
+   top:64px;left:8px;max-height:calc(100% - 136px - env(safe-area-inset-bottom,0px))
+ }
+ [data-layout=workspace][data-mode=map][data-menu=true] .hn-filterrow{visibility:hidden}
+}

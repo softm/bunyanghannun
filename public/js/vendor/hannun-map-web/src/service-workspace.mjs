@@ -138,9 +138,14 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
     theme:{primary:'#004541',accent:'#b64c26',sidebar:'clamp(395px,30vw,610px)'},
     mobileFilters:shortcuts.map(([label,key,selector])=>({label,icon:key,run:()=>jump(selector)})),
     controls:{filter,...controls},
-    menu:[{icon:'search',label:'지도에서 찾기',run:a=>{a.setWorkspace('search');a.setMode('map')}},
-      {icon:'list',label:'목록 보기',run:a=>a.setMode('list')},favoriteNav,...(collections?[compareNav]:[]),
-      {label:collections?'비교표 보기':'비교함 보기',icon:'compare',run:compare},{label:'검색 조건',icon:'filter',run:filter},...menu,...extraMenu],
+    // Map/list and saved collections are already reachable in the header or bottom nav.
+    menu:[
+      {label:'검색 조건',icon:'filter',run:filter},
+      ...(collections?[{label:'비교표 보기',icon:'compare',run:compare}]:[]),
+      ...menu.filter(item=>item.section!=='help'),
+      ...extraMenu,
+      ...menu.filter(item=>item.section==='help')
+    ],
     savedLabel:favoriteNav.label,savedIcon:favoriteNav.icon,openSaved:favoriteNav.run,onWorkspace:switchWorkspace,
     bottomNav:[{label:findLabel,icon:'search',run:goFind},favoriteNav,compareNav],
     onRefresh:refresh,onSearch:()=>searchForm.requestSubmit(),

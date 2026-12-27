@@ -182,10 +182,10 @@ async function init() {
     workspace:()=>renderFeed(),
     menu:[{label:'관심조건 설정',icon:'filter',run:()=>document.getElementById('openWatchButton').click()},
       {label:'관심 단지 관리',icon:'saved',run:()=>setView('saved')},
-      {label:'데이터 출처와 갱신 상태',icon:'info',run:()=>document.getElementById('sourceButton').click()},
+      {section:'help',label:'데이터 출처와 갱신 상태',icon:'info',run:()=>document.getElementById('sourceButton').click()},
       {label:'분양 일정',icon:'list',run:()=>setView('calendar')},
-      {label:'비교 가이드',icon:'compare',run:()=>setView('prepare')},
-      {label:'청약한눈',icon:'share',run:()=>location.assign(document.querySelector('.service-switch').href)}],
+      {section:'help',label:'비교 가이드',icon:'compare',run:()=>setView('prepare')},
+      {section:'help',label:'청약한눈',icon:'share',run:()=>location.assign(document.querySelector('.service-switch').href)}],
     initialView:modes[state.listStyle],rowSelector:'#noticeGrid [data-card-id]',actionSelector:'.notice-open',
     modeChanged:mode=>{
       const target=mode==='list'?'list':'split';

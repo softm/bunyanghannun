@@ -191,7 +191,11 @@ export function mountMapUI(host, {
   const actions=menu.length?menu:[{label:'지도 보기',run:()=>setMode('map')},{label:'목록 보기',run:()=>setMode('list')}]
   for(const action of actions) {
     const b=button(action.label)
-    if(workspaceLayout&&action.icon)b.prepend(mapIcon(doc,action.icon))
+    if(workspaceLayout&&action.icon){
+      b.dataset.menuIcon=action.icon
+      b.prepend(mapIcon(doc,action.icon))
+    }
+    if(action.section==='help')b.dataset.menuSection='help'
     on(b,'click',()=>{showMenu(false);toggle.focus();action.run(api)})
     nav.append(b)
   }
