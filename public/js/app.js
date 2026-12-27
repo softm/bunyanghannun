@@ -172,6 +172,7 @@ async function init() {
       minus:()=>feed.querySelector('#mapTools .minus').click(),
       layers:()=>feed.querySelector('#mapTools .layers').click(),
       fit:()=>atlas?.nationwide(),
+      surface:()=>feed.querySelector('#mapTools .full').click(),
       research:false,
       share:()=>shareDiscovery()
     },compare:openComparison,
