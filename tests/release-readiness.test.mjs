@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { validateReleaseBundle } from "../scripts/release-readiness.mjs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { checkReleaseDirectory, validateReleaseBundle } from "../scripts/release-readiness.mjs";
 import { TRADE_SOURCE } from "../public/js/trades.js";
 
 const today="2026-12-24";
@@ -44,6 +47,62 @@ test("stale, wrong date, mismatched origin, missing cells, inconsistent status a
 test("release guard runs on real snapshot previews and before Pages upload",async()=>{
  const y=await readFile(new URL("../.github/workflows/pages.yml",import.meta.url),"utf8");
  assert.match(y,/name: Block incomplete production release bundle\s+if: github.event_name != 'pull_request' \|\| env.UI_ONLY == 'true'\s+run: node scripts\/release-readiness.mjs dist[\s\S]*?- name: Upload Pages artifact/);
+});
+
+test("only exact, verified UI republishes can retain an older production snapshot",async t=>{
+ const temp=await mkdtemp(join(tmpdir(),"bunyang-release-"));
+ t.after(()=>rm(temp,{recursive:true,force:true}));
+ const dist=join(temp,"dist"),previous=join(temp,"previous-restored");
+ const env={UI_ONLY:"true",GITHUB_EVENT_NAME:"push",GITHUB_REF:"refs/heads/main",RUNNER_TEMP:temp};
+ const check=(changes={},day="2026-12-27")=>checkReleaseDirectory(dist,{...env,...changes},day);
+ const report=join(temp,"ui-data-hashes.json");
+ const digest=data=>createHash("sha256").update(data).digest("hex");
+ const hashes=files=>Object.fromEntries(Object.entries(files).map(([k,v])=>[k,digest(v)]));
+ async function publish(b){
+  const data={"notices.json":JSON.stringify(b.notices),"trades.json":JSON.stringify(b.trades),
+   "trade-radius.json":JSON.stringify(b.radius),"trade-status.json":JSON.stringify(b.status)};
+  const manifest={schemaVersion:1,generatedAt:today,readyKeys:533,files:hashes(data),
+   stateHashes:Object.fromEntries(["a","b","c","d"].map(k=>[k,digest(k)]))};
+  data["release-provenance.json"]=JSON.stringify(manifest);
+  data["sample-notices.json"]="{}";
+  for(const root of [dist,previous]){
+   await mkdir(join(root,"data"),{recursive:true});
+   for(const [name,bytes] of Object.entries(data))await writeFile(join(root,"data",name),bytes);
+  }
+  await writeFile(report,JSON.stringify(hashes(data)));
+  return data;
+ }
+ const data=await publish(bundle());
+ const result=await check();
+ assert.equal(result.ready,true);
+ assert.equal(result.preservedSnapshot.withinTwoDays,false);
+ assert.equal((await check({GITHUB_EVENT_NAME:"workflow_dispatch"})).ready,true);
+ for(const other of [{UI_ONLY:"false"},{GITHUB_EVENT_NAME:"schedule"},{GITHUB_REF:"refs/heads/other"}])
+  await assert.rejects(check(other),/release provenance/);
+ assert.equal((await check({UI_ONLY:"false"},"2026-12-26")).ready,true);
+ await assert.rejects(check({},"2026-12-23"),/release provenance/);
+ for(const root of [dist,previous]){
+  for(const [name,bytes] of Object.entries(data)){
+   const path=join(root,"data",name);
+   await writeFile(path,bytes+" ");
+   await assert.rejects(check(),/snapshot mismatch/);
+   await writeFile(path,bytes);
+  }
+ }
+ await writeFile(report,"{}");
+ await assert.rejects(check(),/evidence/);
+ await rm(report);
+ await assert.rejects(check(),/ENOENT/);
+ const broken=bundle();
+ broken.status.summary.locatedTrades++;
+ await publish(broken);
+ assert.equal((await check()).ready,false);
+ const extra=join(dist,"data","other.json");
+ await writeFile(extra,"{}");
+ await assert.rejects(check(),/inventory/);
+ await rm(extra);
+ await rm(join(dist,"data","sample-notices.json"));
+ await assert.rejects(check(),/inventory/);
 });
 
 test("UI-only main pushes cannot touch collectors, caches or quota, and keep schedule",async()=>{
