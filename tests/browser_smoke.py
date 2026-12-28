@@ -357,10 +357,16 @@ try:
             expect(page.locator("#compareCount")).to_have_text("1/4개 선택")
             page.locator("#feedTab" if width>=680 else ".bottom-nav [data-view-target=feed]").click()
             page.locator(".hn-segment [data-mode=list]").click()
-            page.locator("#sortSelect").select_option("applyhomeUnitSupplyAsc")
+            # The shared result bar mirrors the native service control. Verify both the
+            # visible interaction and the service's actual sort value.
+            sort_control = page.locator('.hn-tools select[aria-label="결과 정렬"]')
+            expect(sort_control).to_be_visible()
+            sort_control.select_option("applyhomeUnitSupplyAsc")
+            expect(page.locator("#sortSelect")).to_have_value("applyhomeUnitSupplyAsc")
             expect(page.locator("#noticeGrid h3")).to_have_text(["검증 B","검증 A","LH 평균 검증"])
             expect(page.locator("#noticeGrid")).to_contain_text("공급 기준 최저 평당가")
-            page.locator("#sortSelect").select_option("priceAsc")
+            sort_control.select_option("priceAsc")
+            expect(page.locator("#sortSelect")).to_have_value("priceAsc")
             expect(page.locator("#noticeGrid h3")).to_have_text(["검증 B","검증 A","LH 평균 검증"])
             page.locator("#phaseFilters [data-phase=all]").click()
             expect(page.locator("#noticeGrid h3")).to_have_text(["마감 C","검증 B","검증 A","LH 평균 검증"])
