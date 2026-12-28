@@ -1,3 +1,4 @@
+import {mountResultTools} from './result-tools-8c7e70aade.mjs';
 import {mountDiscoveryControls} from './discovery-84b3e380a9.mjs';
 import {openLinkActions} from './vendor/hannun-map-web/src/link-actions.mjs';
 import {connectLists} from './public-lists.mjs';
@@ -769,6 +770,7 @@ function renderQuickConditions(){
  for(const button of document.querySelectorAll('.sale-presets button'))button.sync();
 }
 function renderTray(){
+ resultTools?.sync(selectedNotices().length);
  const ids=state.compared,selected=selectedNotices();
  for(const b of document.querySelectorAll("[data-compare-notice]")){
    const active=ids.includes(b.dataset.compareNotice);
@@ -1471,3 +1473,6 @@ function persistJson(key, value) {
 }
 
 mountDiscoveryControls(document,{search:'#searchForm [type=submit]',filter:'#toggleAdvanced',count:'#resultSummary',share:()=>shareDiscovery(),submit:'.hn-filter-done'});
+
+var resultTools=mountResultTools(document.getElementById('resultSummary').parentElement,{compare:openComparison});
+resultTools.sync(state.compared?.length||0);

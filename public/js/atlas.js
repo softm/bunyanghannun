@@ -137,7 +137,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   tradeGroupControl.addEventListener("change",()=>{refresh();});
   priceControl.addEventListener("change",()=>{priceMode=priceControl.value;byId("tradeMapGroupLabel").hidden=!["trade","difference"].includes(priceMode);legend.textContent=priceMode==="difference"?"동일 법정동·전용면적급 실거래 중앙값 대비 최저 공식 주택형 분양가 차이율 (3건 이상) · 반경 비교 아님":priceMode==="trade"?"분양 단지 위치에 동일 법정동·전용면적급 매매 중위가 표시(3건 이상) · 거래 위치 아님":priceMode==="total"?baseLegend:(priceMode==="exclusive"?"전용":"공급")+"면적 기준 최저 평당가 (만원/평) · LH 평균, 청약홈 최고액 기준 · 대표/권역 별도";refresh();});
   const resultFit=createResultFit(panel,view=>adapter?.setView(view),{minZoom:6});
-  let fitRequested=false;
+  let fitRequested=false,resetPending=false;
   let pending=false, error="", mapUnavailable=false, savedOnly=false, origin=0;
   const attempted=new Set(), cache=new Map();
   const geocodeQueue=createQueue(1), location=createLocation(window);
@@ -272,7 +272,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   }
   function reset() {
     cancelLocation();
-    close(); savedOnly=false;
+    close(); savedOnly=false;resetPending=true;
     bookmark.setAttribute("aria-pressed","false");
     resultFit.cancel();fitRequested=false;
   }
@@ -417,7 +417,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
       const next=JSON.parse(filter);
       const intent=old && (old[3]!==next[3] || old[5]!==next[5])?'region':old && old[0]!==next[0] && next[0]?'keyword':'filter';
       resultFit.cancel();
-      fitRequested=shouldFitResults(intent);
+      fitRequested=!resetPending&&shouldFitResults(intent);
       if(fitRequested){fallbackView.cancel();cancelLocation();clearArea();}
       signature=filter;close();
       const f=JSON.parse(filter),region=f[3],district=f[5],center=centers[region+" "+String(district||"").replace(/\s/g,"")]||centers[region];
@@ -430,6 +430,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
         else if(region==="전체"){map.setCenter(new maps.LatLng(36.1,127.8));map.setZoom(7);}
       }
     }
+    resetPending=false;
     const source=savedOnly?rows.filter(r=>saved.has(r.id)):rows;
     if(fitRequested && adapter && !error){
       fitRequested=false;
