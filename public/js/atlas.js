@@ -1,3 +1,4 @@
+import {readSearchArea,writeSearchArea} from './discovery-rail-5092252ea4.mjs';
 import {shouldFitResults} from './discovery-84b3e380a9.mjs';
 import { createRegionFallback, showLocationHelp, createLocationViewport, createResultFit, loadNaverSdk, createNaverAdapter, createLocation, createQueue, mapIcon } from "./vendor/hannun-map-web/src/index.mjs";
 import {groupSaleSites,saleSiteKey,createSaleMarkerLayer} from "./map-adapter.mjs";
@@ -424,7 +425,14 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
       if(map&&!error&&!old&&!fitRequested){
         const params=new URLSearchParams(location.search);
         const lat=Number(params.get('mapLat')),lng=Number(params.get('mapLng')),zoom=Number(params.get('mapZoom'));
-        if(lat>=32&&lat<=40&&lng>=123&&lng<=133&&Number.isInteger(zoom)&&zoom>=5&&zoom<=21)adapter.setView({center:{lat,lng},zoom});
+        if(lat>=32&&lat<=40&&lng>=123&&lng<=133&&Number.isInteger(zoom)&&zoom>=5&&zoom<=21){
+          adapter.setView({center:{lat,lng},zoom});
+          const box=readSearchArea(params.get('area'));
+          if(box){
+            areaBounds=new maps.LatLngBounds(new maps.LatLng(box.south,box.west),new maps.LatLng(box.north,box.east));
+            bounded=true;
+          }
+        }
         else
         if(center){map.setCenter(new maps.LatLng(...center));map.setZoom(district&&district!=="전체"?12:10);}
         else if(region==="전체"){map.setCenter(new maps.LatLng(36.1,127.8));map.setZoom(7);}
@@ -439,7 +447,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
     const located=source.filter(r=>r.sites?.length);
     const representative=located.filter(r=>r.sites.every(s=>s.representative)).length;
     const bounds=map&&!error?(areaBounds??map.getBounds()):null;
-    const inMap=mode!=="list" && bounded && bounds;
+    const inMap=bounded && bounds;
     visible=inMap?source.filter(r=>positions(r).some(s=>bounds.hasLatLng(point(s)))):source;
     redrawMarkers();
     const missing=source.filter(r=>!r.sites?.length);
@@ -505,5 +513,15 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   // The host assigns its atlas facade only after createAtlas returns.
   // Even a synchronously rejected Preview origin must not re-enter renderFeed.
   queueMicrotask(initializeMap);
-  return {currentView:()=>map&&({mapLat:map.getCenter().lat(),mapLng:map.getCenter().lng(),mapZoom:map.getZoom()}),update,resize,locate,reset,nationwide,searchVisibleArea,selectCard:id=>mode==="split" && locate(id,false)};
+  function currentView(){
+    if(!map)return null;
+    const view={mapLat:map.getCenter().lat(),mapLng:map.getCenter().lng(),mapZoom:map.getZoom()};
+    if(bounded){
+      const bounds=areaBounds??map.getBounds(),sw=bounds.getSW(),ne=bounds.getNE(),params=new URLSearchParams();
+      writeSearchArea(params,{south:sw.lat(),west:sw.lng(),north:ne.lat(),east:ne.lng()});
+      if(params.has('area'))view.area=params.get('area');
+    }
+    return view;
+  }
+  return {currentView,update,resize,locate,reset,nationwide,searchVisibleArea,selectCard:id=>mode==="split" && locate(id,false)};
 }
