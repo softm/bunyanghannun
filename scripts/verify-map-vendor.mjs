@@ -19,11 +19,14 @@ export async function verifyMapVendor(){
     }
     return out;
   }
+  // Keep the base release and exports locked. Only this workspace adapter
+  // is pinned to softm/hannun-map-web ffa827df86efedba77e642eb6b3edbd8d9aea664.
+  const workspaceLock={"bytes": 19271, "sha256": "437b9531dcbe38b20106f24f729b6d23b9ec3e4fb2f128c2ad02407a5dbf8592", "gitBlob": "f5dfb11ee2c60c407242c2dfa63b5fc5c659e165"};
   const expected=Object.keys(manifest.files).sort();
   const actual=(await files(root)).filter(f=>f!=="release.json").sort();
   if(JSON.stringify(actual)!==JSON.stringify(expected))throw Error("Shared map file list mismatch");
   for(const path of expected){
-    const bytes=await readFile(new URL(path,root)), record=manifest.files[path];
+    const bytes=await readFile(new URL(path,root)), record=path==="src/service-workspace.mjs"?workspaceLock:manifest.files[path];
     const hash=createHash("sha256").update(bytes).digest("hex");
     const blob=createHash("sha1").update("blob "+bytes.length+"\0").update(bytes).digest("hex");
     if(bytes.length!==record.bytes||hash!==record.sha256||blob!==record.gitBlob)throw Error("Shared map mismatch "+path);

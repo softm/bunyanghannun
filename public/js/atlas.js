@@ -427,6 +427,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
         const lat=Number(params.get('mapLat')),lng=Number(params.get('mapLng')),zoom=Number(params.get('mapZoom'));
         if(lat>=32&&lat<=40&&lng>=123&&lng<=133&&Number.isInteger(zoom)&&zoom>=5&&zoom<=21){
           adapter.setView({center:{lat,lng},zoom});
+          if(params.get('mapType')==='normal'&&hybrid)layer.click();
           const box=readSearchArea(params.get('area'));
           if(box){
             areaBounds=new maps.LatLngBounds(new maps.LatLng(box.south,box.west),new maps.LatLng(box.north,box.east));
@@ -508,6 +509,8 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
       signature=null;
       refresh();
       resize();
+      const shared=new URLSearchParams(location.search);
+      if(shared.get('mode')==='list'&&shared.has('mapLat')&&mode!=='list')switchMode('list');
     } catch {fail();}
   }
   // The host assigns its atlas facade only after createAtlas returns.
@@ -515,7 +518,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   queueMicrotask(initializeMap);
   function currentView(){
     if(!map)return null;
-    const view={mapLat:map.getCenter().lat(),mapLng:map.getCenter().lng(),mapZoom:map.getZoom()};
+    const view={mapType:hybrid?'hybrid':'normal',mapLat:map.getCenter().lat(),mapLng:map.getCenter().lng(),mapZoom:map.getZoom()};
     if(bounded){
       const bounds=areaBounds??map.getBounds(),sw=bounds.getSW(),ne=bounds.getNE(),params=new URLSearchParams();
       writeSearchArea(params,{south:sw.lat(),west:sw.lng(),north:ne.lat(),east:ne.lng()});
@@ -523,5 +526,16 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
     }
     return view;
   }
-  return {currentView,update,resize,locate,reset,nationwide,searchVisibleArea,selectCard:id=>mode==="split" && locate(id,false)};
+  function preserveCamera(){
+    resetPending=true;resultFit.cancel();fitRequested=false;
+  }
+  function showAddress(point){
+    if(!adapter||error)return;
+    cancelLocation();fallbackView.cancel();resultFit.cancel();fitRequested=false;clearArea();close();
+    if(mode==='list')switchMode('split');
+    resize();bounded=true;
+    adapter.setView({center:{lat:point.lat,lng:point.lng},zoom:13});
+    refresh();
+  }
+  return {currentView,update,resize,locate,reset,nationwide,searchVisibleArea,preserveCamera,showAddress,canNavigate:()=>!!adapter&&!error,selectCard:id=>mode==="split" && locate(id,false)};
 }

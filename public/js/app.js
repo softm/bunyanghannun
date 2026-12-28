@@ -1,3 +1,5 @@
+// Address tools @ softm/hannun-map-web b4b280b127b5259b9cc29ee6f512c4936cfd45f7
+import {createPlaceSearch,mountSearchTools} from './address-b4b280b127/discovery-tools.mjs';
 // softm/hannun-map-web @ b426bf4149407e1a20309e4734a1025cb178661b
 import {mountDiscoveryRail} from './discovery-rail-b426bf4149.mjs';
 import {mountResultTools} from './result-tools-8c7e70aade.mjs';
@@ -95,7 +97,9 @@ const state = {
   view: "feed",
   region: urlParams.get("region") || "전체",
   district: urlParams.get("district") || "전체",
-  listStyle: readJson("bunyanghannun:list-style:v1","cards"),
+  listStyle: (urlParams.get("mode")==="list"&&["cards","rows","compact"].includes(urlParams.get("listView")))
+    ? {cards:"cards",rows:"table",compact:"simple"}[urlParams.get("listView")]
+    : readJson("bunyanghannun:list-style:v1","cards"),
   type: urlParams.get("type") || "전체",
   phase: allowedPhases.has(urlParams.get("phase")) ? urlParams.get("phase") : "active",
   query: urlParams.get("q") || "",
@@ -205,6 +209,18 @@ async function init() {
     region:document.getElementById('quickRegion'),district:document.getElementById('quickDistrict'),
     input:els.searchInput,sort:els.sortSelect,total:els.resultSummary,reset:resetFilters,
     share:()=>shareDiscovery(),submit:()=>els.searchForm.requestSubmit()
+  });
+  mountSearchTools(document,{
+    searchForm:root.querySelector('.hn-search'),
+    search:createPlaceSearch({getMaps:()=>window.naver?.maps,
+      local:()=>state.notices.flatMap(n=>(n.sites||[]).filter(s=>!s.approximate&&!s.representative).map(point=>({label:point.address||n.address,point})))}),
+    onVoice:text=>{els.searchInput.value=text;els.searchForm.requestSubmit()},
+    onPlace:({point})=>{
+      if(!atlas?.canNavigate()){showToast('지도 준비 후 다시 시도하세요.');return false}
+      common.ui.setWorkspace('search');common.ui.setMode('map');
+      state.query=els.searchInput.value='';state.region=state.district='전체';state.visibleCount=24;
+      renderFilters();renderFeed();atlas.showAddress(point);
+    }
   });
   publicLists=connectLists({root,site:'bunyanghannun',title:'분양한눈',compared:selectedNotices,details:openDetail,demo:state.demo});
   const nativeTools=feed.querySelector('#mapTools');
@@ -765,7 +781,7 @@ function renderQuickConditions(){
  const host=document.getElementById('activeConditions');
  host.replaceChildren(...tags.map(([label,clear])=>{
    const btn=document.createElement('button');btn.type='button';btn.textContent=label+' ×';btn.setAttribute('aria-label',label+' 조건 삭제');
-   btn.onclick=()=>{clear();renderFilters();quickApply()};return btn;
+   btn.onclick=()=>{atlas?.preserveCamera();clear();renderFilters();quickApply()};return btn;
  }));
  host.hidden=!tags.length;
  const toggle=document.getElementById('toggleAdvanced');
@@ -1251,7 +1267,8 @@ function handleTabKeydown(event) {
 async function shareDiscovery(notice){
   const url=new URL(location.href);
   for(const key of [...url.searchParams.keys()])if(key.startsWith('compare')||key==='view')url.searchParams.delete(key);
-  for(const key of ['mapLat','mapLng','mapZoom','area'])url.searchParams.delete(key);
+  for(const key of ['mapLat','mapLng','mapZoom','area','mode','listView','mapType'])url.searchParams.delete(key);
+  if(!notice)common?.writeView(url.searchParams);
   if(!notice)for(const [key,value] of Object.entries(atlas?.currentView?.()||{}))url.searchParams.set(key,String(value));
   if(notice){url.search='';url.searchParams.set('q',notice.title);url.searchParams.set('phase','all')}
   openLinkActions(document,{title:notice?.title||'분양한눈',url:url.href});
