@@ -104,11 +104,23 @@ dialog.hn-discovery-order button[aria-pressed=true]{color:white;background:#004a
 .hn-unified-search[data-workspace=search] .hn-sidebar-controls:has(>.hn-discovery-region) .service-controls :is(.hn-reset-filters,#resetFiltersButton,#reset),
 dialog.hn-discovery-dialog[open]:has(>.hn-discovery-region) .service-controls :is(.hn-reset-filters,#resetFiltersButton,#reset){display:none!important}
 @media(min-width:1001px){
- .hn-unified-search[data-workspace=search]:has(.hn-tools .hn-discovery-share) .hn-share [data-action=share],
- .hn-unified-search[data-workspace=search]:has(.hn-tools .hn-count) .hn-map-info:has(.hn-service-status){display:none!important}
+ .hn-unified-search[data-workspace=search]:not([data-mode=map][data-surface=focus]):has(.hn-tools .hn-discovery-share) .hn-share [data-action=share],
+ .hn-unified-search[data-workspace=search]:not([data-mode=map][data-surface=focus]):has(.hn-tools .hn-count) .hn-map-info:has(.hn-service-status){display:none!important}
 }
 @media(max-width:1000px){
  /* Keep the bottom action when the quick row is absent or the map sheet is split. */
  .hn-unified-search[data-workspace=search][data-mode=list]:has(.hn-care-shortcuts>button[aria-label^="필터"]) .hn-bottomnav button[aria-label="필터"],
  .hn-unified-search[data-workspace=search][data-mode=map][data-sheet=focus]:has(.hn-filterrow [data-action=filter]) .hn-bottomnav button[aria-label="필터"]{display:none!important}
+}
+
+@media(max-width:1000px){
+ /* A visible sheet already has the same share action beside the count. */
+ .hn-unified-search[data-workspace=search][data-mode=map]:is([data-sheet=split],[data-sheet=list]):has(.hn-tools .hn-discovery-share) .hn-share [data-action=share]{display:none!important}
+}
+@media(max-width:1000px) and (orientation:landscape) and (max-height:600px){
+ /* Keep the map search on the map side of the divider. */
+ .hn-unified-search[data-workspace=search][data-mode=map]:is([data-sheet=split],[data-sheet=list]){
+  & .hn-filterrow{left:calc(var(--hn-side-size) + 8px);right:auto;top:56px}
+  &:has(.hn-bottomnav button[aria-label="필터"]) .hn-filterrow [data-action=filter]{display:none!important}
+ }
 }
