@@ -113,6 +113,8 @@ try:
             page.route("https://**",lambda route:route.abort() if "oapi.map.naver.com" not in route.request.url else route.fallback())
             page.goto(base)
             expect(page.locator("#resultSummary")).to_contain_text("3개")
+            expect(page.locator(".listing-tools .result-bar")).to_be_hidden()
+            expect(page.locator(".listing-tools .hn-result-tools")).to_have_count(0)
             expect(page.locator("#noticeGrid h3")).to_have_text(["검증 A","LH 평균 검증","검증 B"])
             # Actual SDK uses inline pixel dimensions; mock that behavior and verify
             # parent-driven resizing instead of reading the stale SDK host size.
@@ -165,6 +167,7 @@ try:
             expect(tray).to_be_visible()
             expect(tray).to_have_css("position","absolute")
             expect(page.locator(".hn-compare-count")).to_have_text("비교함 1/4")
+            expect(page.get_by_role("button",name="비교함 1곳 보기",exact=True)).to_have_count(0)
             page.locator(".hn-compare-close").click()
             heart.click()
             assert collections()==[['a'],['a']]
@@ -367,6 +370,9 @@ try:
             # visible interaction and the service's actual sort value.
             sort_control = page.locator('.hn-tools select[aria-label="결과 정렬"]')
             expect(sort_control).to_be_visible()
+            expect(page.locator('.hn-tools .hn-count')).to_be_visible()
+            expect(page.locator('.hn-tools .hn-discovery-share')).to_be_visible()
+            expect(page.locator('.listing-tools .result-bar')).to_be_hidden()
             sort_control.select_option("applyhomeUnitSupplyAsc")
             expect(page.locator("#sortSelect")).to_have_value("applyhomeUnitSupplyAsc")
             expect(page.locator("#noticeGrid h3")).to_have_text(["검증 B","검증 A","LH 평균 검증"])
