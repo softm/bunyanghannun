@@ -165,6 +165,11 @@ try:
             tray=page.locator(".service-ui > .hn-compare-tray")
             expect(tray.locator(".hn-compare-item")).to_have_count(1)
             expect(tray).to_be_visible()
+            assert page.locator('#toast').evaluate('''t => {
+                const a=document.querySelector('.service-ui > .hn-compare-tray .hn-compare-actions').getBoundingClientRect()
+                const r=t.getBoundingClientRect()
+                return r.bottom<=a.top || r.top>=a.bottom || r.right<=a.left || r.left>=a.right
+            }''')
             expect(tray).to_have_css("position","absolute")
             expect(page.locator(".hn-compare-count")).to_have_text("비교함 1/4")
             expect(page.get_by_role("button",name="비교함 1곳 보기",exact=True)).to_have_count(0)
@@ -242,7 +247,7 @@ try:
             expect(page.locator("#quickDistrict")).to_have_value("전체")
             district.select_option("서초구")
             expect(page.locator("#resultSummary")).to_contain_text("3개")
-            page.locator("#resetFiltersButton").click()
+            page.locator(".hn-discovery-reset:visible, #resetFiltersButton:visible").click()
             page.locator(".hn-segment [data-mode=list]").click()
             page.locator("#toggleAdvanced").click()
             expect(page.locator(".hn-filter-dialog")).to_be_visible()
@@ -315,7 +320,7 @@ try:
             page.locator("#calendarTab" if width>=680 else ".bottom-nav [data-view-target=calendar]").click()
             expect(page.locator("#calendarGrid")).to_be_visible()
             page.locator("#feedTab" if width>=680 else ".bottom-nav [data-view-target=feed]").click()
-            page.locator("#resetFiltersButton").click()
+            page.locator(".hn-discovery-reset:visible, #resetFiltersButton:visible").click()
             page.locator(".hn-segment [data-mode=list]").click()
             # Scroll the target above the fixed mobile menu, then use a real click.
             page.locator('#noticeGrid [data-card-id="b"] .save-button').evaluate("(e)=>e.scrollIntoView({block:'center',behavior:'instant'})")
@@ -384,7 +389,7 @@ try:
             expect(page.locator("#noticeGrid h3")).to_have_text(["마감 C","검증 B","검증 A","LH 평균 검증"])
             page.locator("#searchInput").fill("테스트 시행사")
             expect(page.locator("#noticeGrid h3")).to_have_count(4)
-            page.locator("#resetFiltersButton").click()
+            page.locator(".hn-discovery-reset:visible, #resetFiltersButton:visible").click()
             page.locator(".hn-segment [data-mode=list]").click()
             page.locator("#toggleAdvanced").click()
             if not page.locator("#maxAveragePrice").is_visible(): page.locator("#conditionFilters summary").click()
@@ -398,7 +403,7 @@ try:
             expect(page.locator("#detailContent")).to_contain_text("공급면적 미확인")
             expect(page.locator("#detailContent")).to_contain_text("공식 원문 확인")
             page.locator(".hn-detail[open] .hn-close,body>#detailDialog[open] #closeDetailButton").first.click()
-            page.locator("#resetFiltersButton").click()
+            page.locator(".hn-discovery-reset:visible, #resetFiltersButton:visible").click()
             page.locator(".hn-segment [data-mode=map]").click()
             if width<500: page.locator(".hn-grip").press("Home")
             # Geocoding and full map marker render use mock SDK, not live Naver.
