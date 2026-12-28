@@ -1,3 +1,5 @@
+import {mountResultTools} from './result-tools-8c7e70aade.mjs';
+import {mountDiscoveryControls} from './discovery-84b3e380a9.mjs';
 import {openLinkActions} from './vendor/hannun-map-web/src/link-actions.mjs';
 import {connectLists} from './public-lists.mjs';
 let publicLists;
@@ -768,6 +770,7 @@ function renderQuickConditions(){
  for(const button of document.querySelectorAll('.sale-presets button'))button.sync();
 }
 function renderTray(){
+ resultTools?.sync(selectedNotices().length);
  const ids=state.compared,selected=selectedNotices();
  for(const b of document.querySelectorAll("[data-compare-notice]")){
    const active=ids.includes(b.dataset.compareNotice);
@@ -1241,6 +1244,7 @@ function handleTabKeydown(event) {
 async function shareDiscovery(notice){
   const url=new URL(location.href);
   for(const key of [...url.searchParams.keys()])if(key.startsWith('compare')||key==='view')url.searchParams.delete(key);
+  if(!notice)for(const [key,value] of Object.entries(atlas?.currentView?.()||{}))url.searchParams.set(key,String(value));
   if(notice){url.search='';url.searchParams.set('q',notice.title);url.searchParams.set('phase','all')}
   openLinkActions(document,{title:notice?.title||'분양한눈',url:url.href});
 }
@@ -1467,3 +1471,8 @@ function persistJson(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); }
   catch { /* Storage can be unavailable in private browsing. */ }
 }
+
+mountDiscoveryControls(document,{search:'#searchForm [type=submit]',filter:'#toggleAdvanced',count:'#resultSummary',share:()=>shareDiscovery(),submit:'.hn-filter-done'});
+
+var resultTools=mountResultTools(document.getElementById('resultSummary').parentElement,{compare:openComparison});
+resultTools.sync(state.compared?.length||0);

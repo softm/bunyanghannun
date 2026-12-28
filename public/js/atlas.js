@@ -1,3 +1,4 @@
+import {shouldFitResults} from './discovery-84b3e380a9.mjs';
 import { createRegionFallback, showLocationHelp, createLocationViewport, createResultFit, loadNaverSdk, createNaverAdapter, createLocation, createQueue, mapIcon } from "./vendor/hannun-map-web/src/index.mjs";
 import {groupSaleSites,saleSiteKey,createSaleMarkerLayer} from "./map-adapter.mjs";
 import { getNoticePhase } from "./domain.js";
@@ -136,7 +137,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   tradeGroupControl.addEventListener("change",()=>{refresh();});
   priceControl.addEventListener("change",()=>{priceMode=priceControl.value;byId("tradeMapGroupLabel").hidden=!["trade","difference"].includes(priceMode);legend.textContent=priceMode==="difference"?"동일 법정동·전용면적급 실거래 중앙값 대비 최저 공식 주택형 분양가 차이율 (3건 이상) · 반경 비교 아님":priceMode==="trade"?"분양 단지 위치에 동일 법정동·전용면적급 매매 중위가 표시(3건 이상) · 거래 위치 아님":priceMode==="total"?baseLegend:(priceMode==="exclusive"?"전용":"공급")+"면적 기준 최저 평당가 (만원/평) · LH 평균, 청약홈 최고액 기준 · 대표/권역 별도";refresh();});
   const resultFit=createResultFit(panel,view=>adapter?.setView(view),{minZoom:6});
-  let fitRequested=false;
+  let fitRequested=false,resetPending=false;
   let pending=false, error="", mapUnavailable=false, savedOnly=false, origin=0;
   const attempted=new Set(), cache=new Map();
   const geocodeQueue=createQueue(1), location=createLocation(window);
@@ -222,7 +223,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   }
   function browse(){cancelLocation();selectedRow=null;}
   const bookmark=control("saved","관심 단지만 표시",()=>{
-    fitRequested=true; savedOnly=!savedOnly; bookmark.setAttribute("aria-pressed",String(savedOnly)); close(); refresh();
+    resultFit.cancel();fitRequested=false; savedOnly=!savedOnly; bookmark.setAttribute("aria-pressed",String(savedOnly)); close(); refresh();
   });
   control("plus","확대",()=>{browse();adapter?.zoomBy(1);});
   control("minus","축소",()=>{browse();adapter?.zoomBy(-1);});
@@ -271,9 +272,9 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   }
   function reset() {
     cancelLocation();
-    close(); clearArea(); savedOnly=false;
+    close(); savedOnly=false;resetPending=true;
     bookmark.setAttribute("aria-pressed","false");
-    fitRequested=true;
+    resultFit.cancel();fitRequested=false;
   }
   document.addEventListener("keydown",event=>{
     if(event.key!=="Escape" || document.querySelector("dialog[open]") || feed.hidden)return;
@@ -412,14 +413,24 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
      if(!tradeGroupControl.value)tradeGroupControl.value="84";
     }
     if(signature!==filter){
-      if(signature){fallbackView.cancel();cancelLocation();fitRequested=true;}
-      const old=signature?JSON.parse(signature):null;signature=filter;clearArea();close();
+      const old=signature?JSON.parse(signature):null;
+      const next=JSON.parse(filter);
+      const intent=old && (old[3]!==next[3] || old[5]!==next[5])?'region':old && old[0]!==next[0] && next[0]?'keyword':'filter';
+      resultFit.cancel();
+      fitRequested=!resetPending&&shouldFitResults(intent);
+      if(fitRequested){fallbackView.cancel();cancelLocation();clearArea();}
+      signature=filter;close();
       const f=JSON.parse(filter),region=f[3],district=f[5],center=centers[region+" "+String(district||"").replace(/\s/g,"")]||centers[region];
       if(map&&!error&&!old&&!fitRequested){
+        const params=new URLSearchParams(location.search);
+        const lat=Number(params.get('mapLat')),lng=Number(params.get('mapLng')),zoom=Number(params.get('mapZoom'));
+        if(lat>=32&&lat<=40&&lng>=123&&lng<=133&&Number.isInteger(zoom)&&zoom>=5&&zoom<=21)adapter.setView({center:{lat,lng},zoom});
+        else
         if(center){map.setCenter(new maps.LatLng(...center));map.setZoom(district&&district!=="전체"?12:10);}
         else if(region==="전체"){map.setCenter(new maps.LatLng(36.1,127.8));map.setZoom(7);}
       }
     }
+    resetPending=false;
     const source=savedOnly?rows.filter(r=>saved.has(r.id)):rows;
     if(fitRequested && adapter && !error){
       fitRequested=false;
@@ -494,5 +505,5 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   // The host assigns its atlas facade only after createAtlas returns.
   // Even a synchronously rejected Preview origin must not re-enter renderFeed.
   queueMicrotask(initializeMap);
-  return {update,resize,locate,reset,nationwide,searchVisibleArea,selectCard:id=>mode==="split" && locate(id,false)};
+  return {currentView:()=>map&&({mapLat:map.getCenter().lat(),mapLng:map.getCenter().lng(),mapZoom:map.getZoom()}),update,resize,locate,reset,nationwide,searchVisibleArea,selectCard:id=>mode==="split" && locate(id,false)};
 }
