@@ -1,3 +1,5 @@
+// softm/hannun-map-web @ b426bf4149407e1a20309e4734a1025cb178661b
+import {mountDiscoveryRail} from './discovery-rail-b426bf4149.mjs';
 import {mountResultTools} from './result-tools-8c7e70aade.mjs';
 import {mountDiscoveryControls} from './discovery-84b3e380a9.mjs';
 import {openLinkActions} from './vendor/hannun-map-web/src/link-actions.mjs';
@@ -199,6 +201,11 @@ async function init() {
     }
   });
   const root=common.ui.root;
+  mountDiscoveryRail(common.ui,{
+    region:document.getElementById('quickRegion'),district:document.getElementById('quickDistrict'),
+    input:els.searchInput,sort:els.sortSelect,total:els.resultSummary,reset:resetFilters,
+    share:()=>shareDiscovery(),submit:()=>els.searchForm.requestSubmit()
+  });
   publicLists=connectLists({root,site:'bunyanghannun',title:'분양한눈',compared:selectedNotices,details:openDetail,demo:state.demo});
   const nativeTools=feed.querySelector('#mapTools');
   function syncControls(){
@@ -1244,6 +1251,7 @@ function handleTabKeydown(event) {
 async function shareDiscovery(notice){
   const url=new URL(location.href);
   for(const key of [...url.searchParams.keys()])if(key.startsWith('compare')||key==='view')url.searchParams.delete(key);
+  for(const key of ['mapLat','mapLng','mapZoom','area'])url.searchParams.delete(key);
   if(!notice)for(const [key,value] of Object.entries(atlas?.currentView?.()||{}))url.searchParams.set(key,String(value));
   if(notice){url.search='';url.searchParams.set('q',notice.title);url.searchParams.set('phase','all')}
   openLinkActions(document,{title:notice?.title||'분양한눈',url:url.href});
