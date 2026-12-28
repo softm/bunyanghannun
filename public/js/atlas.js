@@ -1,3 +1,4 @@
+import {shouldFitResults} from './discovery-84b3e380a9.mjs';
 import { createRegionFallback, showLocationHelp, createLocationViewport, createResultFit, loadNaverSdk, createNaverAdapter, createLocation, createQueue, mapIcon } from "./vendor/hannun-map-web/src/index.mjs";
 import {groupSaleSites,saleSiteKey,createSaleMarkerLayer} from "./map-adapter.mjs";
 import { getNoticePhase } from "./domain.js";
@@ -222,7 +223,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   }
   function browse(){cancelLocation();selectedRow=null;}
   const bookmark=control("saved","관심 단지만 표시",()=>{
-    fitRequested=true; savedOnly=!savedOnly; bookmark.setAttribute("aria-pressed",String(savedOnly)); close(); refresh();
+    resultFit.cancel();fitRequested=false; savedOnly=!savedOnly; bookmark.setAttribute("aria-pressed",String(savedOnly)); close(); refresh();
   });
   control("plus","확대",()=>{browse();adapter?.zoomBy(1);});
   control("minus","축소",()=>{browse();adapter?.zoomBy(-1);});
@@ -271,9 +272,9 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   }
   function reset() {
     cancelLocation();
-    close(); clearArea(); savedOnly=false;
+    close(); savedOnly=false;
     bookmark.setAttribute("aria-pressed","false");
-    fitRequested=true;
+    resultFit.cancel();fitRequested=false;
   }
   document.addEventListener("keydown",event=>{
     if(event.key!=="Escape" || document.querySelector("dialog[open]") || feed.hidden)return;
@@ -412,10 +413,19 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
      if(!tradeGroupControl.value)tradeGroupControl.value="84";
     }
     if(signature!==filter){
-      if(signature){fallbackView.cancel();cancelLocation();fitRequested=true;}
-      const old=signature?JSON.parse(signature):null;signature=filter;clearArea();close();
+      const old=signature?JSON.parse(signature):null;
+      const next=JSON.parse(filter);
+      const intent=old && (old[3]!==next[3] || old[5]!==next[5])?'region':old && old[0]!==next[0] && next[0]?'keyword':'filter';
+      resultFit.cancel();
+      fitRequested=shouldFitResults(intent);
+      if(fitRequested){fallbackView.cancel();cancelLocation();clearArea();}
+      signature=filter;close();
       const f=JSON.parse(filter),region=f[3],district=f[5],center=centers[region+" "+String(district||"").replace(/\s/g,"")]||centers[region];
       if(map&&!error&&!old&&!fitRequested){
+        const params=new URLSearchParams(location.search);
+        const lat=Number(params.get('mapLat')),lng=Number(params.get('mapLng')),zoom=Number(params.get('mapZoom'));
+        if(lat>=32&&lat<=40&&lng>=123&&lng<=133&&Number.isInteger(zoom)&&zoom>=5&&zoom<=21)adapter.setView({center:{lat,lng},zoom});
+        else
         if(center){map.setCenter(new maps.LatLng(...center));map.setZoom(district&&district!=="전체"?12:10);}
         else if(region==="전체"){map.setCenter(new maps.LatLng(36.1,127.8));map.setZoom(7);}
       }
@@ -494,5 +504,5 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   // The host assigns its atlas facade only after createAtlas returns.
   // Even a synchronously rejected Preview origin must not re-enter renderFeed.
   queueMicrotask(initializeMap);
-  return {update,resize,locate,reset,nationwide,searchVisibleArea,selectCard:id=>mode==="split" && locate(id,false)};
+  return {currentView:()=>map&&({mapLat:map.getCenter().lat(),mapLng:map.getCenter().lng(),mapZoom:map.getZoom()}),update,resize,locate,reset,nationwide,searchVisibleArea,selectCard:id=>mode==="split" && locate(id,false)};
 }
