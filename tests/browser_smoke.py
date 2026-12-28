@@ -165,6 +165,11 @@ try:
             tray=page.locator(".service-ui > .hn-compare-tray")
             expect(tray.locator(".hn-compare-item")).to_have_count(1)
             expect(tray).to_be_visible()
+            assert page.locator('#toast').evaluate('''t => {
+                const a=document.querySelector('.service-ui > .hn-compare-tray .hn-compare-actions').getBoundingClientRect()
+                const r=t.getBoundingClientRect()
+                return r.bottom<=a.top || r.top>=a.bottom || r.right<=a.left || r.left>=a.right
+            }''')
             expect(tray).to_have_css("position","absolute")
             expect(page.locator(".hn-compare-count")).to_have_text("비교함 1/4")
             expect(page.get_by_role("button",name="비교함 1곳 보기",exact=True)).to_have_count(0)
