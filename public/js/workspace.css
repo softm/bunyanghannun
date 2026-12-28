@@ -264,3 +264,6 @@ body:has(#feedView.active .service-ui) :is(#mainContent,.workspace,.workspace-ma
  #feedView .service-controls .quick-selects :is(button,select){font-size:13px;width:100%;box-sizing:border-box}
 }
 #feedView .service-ui[data-care-layout] #resultSummary[data-same-total=true]{display:none!important}
+
+/* A mobile list keeps its own quick controls when the common row is in the closed sheet. */
+:is(.hn-sidebar-controls:has(>.hn-discovery-region),dialog.hn-discovery-dialog) .service-controls .quick-selects label.hn-rail-original{display:none!important}
