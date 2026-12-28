@@ -834,22 +834,22 @@ function openDetail(id) {
   els.detailSource.textContent = `${notice.sourceName || "공식기관"} · ${notice.region || "전국"}`;
   els.detailDialogTitle.textContent = notice.title;
   els.detailContent.innerHTML = `
-    <section class="detail-hero" data-detail-anchor="summary">
-      <div class="detail-badges"><span class="badge phase ${phase.tone}">${escapeHtml(phase.label)}</span><span class="badge">${escapeHtml(notice.type || "공고")}</span>${notice.stale ? '<span class="badge">이전 수집본</span>' : ""}${notice.supersededBy ? '<span class="badge">후속 정정공고 있음</span>' : ""}</div>
+    <section data-hn-card class="detail-hero" data-detail-anchor="summary">
+      <div class="detail-badges" data-hn-badges><span class="badge phase ${phase.tone}">${escapeHtml(phase.label)}</span><span class="badge">${escapeHtml(notice.type || "공고")}</span>${notice.stale ? '<span class="badge" data-hn-badge="caution">이전 수집본</span>' : ""}${notice.supersededBy ? '<span class="badge" data-hn-badge="caution">후속 정정공고 있음</span>' : ""}</div>
       <h3 class="detail-title">${escapeHtml(notice.title)}</h3>
       <p class="detail-address">${escapeHtml(notice.address || [notice.region, notice.district].filter(Boolean).join(" ") || "주소 원문 확인")}</p>
       ${(notice.sites || []).map(site=>`<a class="address-map" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(site.representative ? site.name : site.address)}">${site.representative?"단지 대표 위치":"공급 위치"} · ${escapeHtml(site.address)} ↗</a>`).join("<br>")}
       ${notice.address && !notice.sites?.length ? `<a class="address-map" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(notice.address)}">네이버 지도에서 주소 검색 ↗</a>` : ""}
       <div class="detail-primary-date"><span><small>접수 기간</small><strong>${escapeHtml(formatDateRange(notice.applyStart, notice.applyEnd))}</strong></span><b>${escapeHtml(getDday(date))}</b></div>
     </section>
-    <section class="detail-section" data-detail-anchor="schedule"><h3>중요 일정</h3><div class="timeline">
+    <section data-hn-card class="detail-section" data-detail-anchor="schedule"><h3>중요 일정</h3><div class="timeline">
       ${renderTimelineRow("모집공고", notice.publishedAt)}
       ${renderTimelineRow("특별공급", notice.specialStart, notice.specialEnd)}
       ${renderTimelineRow("청약 접수", notice.applyStart, notice.applyEnd)}
       ${renderTimelineRow("당첨자 발표", notice.winnerDate)}
       ${renderTimelineRow("계약", notice.contractStart, notice.contractEnd)}
     </div></section>
-    <section class="detail-section" data-detail-anchor="models"><h3>공급 정보</h3><div class="detail-facts">
+    <section data-hn-card class="detail-section" data-detail-anchor="models"><h3>공급 정보</h3><div class="detail-facts">
       ${renderFact("면적 검증 상태", areaVerification(notice).label)}
       ${renderFact("주택 유형", [notice.type, notice.subtype].filter(Boolean).join(" · ") || "원문 확인")}
       ${renderFact("공급 세대", notice.totalUnits ? `${Number(notice.totalUnits).toLocaleString("ko-KR")}세대` : "원문 확인")}
@@ -866,7 +866,7 @@ function openDetail(id) {
       ${renderFact("시행·공급", notice.provider || "원문 확인")}
       ${renderFact("문의", notice.contact || "기관 원문 확인")}
     </div></section>
-    ${notice.models?.length ? `<section class="detail-section"><h3>${notice.priceBasis === "lh-average" ? "주택형별 평균분양가격" : "주택형별 공급금액"}</h3><div class="detail-facts">${notice.models.map(model => renderFact(model.housingType || "주택형 원문 확인", [
+    ${notice.models?.length ? `<section data-hn-card class="detail-section"><h3>${notice.priceBasis === "lh-average" ? "주택형별 평균분양가격" : "주택형별 공급금액"}</h3><div class="detail-facts">${notice.models.map(model => renderFact(model.housingType || "주택형 원문 확인", [
       model.areaVariants?.length ? "신청형 기준 전용 "+model.exclusiveArea+"㎡" : model.exclusiveArea ? "전용 "+model.exclusiveArea+"㎡" : "전용 원문 확인",
       model.applicationHousingType ? "청약 신청형 "+model.applicationHousingType+" (변경 전)" : "",
       model.commonArea ? "주거공용 "+model.commonArea+"㎡"+(model.areaEvidence?.method==="original-api"?" (공급−전용)":"") : "",
@@ -876,7 +876,7 @@ function openDetail(id) {
       formatPrice(notice.priceBasis === "lh-average" ? model.averagePriceTenThousand : model.priceTenThousand)
     ].filter(Boolean).join(" · "))).join("")}</div></section>` : ""}
     <div data-detail-anchor="evidence"></div>
-    ${(notice.models||[]).filter(m=>m.areaVariants?.length).map(m=>`<section class="detail-section"><h3>${escapeHtml(m.housingType)} 세부 타입별 면적</h3><div class="detail-facts">${m.areaVariants.map(v=>renderFact(v.subtype,"전용 "+v.exclusiveArea+"㎡ · 주거공용 "+v.commonArea+"㎡ · 공급 "+v.supplyArea+"㎡")).join("")}</div><p class="detail-caution">세부 타입에 따라 면적이 다릅니다. <a href="${escapeAttribute(safeOfficialUrl(m.areaVariants[0].areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">현재 공식 공고문 · ${escapeHtml(evidencePosition(m.areaVariants[0].areaEvidence))}</a></p></section>`).join("")}
+    ${(notice.models||[]).filter(m=>m.areaVariants?.length).map(m=>`<section data-hn-card class="detail-section"><h3>${escapeHtml(m.housingType)} 세부 타입별 면적</h3><div class="detail-facts">${m.areaVariants.map(v=>renderFact(v.subtype,"전용 "+v.exclusiveArea+"㎡ · 주거공용 "+v.commonArea+"㎡ · 공급 "+v.supplyArea+"㎡")).join("")}</div><p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(m.areaVariants[0].areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">현재 공식 공고문 · ${escapeHtml(evidencePosition(m.areaVariants[0].areaEvidence))}</a></p></section>`).join("")}
     ${(notice.models||[]).filter(m=>m.registerAreaEvidence).map(m=>`<p class="detail-caution"><a href="https://www.data.go.kr/data/15134735/openapi.do" target="_blank" rel="noopener">${escapeHtml(m.housingType)} 건축물대장 전유·주거공용 근거</a> · 동일 면적 검증 ${m.registerAreaEvidence.unitCount}세대</p>`).join("")}
     ${(notice.models||[]).filter(m=>m.areaEvidence).map(m=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">${escapeHtml(m.housingType)} 면적 근거 · ${escapeHtml(evidencePosition(m.areaEvidence))}</a>${["original-api","original-pdf"].includes(m.areaEvidence.method)?` · <a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.originalAttachmentUrl||m.areaEvidence.originalUrl))}" target="_blank" rel="noopener">최초 공고 참조${m.areaEvidence.originalPosition?" · "+escapeHtml(evidencePosition(m.areaEvidence.originalPosition)):""}</a>`:""}</p>`).join("")}
     ${(notice.models||[]).filter(m=>m.areaEvidence?.planChange).map(m=>`<p class="detail-caution"><a href="${escapeAttribute(safeOfficialUrl(m.areaEvidence.attachmentUrl))}" target="_blank" rel="noopener">사업계획 변경표 · ${escapeHtml(evidencePosition(m.areaEvidence.planChange))}</a> · ${escapeHtml(m.applicationHousingType)} → ${escapeHtml(m.housingType)}</p>`).join("")}
@@ -886,7 +886,7 @@ function openDetail(id) {
     ${notice.priceUnitIssue ? `<p class="detail-caution">이전 공고 가격 단위 오류 확인 · <a href="${escapeAttribute(safeOfficialUrl(notice.priceUnitIssue.referenceUrl))}" target="_blank" rel="noopener">정정공고 확인</a></p>` : ""}
     ${notice.relatedOfficialNotices?.length ? `<p class="detail-caution">동일 주택관리번호 ${escapeHtml(notice.houseIdentity.number)} · ${notice.relatedOfficialNotices.map(o=>`<a href="${escapeAttribute(safeOfficialUrl(o.officialUrl))}" target="_blank" rel="noopener">${escapeHtml(o.sourceName)} 원문</a>`).join(" · ")}</p>` : ""}
     ${notice.linkedOfficialEvidence ? `<p class="detail-caution">청약홈 동일 공고에서 보완: ${escapeHtml(notice.linkedOfficialEvidence.fields.map(f=>({supply:"공급면적",exclusive:"전용면적",moveIn:"입주 예정"})[f]).join(" · "))}</p>` : ""}
-    <p class="detail-caution">청약홈은 주택형별 최고 공급금액, LH는 주택형별 평균분양가격으로 기준이 다르며 실제 계약금액과 다를 수 있습니다. 공고문 기재가격은 별도 범위로 표시하며 평균가격·최고액 필터에 혼입하지 않습니다. 공급면적, 전매 조건과 일정 변경은 기관 원문이 최종 기준입니다.${notice.demo ? " 이 공고는 화면 검증용 예시입니다." : ""}</p>
+    <p class="detail-caution">청약홈 최고 공급금액 · LH 평균분양가격 · 공고문 기재가격 별도. 계약 조건과 일정은 기관 원문 기준.${notice.demo ? " 이 공고는 화면 검증용 예시입니다." : ""}</p>
     <div data-detail-anchor="trade"></div>${tradeSection(notice)}
     ${radiusSection(notice)}
     ${nearbySection(notice)}
@@ -924,7 +924,7 @@ function openDetail(id) {
 }
 function tradeSection(n){
  const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔"||/오피스텔|토지임대부/.test(n.title||""))return "";
- return `<section class="detail-section nearby-section"><h3>주변 아파트 매매 실거래가 비교</h3><label>전용면적급 <select id="tradeGroup">${groups.map(g=>`<option value="${g}">${g}㎡급</option>`).join("")}</select></label><p class="detail-caution">동일 법정동 · 소수점 이하를 버린 전용면적급 · 최근 3개 완료 계약월. 건축연도가 계약연도보다 이전인 아파트만 사용하며 사용승인일은 별도 미검증입니다. 취소·취소여부 미확인 제외. 가격은 시세나 감정가가 아닙니다.</p><div id="tradeResults" aria-live="polite"></div></section>`;
+ return `<section data-hn-card class="detail-section nearby-section"><h3>주변 아파트 매매 실거래가 비교</h3><label>전용면적급 <select id="tradeGroup">${groups.map(g=>`<option value="${g}">${g}㎡급</option>`).join("")}</select></label><p class="detail-caution">동일 법정동 · 소수점 이하를 버린 전용면적급 · 최근 3개 완료 계약월. 건축연도가 계약연도보다 이전인 아파트만 사용하며 사용승인일은 별도 미검증입니다. 취소·취소여부 미확인 제외. 가격은 시세나 감정가가 아닙니다.</p><div id="tradeResults" aria-live="polite"></div></section>`;
 }
 function renderTrade(n,group){
  const host=els.detailContent.querySelector("#tradeResults"),r=tradeComparison(n,group);
@@ -938,7 +938,7 @@ function renderTrade(n,group){
 }
 function radiusSection(n){
  const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔"||/오피스텔|토지임대부/.test(n.title||""))return "";
- return `<section class="detail-section nearby-section"><h3>거리별 실거래가 · 최근 1년</h3><div class="radius-controls"><label>전용면적급 <select id="radiusGroup">${groups.map(g=>`<option value="${g}">${g}㎡급</option>`).join("")}</select></label><label>직선 반경 <select id="tradeRadius"><option value="1">1km</option><option value="3" selected>3km</option><option value="5">5km</option></select></label><label>건축연도 <select id="radiusYear" disabled><option value="">전체</option></select></label><label>분포 거리 구간 <select id="radiusBand" disabled><option value="">반경 전체</option></select></label></div><p class="detail-caution">공식 신고 주소의 일치 좌표만 사용한 확인 표본입니다. 좌표 미확인, 미수집 지역·월의 거래는 제외되며 반경 전체 시장을 대표하지 않습니다.</p><div id="radiusResults" aria-live="polite"></div></section>`;
+ return `<section data-hn-card class="detail-section nearby-section"><h3>거리별 실거래가 · 최근 1년</h3><div class="radius-controls"><label>전용면적급 <select id="radiusGroup">${groups.map(g=>`<option value="${g}">${g}㎡급</option>`).join("")}</select></label><label>직선 반경 <select id="tradeRadius"><option value="1">1km</option><option value="3" selected>3km</option><option value="5">5km</option></select></label><label>건축연도 <select id="radiusYear" disabled><option value="">전체</option></select></label><label>분포 거리 구간 <select id="radiusBand" disabled><option value="">반경 전체</option></select></label></div><p class="detail-caution">공식 신고 주소의 일치 좌표만 사용한 확인 표본입니다. 좌표 미확인, 미수집 지역·월의 거래는 제외되며 반경 전체 시장을 대표하지 않습니다.</p><div id="radiusResults" aria-live="polite"></div></section>`;
 }
 const monthLabel=m=>m.slice(0,4)+"."+m.slice(4);
 const sampleText=t=>t.count.toLocaleString("ko-KR")+"건"+(t.parcelCount===null?" · 필지 수 미확인":" / "+t.parcelCount.toLocaleString("ko-KR")+"필지");
@@ -1044,7 +1044,7 @@ function renderRadius(n){
 }
 function nearbySection(n){
  const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔")return "";
- return `<section class="detail-section nearby-section"><h3>주변 동일 전용면적급 분양단지</h3><label>전용면적급 <select id="nearbyGroup">${groups.map(g=>`<option value="${g}">${g}㎡급</option>`).join("")}</select></label><p class="detail-caution">확인된 단일 공급 위치 기준 직선 10km 이내. 좌표 미확인·대표 위치는 동일 시군구만 표시하고 거리를 계산하지 않습니다. 같은 공식 가격 기준의 공고만 비교하며 마감 공고도 포함합니다.</p><div id="nearbyResults" aria-live="polite"></div></section>`;
+ return `<section data-hn-card class="detail-section nearby-section"><h3>주변 동일 전용면적급 분양단지</h3><label>전용면적급 <select id="nearbyGroup">${groups.map(g=>`<option value="${g}">${g}㎡급</option>`).join("")}</select></label><p class="detail-caution">확인된 단일 공급 위치 기준 직선 10km 이내. 좌표 미확인·대표 위치는 동일 시군구만 표시하고 거리를 계산하지 않습니다. 같은 공식 가격 기준의 공고만 비교하며 마감 공고도 포함합니다.</p><div id="nearbyResults" aria-live="polite"></div></section>`;
 }
 function renderNearby(n,group){
  const host=els.detailContent.querySelector("#nearbyResults"),rows=nearbyComparable(n,state.notices,group);
