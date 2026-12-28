@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
 from urllib.request import urlopen
-from playwright.sync_api import sync_playwright, expect
+from playwright.sync_api import sync_playwright, expect, TimeoutError as PlaywrightTimeout
 
 BASE = "https://softm.github.io/bunyanghannun/"
 out = Path(sys.argv[1])
@@ -30,7 +30,7 @@ for phase, population in (("active", [n for n in rows if active(n)]), ("all", ro
     candidates = [n for n in population if eligible(n) and sum(n["title"] in m["title"] for m in population) == 1]
     # Prefer stored official positions, then a parcel address verified on the real
     # production map on 2026-12-24, then another uniquely searchable official row.
-    candidates.sort(key=lambda n: (not bool(n.get("sites")), n.get("title") != "더샵 트리센트(조합원 자격상실 세대분)"))
+    candidates.sort(key=lambda n: (not bool(n.get("sites")), not bool(re.search(r"(로|길)\s*\d+", n.get("address") or "")), n.get("title") != "더샵 트리센트(조합원 자격상실 세대분)"))
     if candidates:
         sample = candidates[0]
         break
@@ -47,11 +47,25 @@ with sync_playwright() as p:
                 images.append(host)
         page.on("response", record)
         try:
-            page.goto(BASE + "?" + urlencode({"phase": phase, "q": sample["title"]}), wait_until="domcontentloaded", timeout=60000)
-            expect(page.locator("#noticeGrid h3").first).to_have_text(sample["title"], timeout=45000)
-            page.wait_for_function("typeof window.naver?.maps?.Map === 'function'", timeout=45000)
-            expect(page.locator(".atlas[data-map-state=ready]")).to_be_visible(timeout=45000)
-            expect(page.locator("#noticeGrid .locate").first).to_have_text("지도 보기", timeout=60000)
+            # An official parcel can legitimately have only an area fallback.
+            # Try at most three unique notices. Require the same verified pin on mobile.
+            for candidate in (candidates[:3] if width == 1440 else [sample]):
+                page.goto(BASE + "?" + urlencode({"phase": phase, "q": candidate["title"]}), wait_until="domcontentloaded", timeout=60000)
+                expect(page.locator("#noticeGrid h3").first).to_have_text(candidate["title"], timeout=45000)
+                page.wait_for_function("typeof window.naver?.maps?.Map === 'function'", timeout=45000)
+                expect(page.locator(".atlas[data-map-state=ready]")).to_be_visible(timeout=45000)
+                locate = page.locator("#noticeGrid .locate").first
+                try:
+                    page.wait_for_function('document.querySelector("#noticeGrid .locate")?.textContent.trim() === "지도 보기"', timeout=30000)
+                except PlaywrightTimeout:
+                    expect(locate).to_have_text("권역 보기")
+                    print("UI_AREA_ONLY", candidate["id"], flush=True)
+                    continue
+                expect(locate).to_have_text("지도 보기")
+                sample = candidate
+                break
+            else:
+                raise AssertionError("No exact production price marker available for the verified sample")
             if width < 500:
                 page.locator(".hn-float button").first.click()
                 expect(page.locator(".service-ui")).to_have_attribute("data-sheet", "split")
