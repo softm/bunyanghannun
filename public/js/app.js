@@ -1,7 +1,7 @@
 // Address tools @ softm/hannun-map-web b4b280b127b5259b9cc29ee6f512c4936cfd45f7
 import {createPlaceSearch,mountSearchTools} from './address-b4b280b127/discovery-tools.mjs';
-// softm/hannun-map-web @ b426bf4149407e1a20309e4734a1025cb178661b
-import {mountDiscoveryRail} from './discovery-rail-b426bf4149.mjs';
+// softm/hannun-map-web @ c69c9e12896a23d4e75d60d2d909e4e30781bf72
+import {mountDiscoveryRail} from './discovery-rail-c69c9e1289.mjs';
 import {mountResultTools} from './result-tools-8c7e70aade.mjs';
 import {mountDiscoveryControls} from './discovery-84b3e380a9.mjs';
 import {openLinkActions} from './vendor/hannun-map-web/src/link-actions.mjs';
@@ -206,17 +206,19 @@ async function init() {
   });
   const root=common.ui.root;
   mountDiscoveryRail(common.ui,{
+  openPlace:text=>placeTools.open(text),
     region:document.getElementById('quickRegion'),district:document.getElementById('quickDistrict'),
     input:els.searchInput,sort:els.sortSelect,total:els.resultSummary,reset:resetFilters,
     share:()=>shareDiscovery(),submit:()=>els.searchForm.requestSubmit()
   });
-  mountSearchTools(document,{
+  const placeTools=mountSearchTools(document,{
     searchForm:root.querySelector('.hn-search'),
     search:createPlaceSearch({getMaps:()=>window.naver?.maps,
       local:()=>state.notices.flatMap(n=>(n.sites||[]).filter(s=>!s.approximate&&!s.representative).map(point=>({label:point.address||n.address,point})))}),
-    onVoice:text=>{els.searchInput.value=text;els.searchForm.requestSubmit()},
+    onVoice:text=>{document.querySelector('dialog.hn-discovery-dialog[open]')?.close();els.searchInput.value=text;els.searchForm.requestSubmit()},
     onPlace:({point})=>{
       if(!atlas?.canNavigate()){showToast('지도 준비 후 다시 시도하세요.');return false}
+    document.querySelector('dialog.hn-discovery-dialog[open]')?.close();
       common.ui.setWorkspace('search');common.ui.setMode('map');
       state.query=els.searchInput.value='';state.region=state.district='전체';state.visibleCount=24;
       renderFilters();renderFeed();atlas.showAddress(point);
