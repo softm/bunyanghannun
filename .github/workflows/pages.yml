@@ -109,6 +109,9 @@ jobs:
           python tests/trades_collector_test.py
           python tests/browser_smoke.py
           python tests/pwa_browser.py
+      - name: Verify detail popup cards, status and refresh
+        if: github.event_name == 'pull_request'
+        uses: softm/hannun-map-web/tests/detail-popup@3aa95dd64fb58440345e59621712248fa025a45d
       - uses: actions/upload-artifact@v4
         if: always() && github.event_name == 'pull_request'
         with:

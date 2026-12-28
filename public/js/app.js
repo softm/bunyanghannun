@@ -829,6 +829,13 @@ function toggleSaved(id) {
 function openDetail(id) {
   const notice = state.notices.find((item) => item.id === id);
   if (!notice) return;
+  const sameNotice=els.detailDialog.open && els.detailDialog.dataset.noticeId===String(notice.id);
+  const scrollPane=()=>els.detailDialog.closest('.hn-content') || (els.detailDialog.parentElement.id==='feedView' ? els.detailDialog : els.detailContent.closest('.detail-shell'));
+  const previousTop=sameNotice?scrollPane().scrollTop:0;
+  const controls='a[href],button,select,input';
+  const focused=sameNotice && els.detailContent.contains(document.activeElement)?document.activeElement:null;
+  const controlKey=el=>JSON.stringify([el.tagName,el.id,el.getAttribute('href'),el.dataset]);
+  const focusKey=focused && controlKey(focused);
   els.detailDialog.dataset.noticeId=notice.id;
   const phase = getNoticePhase(notice);
   const date = notice.applyEnd || notice.applyStart || notice.publishedAt;
@@ -923,6 +930,8 @@ function openDetail(id) {
     feed.dataset.detailOpen="true";if(!dialog.open)dialog.show();dialog.scrollTop=0;dialog.setAttribute("aria-modal","false");atlas?.resize();
   }else{if(dialog.parentNode!==document.body){if(dialog.open)dialog.close();document.body.insertBefore(dialog,document.getElementById("sourceDialog"));}dialog.removeAttribute("aria-modal");showDialog(dialog);dialog.scrollTop=0;}
   for(const c of els.noticeGrid.querySelectorAll("[data-card-id]"))c.classList.toggle("selected-card",c.dataset.cardId===id);
+  if(focusKey)[...els.detailContent.querySelectorAll(controls)].find(el=>controlKey(el)===focusKey)?.focus({preventScroll:true});
+  scrollPane().scrollTop=previousTop;
 }
 function tradeSection(n){
  const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔"||/오피스텔|토지임대부/.test(n.title||""))return "";
