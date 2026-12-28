@@ -27,3 +27,26 @@
 .hn-discovery-enabled:not([data-workspace=search]) .hn-discovery-total{display:none}
 .hn-discovery-enabled .hn-filterrow [data-action=filter]{position:relative}
 .hn-discovery-enabled .hn-filterrow .hn-filter-count:not([hidden]){background:#004a43;color:white;font-size:12px;min-width:18px;height:18px}
+
+/* The service form is moved between the sidebar and the modal by the workspace. */
+.hn-discovery-enabled[data-workspace=search] .hn-sidebar-controls>.hn-search{order:-5;grid-column:1/-1}
+.hn-discovery-enabled[data-workspace=search] .hn-sidebar-controls .service-controls :is([data-hn-discovery=share],.sort-wrap,.sort-control,label:has(>select#sort)){display:none!important}
+.hn-discovery-enabled[data-workspace=search] .hn-tools .hn-discovery-share{margin-inline-start:0}
+.hn-discovery-enabled[data-workspace=search] .hn-tools .hn-count{flex:0 0 auto}
+@media(max-width:1000px){
+ dialog.service-filters.hn-care-filter.hn-discovery-dialog[open]{
+  display:grid;grid-template-columns:minmax(0,1fr) 44px;grid-template-rows:auto auto minmax(0,1fr) auto;
+  gap:8px;max-height:94dvh;padding:12px;inset:auto 0 0;margin:0 auto
+ }
+ dialog.hn-discovery-dialog>.hn-discovery-region{grid-area:1/1/2/-1}
+ dialog.hn-discovery-dialog>.hn-discovery-query{grid-area:2/1;margin:0;min-width:0}
+ dialog.hn-discovery-dialog>strong:first-child{grid-area:2/2;margin:0;display:flex;align-items:center;justify-content:center;font-size:0}
+ dialog.hn-discovery-dialog>strong:first-child button{min-width:44px;min-height:44px}
+ dialog.hn-discovery-dialog>.service-controls{grid-area:3/1/4/-1;min-width:0;overflow:auto}
+ dialog.hn-discovery-dialog>button:last-child{grid-area:4/1/5/-1;margin:0}
+ dialog.hn-discovery-dialog .service-controls [data-hn-discovery=share]{display:none!important}
+}
+@media(max-width:1000px) and (max-height:310px){
+ dialog.service-filters.hn-care-filter.hn-discovery-dialog[open]{overflow:auto;grid-template-rows:auto auto auto auto}
+ dialog.hn-discovery-dialog>.service-controls{overflow:visible}
+}
