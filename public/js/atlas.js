@@ -1,4 +1,4 @@
-import {readSearchArea,writeSearchArea} from './discovery-rail-5092252ea4.mjs';
+import {readSearchArea,writeSearchArea} from './discovery-rail-b426bf4149.mjs';
 import {shouldFitResults} from './discovery-84b3e380a9.mjs';
 import { createRegionFallback, showLocationHelp, createLocationViewport, createResultFit, loadNaverSdk, createNaverAdapter, createLocation, createQueue, mapIcon } from "./vendor/hannun-map-web/src/index.mjs";
 import {groupSaleSites,saleSiteKey,createSaleMarkerLayer} from "./map-adapter.mjs";

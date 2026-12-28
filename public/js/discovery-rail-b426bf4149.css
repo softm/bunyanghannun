@@ -23,3 +23,7 @@
 @media(max-width:1000px) and (max-height:600px) and (orientation:landscape){
  .hn-discovery-enabled[data-mode=map] .hn-filterrow{display:flex!important;flex-wrap:nowrap;max-width:calc(100% - 130px);overflow-x:auto}
 }
+.hn-discovery-total:not([hidden]){font-size:13px;color:#485e58;white-space:nowrap}
+.hn-discovery-enabled:not([data-workspace=search]) .hn-discovery-total{display:none}
+.hn-discovery-enabled .hn-filterrow [data-action=filter]{position:relative}
+.hn-discovery-enabled .hn-filterrow .hn-filter-count:not([hidden]){background:#004a43;color:white;font-size:12px;min-width:18px;height:18px}
