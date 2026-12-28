@@ -187,7 +187,10 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
         old.replaceWith(button);
         row.action=button;
       }
-      if(scroller.moveBefore&&list.isConnected){
+      // An early mode change may reuse the existing list without painting rows.
+      // Detaching that list would make the following atomic move invalid.
+      if(list.parentNode===scroller&&scroller.childNodes.length===1)return;
+      if(scroller.moveBefore&&scroller.isConnected&&list.isConnected&&!scroller.contains(list)){
         scroller.replaceChildren();
         scroller.moveBefore(list,null);
       }else scroller.replaceChildren(list);
@@ -357,5 +360,11 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
     if(window.hannunMapHost===bridge)delete window.hannunMapHost;
     destroy();
   };
-  return {ui,sync,open,filter,scroller};
+  function writeView(params){
+    const {mode,view}=root.dataset;
+    params.set('mode',mode);
+    if(mode==='list')params.set('listView',view);
+    else params.delete('listView');
+  }
+  return {ui,sync,open,filter,scroller,writeView};
 }
