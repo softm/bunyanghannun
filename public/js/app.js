@@ -2,7 +2,6 @@
 import {createPlaceSearch,mountSearchTools} from './address-b4b280b127/discovery-tools.mjs';
 // softm/hannun-map-web @ c69c9e12896a23d4e75d60d2d909e4e30781bf72
 import {mountDiscoveryRail} from './discovery-rail-c69c9e1289.mjs';
-import {mountResultTools} from './result-tools-8c7e70aade.mjs';
 import {mountDiscoveryControls} from './discovery-84b3e380a9.mjs';
 import {openLinkActions} from './vendor/hannun-map-web/src/link-actions.mjs';
 import {connectLists} from './public-lists.mjs';
@@ -580,7 +579,6 @@ function renderFeed({revealId}={}) {
   els.loadMoreButton.hidden = visible.length >= filtered.length;
   els.loadMoreButton.textContent = `분양 단지 더 보기 (${(filtered.length - visible.length).toLocaleString("ko-KR")}개 남음)`;
   els.resultSummary.textContent = `${filtered.length.toLocaleString("ko-KR")}개 분양 단지${visible.length < filtered.length ? ` · ${visible.length.toLocaleString("ko-KR")}개 표시` : ""}${state.phase !== "all" ? ` · ${phaseLabel(state.phase)}` : ""}`;
-  els.resultSummary.dataset.sameTotal = String(visible.length === filtered.length && state.phase === "all");
   syncBrowseUrl();
 }
 
@@ -795,7 +793,6 @@ function renderQuickConditions(){
  for(const button of document.querySelectorAll('.sale-presets button'))button.sync();
 }
 function renderTray(){
- resultTools?.sync(selectedNotices().length);
  const ids=state.compared,selected=selectedNotices();
  for(const b of document.querySelectorAll("[data-compare-notice]")){
    const active=ids.includes(b.dataset.compareNotice);
@@ -1508,7 +1505,4 @@ function persistJson(key, value) {
   catch { /* Storage can be unavailable in private browsing. */ }
 }
 
-mountDiscoveryControls(document,{search:'#searchForm [type=submit]',filter:'#toggleAdvanced',count:'#resultSummary',share:()=>shareDiscovery(),submit:'.hn-filter-done'});
-
-var resultTools=mountResultTools(document.getElementById('resultSummary').parentElement,{compare:openComparison});
-resultTools.sync(state.compared?.length||0);
+mountDiscoveryControls(document,{search:'#searchForm [type=submit]',filter:'#toggleAdvanced',submit:'.hn-filter-done'});
