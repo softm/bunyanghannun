@@ -122,6 +122,16 @@ try:
             page.keyboard.press("Escape")
             expect(page.locator('.hn-detail[open]')).to_have_count(0)
             expect(returnButton).to_be_focused()
+            # A same-view history event and independent list refreshes can
+            # occur before the trade request has even returned.
+            old=returnButton.element_handle()
+            page.evaluate("""()=>{
+              dispatchEvent(new PopStateEvent('popstate',{state:history.state}));
+              const refresh=()=>document.querySelector('#sortSelect').dispatchEvent(new Event('change'));
+              refresh();queueMicrotask(refresh);
+            }""")
+            page.wait_for_function('element=>!element.isConnected',arg=old)
+            expect(returnButton).to_be_focused()
             old=returnButton.element_handle()
             assert len(pending)==1
             pending.pop().fulfill(json=trade_fixture)
