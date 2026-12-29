@@ -11,6 +11,7 @@ import {createComparisonView,toggleCollectionId} from './vendor/hannun-map-web/s
 import {mountWorkspace} from './workspace.js';
 const cardView=createComparisonView(n=>n.id), choiceView=createComparisonView();
 let common, savedKind='favorites';
+let tradeFocusId=null;
 function noticeRecord(n){
   return {id:String(n.id),name:n.title,address:n.address,summary:formatPriceRange(n),
     point:n.sites?.find(s=>!s.approximate&&!s.representative),move:n.moveIn,url:safeOfficialUrl(n.officialUrl)};
@@ -159,6 +160,13 @@ async function init() {
   const modeButtons=document.getElementById('browseModes');
   setupSaleFilters();
   common=mountWorkspace({
+    onListReady:port=>{
+      const id=tradeFocusId;
+      tradeFocusId=null;
+      if(!id || document.activeElement!==document.body || state.view!=='feed')return;
+      const row=[...port.querySelectorAll('.hn-row')].find(button=>button.dataset.id===id);
+      row?.focus({preventScroll:true});
+    },
     history:true,
     care:{savedOpener:'.notice-open',savedCard:n=>({
       name:n.title,address:[n.region,n.district,n.type].filter(Boolean).join(' · ')||n.address,
@@ -443,7 +451,13 @@ async function loadData() {
 async function loadTradeData(){
  try{
   const r=await fetch("./data/trades.json?t="+Date.now(),{cache:"no-store"});
-  if(!r.ok)return;attachTrades(state.notices,await r.json(),todayKey());renderFeed();
+  if(!r.ok)return;
+  attachTrades(state.notices,await r.json(),todayKey());
+  // Trade data can arrive after the reader returns from detail. The refresh
+  // replaces the buttons, so keep only the focused ID and respect later input.
+  const active=document.activeElement;
+  tradeFocusId=els.noticeGrid.contains(active)&&active.matches('.hn-row')?active.dataset.id:null;
+  renderFeed();
   if(els.detailDialog.open){const n=state.notices.find(n=>n.id===els.detailDialog.dataset.noticeId),g=els.detailContent.querySelector("#tradeGroup");if(n&&g)renderTrade(n,g.value);}
  }catch{} // Independent data is optional; notice list must remain usable.
 }
