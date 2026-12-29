@@ -11,7 +11,7 @@ import {mapIcon} from './icons.mjs';
 export function mountServiceWorkspace({host,title,canvas,list,input,filters,detail,select,close,
   controls,menu,compare,saved,workspace,map,refresh,modeChanged,viewChanged,searchForm,
   rowSelector,actionSelector,initialView,header,footer,history=false,onScrollSelect,shortcuts=[],actions=[],findLabel='찾기',
-  compareSelector,favoriteSelector,shareKeys=[],onBack,info,extraMenu=[],care}) {
+  compareSelector,favoriteSelector,shareKeys=[],onBack,info,onListReady,extraMenu=[],care}) {
   const q=(node,selector)=>node.querySelector(selector);
   const mobile=matchMedia('(max-width:1000px)');
   const home={listParent:list.parentNode,listNext:list.nextSibling,detailParent:detail.parentNode,detailNext:detail.nextSibling};
@@ -314,7 +314,7 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
       else if(!panel.open&&panel.contains(detail))document.body.append(detail);
     }finally{inside=false}
   }
-  let generation=0,pending=false,deferred;
+  let generation=0,pending=false,deferred,parkedPosition;
   function sync(rows,selected){
     const nodes=[...list.querySelectorAll(rowSelector)];
     nodes.forEach(decorate);
@@ -334,16 +334,21 @@ export function mountServiceWorkspace({host,title,canvas,list,input,filters,deta
     });
     const ticket=++generation;
     pending=true;
-    const top=scroller.scrollTop,left=scroller.scrollLeft;
+    // Multiple syncs can overlap while the only list is parked outside its scroll port.
+    // Do not replace the last real position with the empty container's zero.
+    if(!place.contains(list)||!parkedPosition)parkedPosition={top:scroller.scrollTop,left:scroller.scrollLeft};
+    const {top,left}=parkedPosition;
     park();
     ui.search({text:input.value},{scope:root.dataset.workspace==='saved'?'saved':'query',preserveSelection:true}).then(()=>{
       if(signal.aborted||ticket!==generation)return;
       pending=false;
       if(place.contains(list))scroller.moveBefore(list,null);
+      parkedPosition=null;
       scroller.scrollTop=top;scroller.scrollLeft=left;
       const target=deferred||selected;
       deferred=null;
       if(target&&(!panel.open||requested!==String(target)))open(target);
+      if(!panel.open&&!signal.aborted&&ticket===generation)onListReady?.(scroller);
     });
   }
   reflect();

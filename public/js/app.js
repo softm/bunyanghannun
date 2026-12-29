@@ -1,3 +1,4 @@
+import {formatPriceRange,priceLabel} from './notice-price.js';
 // Address tools @ softm/hannun-map-web b4b280b127b5259b9cc29ee6f512c4936cfd45f7
 import {createPlaceSearch,mountSearchTools} from './address-b4b280b127/discovery-tools.mjs';
 // softm/hannun-map-web @ 23b108589599cfcd3e0e440e9ec9af4d8a842375
@@ -158,6 +159,7 @@ async function init() {
   const modeButtons=document.getElementById('browseModes');
   setupSaleFilters();
   common=mountWorkspace({
+    history:true,
     care:{savedOpener:'.notice-open',savedCard:n=>({
       name:n.title,address:[n.region,n.district,n.type].filter(Boolean).join(' · ')||n.address,
       metrics:[[priceLabel(n),formatPriceRange(n)],['접수 기간',formatDateRange(n.applyStart,n.applyEnd).replace(/(\d+)월\s*(\d+)일/g,'$1/$2')],
@@ -1476,23 +1478,8 @@ function formatAreaRange(notice) {
   return `${(Math.round(min * 10) / 10).toLocaleString("ko-KR")}~${roundedMax.toLocaleString("ko-KR")}㎡`;
 }
 
-function priceLabel(notice) {
-  if(notice.minAveragePriceTenThousand)return "LH 평균분양가격";
-  if(notice.minDocumentPriceTenThousand)return ({ "lh-unit-sale":"LH 세대별 매각가격", "lh-listed-floor":"LH 공고문 공급가격","sh-building":"SH 건물 분양가격" })[notice.documentPriceBasis]||"공고문 공급가격";
-  if(notice.source==="sh" && /토지임대부/.test(notice.title))return "SH 건물 분양가격";
-  return notice.source==="lh"?"LH 평균분양가격":"분양가 (주택형별 최고액)";
-}
 function evidencePosition(e){return e.page ? "PDF "+e.page+"쪽" : "문서 구역 "+(e.section+1);}
 function formatWonRange(min,max){return min===max||!max?Number(min).toLocaleString("ko-KR")+"원":Number(min).toLocaleString("ko-KR")+"~"+Number(max).toLocaleString("ko-KR")+"원";}
-function formatPriceRange(notice) {
-  if(notice.priceUnitIssue&&!notice.minDocumentPriceTenThousand)return "가격 단위 확인 필요";
-  const min = Number(notice.minAveragePriceTenThousand ?? notice.minDocumentPriceTenThousand ?? notice.minPriceTenThousand);
-  const max = Number(notice.maxAveragePriceTenThousand ?? notice.maxDocumentPriceTenThousand ?? notice.maxPriceTenThousand);
-  if (!Number.isFinite(max) || max <= 0) return formatPrice(max);
-  if (!Number.isFinite(min) || min <= 0 || min === max) return formatPrice(max);
-  return `${formatPrice(min)}~${formatPrice(max)}`;
-}
-
 function formatTimestamp(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "갱신시각 미정";

@@ -19,14 +19,13 @@ export async function verifyMapVendor(){
     }
     return out;
   }
-  // Keep the base release and exports locked. Only this workspace adapter
-  // is pinned to softm/hannun-map-web ffa827df86efedba77e642eb6b3edbd8d9aea664.
-  const workspaceLock={"bytes": 19271, "sha256": "437b9531dcbe38b20106f24f729b6d23b9ec3e4fb2f128c2ad02407a5dbf8592", "gitBlob": "f5dfb11ee2c60c407242c2dfa63b5fc5c659e165"};
+  // Only these runtime modules are pinned to softm/hannun-map-web 08d1a7fa495dfc07ab0c85ad0f1e2e8287bf4970.
+  const overlay={"src/ui.mjs": {"bytes": 47597, "sha256": "4750b4cabc54ee8432bf2d9e45a07a8662872f4eadb3c76ee53d7f3c5580bea9", "gitBlob": "97130d1130876ce46b9698a72014b82e6e79a88d"}, "src/service-workspace.mjs": {"bytes": 19666, "sha256": "5ea323d856835f9770824be3af8771b5ca1704d2f755579637eeed9fc0a982b2", "gitBlob": "4902f2e6f5dd091def011f366bfaca0490aa2209"}};
   const expected=Object.keys(manifest.files).sort();
   const actual=(await files(root)).filter(f=>f!=="release.json").sort();
   if(JSON.stringify(actual)!==JSON.stringify(expected))throw Error("Shared map file list mismatch");
   for(const path of expected){
-    const bytes=await readFile(new URL(path,root)), record=path==="src/service-workspace.mjs"?workspaceLock:manifest.files[path];
+    const bytes=await readFile(new URL(path,root)), record=overlay[path]??manifest.files[path];
     const hash=createHash("sha256").update(bytes).digest("hex");
     const blob=createHash("sha1").update("blob "+bytes.length+"\0").update(bytes).digest("hex");
     if(bytes.length!==record.bytes||hash!==record.sha256||blob!==record.gitBlob)throw Error("Shared map mismatch "+path);
