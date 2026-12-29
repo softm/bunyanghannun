@@ -100,6 +100,36 @@ base=f"http://127.0.0.1:{server.server_port}/"
 try:
     with sync_playwright() as p:
         browser=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_BIN"),args=["--no-sandbox","--no-proxy-server"])
+        for width,height in [(1360,900),(390,844)]:
+            context=browser.new_context(viewport={"width":width,"height":height},is_mobile=width<500,has_touch=width<500,service_workers="block")
+            page=context.new_page()
+            page.set_default_timeout(7000)
+            page.on("pageerror",lambda e:print("Script error",e.stack[:300]))
+            errors=[]
+            page.on("pageerror",lambda exc:errors.append(str(exc)))
+            page.route("**/data/notices.json?*",lambda route:route.fulfill(json=fixture))
+            # Hold only the secondary price response until the reader returns.
+            pending=[]
+            page.route("**/data/trades.json?*",lambda route:pending.append(route))
+            page.route("https://oapi.map.naver.com/**",lambda route:route.fulfill(content_type="application/javascript",body=sdk))
+            page.route("https://**",lambda route:route.abort() if "oapi.map.naver.com" not in route.request.url else route.fallback())
+            page.goto(base,wait_until="domcontentloaded")
+            expect(page.locator("#resultSummary")).to_contain_text("3개")
+            page.locator(".hn-segment [data-mode=list]").click()
+            row=page.locator('#noticeGrid [data-card-id="a"] .notice-open')
+            row.press('Enter')
+            expect(page.locator('.hn-detail[open]')).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(page.locator('.hn-detail[open]')).to_have_count(0)
+            expect(row).to_be_focused()
+            old=row.element_handle()
+            assert len(pending)==1
+            pending.pop().fulfill(json=trade_fixture)
+            page.wait_for_function('element=>!element.isConnected',arg=old)
+            expect(row).to_be_focused()
+            assert not errors,errors
+            context.close()
+            print("PASS late trade refresh after detail",width,flush=True)
         for width,height in [(390,844),(1440,900)]:
             context=browser.new_context(viewport={"width":width,"height":height},is_mobile=width<500,has_touch=width<500,service_workers="block")
             page=context.new_page()
