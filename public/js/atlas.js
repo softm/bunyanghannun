@@ -200,12 +200,12 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
       if(feed.hidden || mode==="list" || !adapter)return;
       adapter.setLocation({lat,lng});
       close();
-      clearArea();bounded=true;
+      clearArea();bounded=true;nearbyRanks=true;
       adapter.setView({center:{lat,lng},zoom:14});
       refresh();
     },failed);
   }
-  let areaBounds=null;
+  let areaBounds=null, nearbyRanks=false;
   const canSearchArea=()=>!!adapter&&!error&&!feed.hidden&&mode!=="list"&&
     !feed.closest('[data-workspace="saved"]')&&!feed.querySelector('[data-workspace="saved"]');
   const area=createLocationViewport({delay:400,enabled:canSearchArea,apply:searchVisibleArea});
@@ -215,7 +215,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
     areaBounds=map.getBounds();bounded=true;
     refresh();
   }
-  function clearArea(){area.cancel();bounded=false;areaBounds=null;}
+  function clearArea(){nearbyRanks=false;area.cancel();bounded=false;areaBounds=null;}
   function nationwide(){
     if(!adapter||error)return;
     cancelLocation();resultFit.cancel();clearArea();close();
@@ -335,6 +335,9 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   function draw(rows) {
     const groups=groupSaleSites(rows,positions);
     const labels=[];
+    // Rank real sites in result order. Area centroids cannot represent a specific site.
+    let rank=0;
+    const bounds=nearbyRanks && !savedOnly && (areaBounds??map.getBounds());
     markerLayer.update(groups,group=>{
       const pos=point(group), active=selected===group.id, zoom=map.getZoom();
       const el=document.createElement("div");
@@ -347,6 +350,15 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
         el.classList.add("price", getNoticePhase(group.rows[0]).id);
       }
       el.append(pin);
+      if(bounds && rank<5 && !group.approximate && !group.representative && bounds.hasLatLng(pos)){
+        el.classList.remove("dot");
+        el.dataset.hnRank=String(++rank);
+        const chip=document.createElement("b");
+        chip.className="hn-rank-chip";
+        chip.textContent=rank+"위";
+        el.append(chip);
+        el.setAttribute("aria-label",chip.textContent+" "+(el.getAttribute("aria-label")||pin.textContent));
+      }
       if(group.rows.some(row=>saved.has(row.id)))el.classList.add("bookmarked");
       const pixel=map.getProjection()?.fromCoordToOffset(pos);
       if(active || (zoom>=13 && pixel && !labels.some(p=>Math.abs(p.x-pixel.x)<160&&Math.abs(p.y-pixel.y)<60))){
