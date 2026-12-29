@@ -1,0 +1,9 @@
+{
+  "version": "0.4.59",
+  "commit": "23b108589599cfcd3e0e440e9ec9af4d8a842375",
+  "files": {
+    "discovery-rail-0.4.59.mjs": "5bb7da5999754a0fbc8e74349cb08960feea7c6746da1932e213966ae4ea7d00",
+    "discovery-rail-0.4.59.css": "b996081b53b6834486fa8e8cb0abc34722d9baf60c046865dbc228580399e6cc",
+    "result-return-0.4.59.mjs": "3bf31d7e42f0a8ed5b36c8c72231027adf5741a9a06017ac4584ce9569a97c35"
+  }
+}

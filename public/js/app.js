@@ -1,7 +1,7 @@
 // Address tools @ softm/hannun-map-web b4b280b127b5259b9cc29ee6f512c4936cfd45f7
 import {createPlaceSearch,mountSearchTools} from './address-b4b280b127/discovery-tools.mjs';
-// softm/hannun-map-web @ c69c9e12896a23d4e75d60d2d909e4e30781bf72
-import {mountDiscoveryRail} from './discovery-rail-c69c9e1289.mjs';
+// softm/hannun-map-web @ 23b108589599cfcd3e0e440e9ec9af4d8a842375
+import {mountDiscoveryRail} from './discovery-rail-0.4.59.mjs';
 import {mountDiscoveryControls} from './discovery-84b3e380a9.mjs';
 import {openLinkActions} from './vendor/hannun-map-web/src/link-actions.mjs';
 import {connectLists} from './public-lists.mjs';
@@ -21,10 +21,12 @@ function setupSaleFilters(){
   const by=id=>document.getElementById(id);
   const advanced=by('advancedFilters'),dialog=advanced.closest('dialog');
   const box=document.createElement('div');box.className='sale-presets';advanced.prepend(box);
-  const region=document.createElement('div');region.className='sale-regions';box.append(region);
-  for(const key of ['quickRegion','quickDistrict']){
-    const menu=document.createElement('select');menu.dataset.mirror=key;region.append(menu);
-    menu.onchange=()=>{by(key).value=menu.value;by(key).dispatchEvent(new Event('change'))};
+  dialog.dataset.hnDomainFilter='';
+  by('regionFilters').hidden=true;
+  by('regionFilters').closest('details').querySelector('summary').textContent='주택 유형';
+  function syncDraft(){
+    for(const button of box.querySelectorAll('button'))button.sync();
+    dialog.querySelector('.hn-filter-done').textContent='조건 적용';
   }
   const year=new Date().getFullYear()+1;
   const group=(title,keys,items)=>{
@@ -32,8 +34,8 @@ function setupSaleFilters(){
     legend.textContent=title;field.append(legend);box.append(field);
     for(const [label,...values] of [['전체'],...items]){
       const button=document.createElement('button');button.type='button';button.textContent=label;
-      button.sync=()=>button.setAttribute('aria-pressed',String(keys.every((k,i)=>(state.conditions[k]||'')===(values[i]||''))));
-      button.onclick=()=>{keys.forEach((k,i)=>state.conditions[k]=values[i]||'');renderConditionInputs();state.visibleCount=24;renderFeed()};
+      button.sync=()=>button.setAttribute('aria-pressed',String(keys.every((k,i)=>by(k).value===String(values[i]||''))));
+      button.onclick=()=>{keys.forEach((k,i)=>by(k).value=values[i]||'');syncDraft()};
       field.append(button);
     }
     return field;
@@ -43,11 +45,17 @@ function setupSaleFilters(){
   range.append(by('minPrice').parentElement,by('maxPrice').parentElement);prices.after(range);
   group('전용면적',['minArea','maxArea'],[['60㎡ 미만','',59.999999],['60~84㎡',60,84.999999],['85㎡ 이상',85]]);
   group('입주 예정',['moveInFrom','moveInBy'],[0,1,2].map(i=>[year+i+'년'+(i===2?' 이후':''),year+i+'-01',i===2?'':year+i+'-12']));
-  const reset=document.createElement('button');reset.type='button';reset.textContent='초기화';reset.onclick=resetFilters;
-  const done=dialog.querySelector('.hn-filter-done');done.before(reset);
+  const reset=document.createElement('button');reset.type='button';reset.textContent='필터 초기화';
+  reset.onclick=()=>{
+    for(const key of Object.keys(state.conditions))by(key).value='';
+    by('typeFilters').querySelector('button[data-type="전체"]')?.click();
+    syncDraft();
+  };
+  const done=dialog.querySelector('.hn-filter-done');done.dataset.hnSubmit="";done.before(reset);
   done.addEventListener('click',e=>{e.stopImmediatePropagation();applyConditions()},true);
   advanced.addEventListener('input',e=>{if(e.target.matches('input'))done.textContent='조건 적용'});
-  dialog.addEventListener('close',renderConditionInputs);
+  dialog.addEventListener('close',()=>{renderConditionInputs();renderFilters();renderQuickConditions()});
+  advanced.addEventListener('input',syncDraft);
   by('activeConditions').after(by('resetFiltersButton'));
   by('phaseFilters').querySelectorAll('button').forEach(b=>b.type='button');
 }
@@ -205,6 +213,13 @@ async function init() {
   });
   const root=common.ui.root;
   mountDiscoveryRail(common.ui,{
+    openFilters:()=>document.getElementById('toggleAdvanced').click(),
+    filterCount:()=>Object.values(state.conditions).filter(Boolean).length+Number(state.type!=='전체'),
+    applySearch:({query,region,district})=>{
+      state.district=region===state.region?district||'전체':'전체';
+      state.region=region||'전체';els.searchInput.value=query;
+      renderFilters();els.searchForm.requestSubmit();
+    },
   openPlace:text=>placeTools.open(text),
     region:document.getElementById('quickRegion'),district:document.getElementById('quickDistrict'),
     input:els.searchInput,sort:els.sortSelect,total:els.resultSummary,reset:resetFilters,
@@ -533,7 +548,15 @@ function renderFilters() {
   quickDistrict.replaceChildren(...districts.map(d=>new Option(d==="전체"?"시군구 전체":d,d)));quickDistrict.value=state.district;
   const featuredTypes = ["전체", "민간분양", "공공분양", "무순위", "오피스텔", "임의공급"];
   els.typeFilters.innerHTML = featuredTypes.map((type) => `<button type="button" class="${state.type === type ? "active" : ""}" aria-pressed="${state.type === type}" data-type="${escapeAttribute(type)}">${escapeHtml(type)}</button>`).join("");
-  els.typeFilters.querySelectorAll("button").forEach((button) => button.addEventListener("click", () => { state.type = button.dataset.type; state.visibleCount = 24; renderFilters(); renderFeed(); }));
+  els.typeFilters.querySelectorAll("button").forEach(button=>button.addEventListener("click",()=>{
+    if(button.closest('dialog[open]')){
+      for(const b of els.typeFilters.querySelectorAll('button')){
+        b.classList.toggle('active',b===button);b.setAttribute('aria-pressed',String(b===button));
+      }
+      return;
+    }
+    state.type=button.dataset.type;state.visibleCount=24;renderFilters();renderFeed();
+  }));
   const phases = [["active", "분양중·예정"], ["open", "접수중"], ["upcoming", "분양예정"], ["announced", "신규단지"], ["closed", "마감단지"], ["all", "전체"]];
   const phaseCounts=state.notices.reduce((out,n)=>{const k=getNoticePhase(n).id;out[k]=(out[k]||0)+1;return out;},{});
   document.getElementById("phaseBrief").replaceChildren(...phases.slice(1,4).map(([value,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label+" "+(phaseCounts[value]||0)+"건";b.setAttribute("aria-pressed",String(state.phase===value));b.onclick=()=>{state.phase=value;state.visibleCount=24;renderFilters();renderFeed();explorer?.expandForResults();};return b;}));
@@ -1320,7 +1343,9 @@ function applyConditions() {
   if (next.minArea && next.maxArea && next.minArea > next.maxArea) {
     showToast("최소 전용면적은 최대 전용면적 이하여야 합니다."); return;
   }
+  state.type=els.typeFilters.querySelector('[aria-pressed=true]')?.dataset.type||state.type;
   state.conditions = next;
+  renderFilters();
   state.visibleCount = 24;
   renderFeed();
   explorer?.closeFilters();
