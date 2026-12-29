@@ -39,7 +39,7 @@ const sourceJobs = [
     id: "sh",
     name: "SH인터넷청약시스템",
     requiresKey: false,
-    officialUrl: "https://www.i-sh.co.kr/app/lay2/S1T252C253/contents.do",
+    officialUrl: "https://housing.seoul.go.kr/site/main/sh/publicSale/list",
     run: () => fetchSh({ pages: 3 })
   }
 ];

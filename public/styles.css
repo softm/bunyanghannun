@@ -781,3 +781,7 @@ html:has(#feedView.active){scroll-behavior:auto;scroll-padding-top:76px}
 .compare-differences[aria-pressed=true]{background:#075b52;color:white}
 #compareTable tr[data-diff=true] td{background:#fff9e8}
 #compareTable tr[hidden]{display:none}
+
+/* Source disclosure is readable inside the existing small-screen sheet. */
+.official-source-links { padding-left:20px; margin:12px 0; }
+.official-source-links a { display:inline-flex; align-items:center; min-height:44px; padding:6px 0; overflow-wrap:anywhere; line-height:1.5; }

@@ -367,9 +367,23 @@ body:has(#feedView:not([hidden]) .hn-compare-tray:not([hidden])) #toast{
     <article class="dialog-shell">
       <div class="dialog-handle" aria-hidden="true"></div>
       <header class="dialog-header"><div><p class="eyebrow">투명하게 보여드려요</p><h2 id="sourceDialogTitle">데이터 출처와 상태</h2></div><button class="icon-button" id="closeSourceButton" aria-label="닫기" type="button">×</button></header>
-      <p class="dialog-lead">분양한눈은 아래 공식 기관의 분양주택 공고만 정규화합니다. 임대 공고와 광고성 상담 단지는 목록에서 제외합니다.</p>
+      <p class="dialog-lead">분양한눈은 정부기관·공공기관을 대표하거나 이들과 제휴한 공식 앱이 아닌 독립 민간 서비스입니다. 청약 신청, 자격 확인, 당첨 확인은 해당 기관의 공식 서비스에서 직접 진행해 주세요.</p>
+      <section aria-labelledby="officialSourcesTitle">
+        <h3 id="officialSourcesTitle">공식 정보 출처</h3>
+        <ul class="official-source-links">
+        <li><a href="https://www.data.go.kr/data/15098547/openapi.do" target="_blank" rel="noopener">한국부동산원 청약홈 분양정보</a></li>
+        <li><a href="https://www.data.go.kr/data/15058530/openapi.do" target="_blank" rel="noopener">한국토지주택공사(LH) 분양·임대 공고 데이터</a></li>
+        <li><a href="https://apply.lh.or.kr/lhapply/apply/wt/wrtanc/selectWrtancList.do?mi=1027&amp;srchUppAisTpCd=05" target="_blank" rel="noopener">LH 분양주택 공고·첨부 원문</a></li>
+        <li><a href="https://housing.seoul.go.kr/site/main/sh/publicSale/list" target="_blank" rel="noopener">SH 분양 공고 확인(서울특별시 서울주거포털)</a></li>
+        <li><a href="https://www.data.go.kr/data/15126468/openapi.do" target="_blank" rel="noopener">국토교통부 아파트 매매 실거래가 상세 자료</a></li>
+        <li><a href="https://www.data.go.kr/data/15126469/openapi.do" target="_blank" rel="noopener">국토교통부 아파트 매매 실거래가 자료</a></li>
+        <li><a href="https://www.data.go.kr/data/15077871/openapi.do" target="_blank" rel="noopener">행정안전부 법정동코드(지역 구분)</a></li>
+        </ul>
+        <p class="source-caution">SH 원문 공고는 서울특별시 서울주거포털에서도 확인할 수 있습니다.</p>
+      </section>
+      <h3>공고 수집 상태</h3>
       <div class="source-status-list" id="sourceStatusList"></div>
-      <p class="source-caution">접수 시간·자격·공고 정정은 기관 원문이 최종 기준입니다.</p>
+      <p class="source-caution">분양 공고와 실거래가는 서로 다른 자료입니다. 비교값은 가공한 참고 정보이며 공식 감정평가나 투자 권유가 아닙니다. 모든 공고의 수록이나 실시간 반영, 청약 자격·당첨·계약 가능 여부를 보장하지 않습니다. 신청·계약 전 최신 기관 공고와 정정 내용을 확인하세요.</p>
       <a class="primary-link" href="./data-status.html">전체 데이터 수집 현황 보기</a>
     </article>
   </dialog>
