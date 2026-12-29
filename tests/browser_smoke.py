@@ -209,6 +209,16 @@ try:
             page.locator('.hn-views [data-view=rows]').click()
             expect(page.locator("#noticeGrid table tbody tr")).to_have_count(3)
             page.locator('.hn-views [data-view=cards]').click()
+            # A history step belongs to the detail, not the previous document.
+            if width==390:
+                current=page.url
+                first=page.locator('#noticeGrid [data-card-id="a"] .notice-open')
+                first.click()
+                expect(page.locator(".hn-detail[open]")).to_be_visible()
+                page.evaluate("history.back()")
+                expect(page.locator(".hn-detail[open]")).to_have_count(0)
+                expect(first).to_be_focused()
+                assert page.url==current
             expect(page.locator(".hn-bottomnav button")).to_have_count(4)
             if width==390:
                 page.locator(".hn-bottomnav button").nth(2).click()

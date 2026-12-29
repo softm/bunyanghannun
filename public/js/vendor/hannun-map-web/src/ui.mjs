@@ -399,7 +399,9 @@ export function mountMapUI(host, {
     if(history && !back && win.history.state?.[historyKey]&&!historyClosing){historyClosing=true;win.history.back()}
     if(clear)controller.select(null)
     if(position&&!enhanced)list.scrollTop=position.scroll
-    if(trigger?.isConnected)trigger.focus({preventScroll:true})
+    // Service cards may have been replaced between opening and closing.
+    const target=trigger?.isConnected?trigger:buttons.get(trigger?.dataset?.id)
+    if(target?.isConnected)target.focus({preventScroll:true})
     trigger=position=null
   }
   function move(delta){
