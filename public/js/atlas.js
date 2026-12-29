@@ -1,3 +1,5 @@
+// softm/hannun-map-web 0.4.62 @ e0ef4a35c5f78ffdf63eef01f3cce5b4eb6e7cbc src/marker-ranks.mjs
+import {visibleMarkerRanks} from './marker-ranks-0f26dc532e.mjs';
 // softm/hannun-map-web 0.4.61 @ 545fb80fd24ac54a7698a2135a8e769a04dae7b0 src/marker-picker.mjs
 import {createMarkerPicker} from './marker-picker-d0ece59a72.mjs';
 import {readSearchArea,writeSearchArea} from './discovery-rail-b426bf4149.mjs';
@@ -347,8 +349,9 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
     const groups=groupSaleSites(rows,positions);
     const labels=[];
     // Rank real sites in result order. Area centroids cannot represent a specific site.
-    let rank=0;
-    const bounds=nearbyRanks && !savedOnly && (areaBounds??map.getBounds());
+    const bounds=nearbyRanks && !savedOnly && map.getBounds();
+    const ranks=visibleMarkerRanks(groups.values(),g=>g.id,
+      g=>bounds && !g.approximate && !g.representative && bounds.hasLatLng(point(g)));
     markerLayer.update(groups,group=>{
       const pos=point(group), active=selected===group.id, zoom=map.getZoom();
       const el=document.createElement("div");
@@ -361,9 +364,10 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
         el.classList.add("price", getNoticePhase(group.rows[0]).id);
       }
       el.append(pin);
-      if(bounds && rank<5 && !group.approximate && !group.representative && bounds.hasLatLng(pos)){
+      const rank=ranks.get(group.id);
+      if(rank){
         el.classList.remove("dot");
-        el.dataset.hnRank=String(++rank);
+        el.dataset.hnRank=String(rank);
         el.dataset.hnKey=group.id;
         const chip=document.createElement("b");
         chip.className="hn-rank-chip";
@@ -443,7 +447,11 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
       const intent=old && (old[3]!==next[3] || old[5]!==next[5])?'region':old && old[0]!==next[0] && next[0]?'keyword':'filter';
       resultFit.cancel();
       fitRequested=!resetPending&&shouldFitResults(intent);
-      if(fitRequested){fallbackView.cancel();cancelLocation();clearArea();}
+      if(fitRequested){
+        const keepNearby=nearbyRanks && intent==='filter';
+        fallbackView.cancel();cancelLocation();clearArea();
+        nearbyRanks=keepNearby;
+      }
       signature=filter;close();
       const f=JSON.parse(filter),region=f[3],district=f[5],center=centers[region+" "+String(district||"").replace(/\s/g,"")]||centers[region];
       if(map&&!error&&!old&&!fitRequested){
