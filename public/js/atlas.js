@@ -1,3 +1,5 @@
+// softm/hannun-map-web 0.4.61 @ 545fb80fd24ac54a7698a2135a8e769a04dae7b0 src/marker-picker.mjs
+import {createMarkerPicker} from './marker-picker-d0ece59a72.mjs';
 import {readSearchArea,writeSearchArea} from './discovery-rail-b426bf4149.mjs';
 import {shouldFitResults} from './discovery-84b3e380a9.mjs';
 import { createRegionFallback, showLocationHelp, createLocationViewport, createResultFit, loadNaverSdk, createNaverAdapter, createLocation, createQueue, mapIcon } from "./vendor/hannun-map-web/src/index.mjs";
@@ -332,6 +334,15 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
   function redrawMarkers(){
     if(map && !error && map.getProjection() && host.clientWidth)draw(visible);
   }
+  const picker=createMarkerPicker(host,{
+    choices:key=>markerLayer.group(key)?.rows.map(row=>({
+      id:row.id,name:row.title,detail:[row.address,row.id].filter(Boolean).join(" · ")
+    })),
+    select(id,key){
+      const group=markerLayer.group(key),row=group?.rows.find(item=>item.id===id);
+      if(row){show(group,row);detail(id);}
+    }
+  });
   function draw(rows) {
     const groups=groupSaleSites(rows,positions);
     const labels=[];
@@ -353,6 +364,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
       if(bounds && rank<5 && !group.approximate && !group.representative && bounds.hasLatLng(pos)){
         el.classList.remove("dot");
         el.dataset.hnRank=String(++rank);
+        el.dataset.hnKey=group.id;
         const chip=document.createElement("b");
         chip.className="hn-rank-chip";
         chip.textContent=rank+"위";
@@ -480,6 +492,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
     error="네이버 지도 연결 실패 · 목록으로 보기";mapUnavailable=true;stopped=true;
     // Establish fallback state before SDK teardown: a partially initialized
     // or auth-failed SDK can throw while removing its own event handlers.
+    picker.close();
     const failedAdapter=adapter;adapter=null;map=null;
     cancelLocation();clearArea();close();
     panel.dataset.mapState="unavailable";
@@ -505,7 +518,7 @@ export function createAtlas(detail, refresh, saved, notify, compare=()=>{}, comp
       markerLayer=createSaleMarkerLayer(adapter);
       adapter.on("marker",id=>{
         const group=markerLayer.group(id);
-        if(!group)return;
+        if(!group || picker.open(id))return;
         show(group,group.rows.length===1?group.rows[0]:null);
         if(group.rows.length===1)detail(group.rows[0].id);
       });
