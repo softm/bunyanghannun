@@ -11,7 +11,7 @@ import {createComparisonView,toggleCollectionId} from './vendor/hannun-map-web/s
 import {mountWorkspace} from './workspace.js';
 const cardView=createComparisonView(n=>n.id), choiceView=createComparisonView();
 let common, savedKind='favorites';
-let tradeFocusId=null;
+let pendingRowFocus=null;
 function noticeRecord(n){
   return {id:String(n.id),name:n.title,address:n.address,summary:formatPriceRange(n),
     point:n.sites?.find(s=>!s.approximate&&!s.representative),move:n.moveIn,url:safeOfficialUrl(n.officialUrl)};
@@ -161,8 +161,8 @@ async function init() {
   setupSaleFilters();
   common=mountWorkspace({
     onListReady:port=>{
-      const id=tradeFocusId;
-      tradeFocusId=null;
+      const id=pendingRowFocus;
+      pendingRowFocus=null;
       if(!id || document.activeElement!==document.body || state.view!=='feed')return;
       const row=[...port.querySelectorAll('.hn-row')].find(button=>button.dataset.id===id);
       row?.focus({preventScroll:true});
@@ -426,7 +426,10 @@ function bindEvents() {
       state.compareYear=state.sharedCompare?.year||"";
       state.compareBand=state.sharedCompare?.band||"";
     }
-    setView(new URLSearchParams(location.search).get("view")||(state.sharedCompare?"saved":"feed"),{history:false});
+    const nextView=new URLSearchParams(location.search).get("view")||(state.sharedCompare?"saved":"feed");
+    // A detail-only history entry must not rebuild the underlying feed.
+    if(nextView===state.view&&!wasShared&&!state.sharedCompare)return;
+    setView(nextView,{history:false});
   });
 }
 
@@ -453,10 +456,6 @@ async function loadTradeData(){
   const r=await fetch("./data/trades.json?t="+Date.now(),{cache:"no-store"});
   if(!r.ok)return;
   attachTrades(state.notices,await r.json(),todayKey());
-  // Trade data can arrive after the reader returns from detail. The refresh
-  // replaces the buttons, so keep only the focused ID and respect later input.
-  const active=document.activeElement;
-  tradeFocusId=els.noticeGrid.contains(active)&&active.matches('.hn-row')?active.dataset.id:null;
   renderFeed();
   if(els.detailDialog.open){const n=state.notices.find(n=>n.id===els.detailDialog.dataset.noticeId),g=els.detailContent.querySelector("#tradeGroup");if(n&&g)renderTrade(n,g.value);}
  }catch{} // Independent data is optional; notice list must remain usable.
@@ -607,6 +606,11 @@ function renderFeed({revealId}={}) {
   const visible = filtered.slice(0, state.visibleCount);
   els.noticeGrid.dataset.density=state.listStyle;
   els.noticeGrid.classList.toggle("table-mode",state.listStyle==="table");
+  // Geocoding, history and trade responses can rebuild the same list in
+  // succession. Preserve only the focused row until the last sync commits.
+  const active=document.activeElement;
+  if(els.noticeGrid.contains(active)&&active.matches('.hn-row'))pendingRowFocus=active.dataset.id;
+  else if(active!==document.body)pendingRowFocus=null;
   els.noticeGrid.innerHTML = state.listStyle==="table"?renderNoticeTable(visible):visible.map(renderNoticeCard).join("");
   if(els.detailDialog.open){const id=els.detailDialog.dataset.noticeId;[...els.noticeGrid.querySelectorAll("[data-card-id]")].find(c=>c.dataset.cardId===id)?.classList.add("selected-card");}
   publicLists?.update(visible);
