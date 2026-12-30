@@ -85,3 +85,7 @@ async function listFiles(path, prefix = "") {
   return files;
 }
 
+
+// Only the alternate entry loads the pinned entity views.
+import {buildEntityRoute} from './entity/route.mjs'
+await buildEntityRoute(distRoot,'#6846C3')
