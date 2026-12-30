@@ -26,6 +26,7 @@ with tempfile.TemporaryDirectory() as tmp:
     temp=Path(tmp); project=temp/"project";project.mkdir()
     shutil.copytree(ROOT/"public",project/"public")
     (project/"scripts").mkdir()
+    shutil.copytree(ROOT/"scripts/entity",project/"scripts/entity")
     for name in ["build.mjs","preview-map-config.mjs","verify-map-vendor.mjs","seo-library.mjs"]:shutil.copy(ROOT/"scripts"/name,project/"scripts"/name)
     if (ROOT/".seo-geo"/"index.mjs").is_file():
         (project/".seo-geo").mkdir()
@@ -59,6 +60,12 @@ with tempfile.TemporaryDirectory() as tmp:
                 page.goto(base)
                 page.wait_for_function("!!navigator.serviceWorker.controller",timeout=30000)
                 expect(page.locator("html")).to_have_attribute("data-build",original)
+                # The opt-in shell must resolve the same scoped app and never replace offline home.
+                page.goto(base+"new/")
+                expect(page.locator("html")).to_have_attribute("data-entity",re.compile(r"^\./new/entity-0\.4\.67-"))
+                expect(page.locator("#bootSplash")).to_be_hidden(timeout=15000)
+                assert page.evaluate("document.baseURI") == base
+                expect(page.locator("meta[name=robots]")).to_have_attribute("content","noindex,nofollow")
                 # Open online documents; previously these overwrote the home cache.
                 for path in ["privacy.html","delete-account.html","data-status.html"]:
                     page.goto(base+path);expect(page.locator("html")).to_have_attribute("data-build",original)
@@ -76,6 +83,7 @@ with tempfile.TemporaryDirectory() as tmp:
                         expect(page).to_have_title(re.compile(title))
                         expect(page.locator("html")).to_have_attribute("data-build",original)
                     page.goto(base+"?source=pwa",wait_until="domcontentloaded")
+                assert page.get_attribute("html","data-entity") is None
                 expect(page.locator("#dataStatusCopy")).to_contain_text("오프라인")
                 assert page.evaluate("localStorage.getItem('bunyanghannun:saved:v1')")=='["offline-sentinel"]'
                 assert page.evaluate("async()=>{for(const k of await caches.keys())for(const r of await (await caches.open(k)).keys())if(new URL(r.url).pathname.includes('/data/'))return false;return true}")
@@ -91,6 +99,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 expect(page.locator("html")).to_have_attribute("data-build",new)
                 c.set_offline(True);page.goto(base+"?source=pwa&upgrade=1",wait_until="domcontentloaded");page.reload(wait_until="domcontentloaded")
                 expect(page.locator("html")).to_have_attribute("data-build",new)
+                assert page.get_attribute("html","data-entity") is None
                 expect(page.locator("#dataStatusCopy")).to_contain_text("오프라인")
                 # Roll back the shell through a real build, preserving user storage.
                 c.set_offline(False)
