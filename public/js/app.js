@@ -1,3 +1,8 @@
+// The normal route loads neither the adapter nor its CSS.
+const entityEntry=document.documentElement.dataset.entity;
+const entityUI=entityEntry ? await import(new URL(entityEntry,document.baseURI)) : null;
+const entityProfile=entityUI ? await import('./entity-profile.js') : null;
+let entityView;
 import {attachFilterShell} from './required-filter-0.4.64.js';
 import {formatPriceRange,priceLabel} from './notice-price.js';
 // Address tools @ softm/hannun-map-web b4b280b127b5259b9cc29ee6f512c4936cfd45f7
@@ -138,7 +143,8 @@ const state = {
 const els = {};
 let toastTimer = 0;
 
-document.addEventListener("DOMContentLoaded", init);
+if(entityUI&&document.readyState!=="loading")queueMicrotask(init);
+else document.addEventListener("DOMContentLoaded", init);
 window.setTimeout(hideSplash, 5000);
 
 async function init() {
@@ -225,6 +231,8 @@ async function init() {
     }
   });
   const root=common.ui.root;
+  if(entityUI)entityView=entityProfile.connect(entityUI,{common,els,state,formatAreaRange,formatDateRange,formatMoveIn,
+    toggleSaved,toggleCompare,shareDiscovery,downloadCalendar});
   mountDiscoveryRail(common.ui,{
     openFilters:()=>document.getElementById('toggleAdvanced').click(),
     filterCount:()=>Object.values(state.conditions).filter(Boolean).length+Number(state.type!=='전체'),
@@ -291,6 +299,7 @@ async function init() {
   try {
     await loadData();
     renderAll();
+    if(entityView&&!state.demo)watchNoticeUpdates();
     if(!state.demo){loadTradeData();loadRadiusData();}
     await notifyNewMatches();
   } catch (error) {
@@ -436,16 +445,46 @@ function bindEvents() {
   });
 }
 
-async function loadData() {
+function watchNoticeUpdates(){
+  let checked=Date.now(),day=todayKey(),pending=false;
+  const refresh=async()=>{
+    if(document.hidden||pending)return;
+    const now=todayKey();
+    if(day!==now){
+      day=now;
+      entityView.refresh();
+      document.querySelector("#todayDate").textContent=new Intl.DateTimeFormat("ko-KR",{month:"long",day:"numeric",weekday:"short",timeZone:"Asia/Seoul"}).format(new Date());
+    }
+    // Never replace a user's trade form, calendar choice or comparison while reading.
+    if(Date.now()-checked<600000||els.detailDialog.open||state.view!=='feed')return;
+    pending=true;
+    checked=Date.now();
+    try{
+      await loadData(true);
+      renderDataStatus();renderFeed();renderSaved();renderDeadlines();
+      loadTradeData();loadRadiusData();
+    }catch{
+      showToast('공고를 갱신하지 못해 이전 자료를 유지합니다.');
+    }finally{pending=false}
+  };
+  document.addEventListener('visibilitychange',refresh);
+  window.setInterval(refresh,60000);
+}
+
+async function loadData(keepSelection=false) {
   const file = state.demo ? "./data/sample-notices.json" : "./data/notices.json";
   const response = await fetch(`${file}?t=${Date.now()}`, { cache: "no-store", headers: { "Cache-Control": "no-cache" } });
   if (!response.ok) throw new Error(`Notice data HTTP ${response.status}`);
   const envelope = await response.json();
   if (!Array.isArray(envelope.notices)) throw new Error("Invalid notice data envelope");
-  state.envelope = envelope;
-  state.dataLoaded = true;
-  state.notices = envelope.notices.filter((notice) => notice?.id && notice?.title && NOTICE_TYPES.includes(notice.type) && !isRentalNotice(notice)).map(sanitiseNotice);
-  state.calendarEvents = buildCalendarEvents(state.notices);
+  const next = envelope.notices.filter((notice) => notice?.id && notice?.title && NOTICE_TYPES.includes(notice.type) && !isRentalNotice(notice)).map(sanitiseNotice);
+  if(keepSelection&&(els.detailDialog.open||state.view!=='feed'))return;
+  const events=buildCalendarEvents(next);
+  state.envelope=envelope;
+  state.dataLoaded=true;
+  state.notices=next;
+  state.calendarEvents=events;
+  if(keepSelection)return;
   const nearest = state.calendarEvents.find((event) => event.date >= todayKey()) || state.calendarEvents.at(-1);
   if (nearest) {
     const date = parseDate(nearest.date);
@@ -619,6 +658,7 @@ function renderFeed({revealId}={}) {
   publicLists?.update(visible);
   if(state.dataLoaded)publicLists?.receive(state.notices);
   common?.sync(visible,els.detailDialog.open&&state.view==='feed'?els.detailDialog.dataset.noticeId:null);
+  if(state.listStyle!=='table')entityView?.render(visible,els.noticeGrid.querySelectorAll('.notice-card'));
   renderQuickConditions();renderTray();
   document.querySelector('#advancedFilters').closest('dialog').querySelector('.hn-filter-done').textContent=filtered.length.toLocaleString('ko-KR')+'건 결과 보기';
   els.noticeEmpty.hidden = filtered.length > 0;
@@ -975,6 +1015,7 @@ function openDetail(id) {
   for(const c of els.noticeGrid.querySelectorAll("[data-card-id]"))c.classList.toggle("selected-card",c.dataset.cardId===id);
   if(focusKey)[...els.detailContent.querySelectorAll(controls)].find(el=>controlKey(el)===focusKey)?.focus({preventScroll:true});
   scrollPane().scrollTop=previousTop;
+  if(state.view==='feed'&&common?.ui.root.querySelector('.hn-detail')?.open)entityView?.show(notice);
 }
 function tradeSection(n){
  const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔"||/오피스텔|토지임대부/.test(n.title||""))return "";
