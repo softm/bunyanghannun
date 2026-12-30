@@ -1,3 +1,4 @@
+import {attachFilterShell} from './required-filter-0.4.64.js';
 import {formatPriceRange,priceLabel} from './notice-price.js';
 // Address tools @ softm/hannun-map-web b4b280b127b5259b9cc29ee6f512c4936cfd45f7
 import {createPlaceSearch,mountSearchTools} from './address-b4b280b127/discovery-tools.mjs';
@@ -54,6 +55,8 @@ function setupSaleFilters(){
     syncDraft();
   };
   const done=dialog.querySelector('.hn-filter-done');done.dataset.hnSubmit="";done.before(reset);
+  attachFilterShell({panel:dialog,triggers:[by('toggleAdvanced')],header:dialog.querySelector('header'),
+    footer:done.parentElement,submit:done});
   done.addEventListener('click',e=>{e.stopImmediatePropagation();applyConditions()},true);
   advanced.addEventListener('input',e=>{if(e.target.matches('input'))done.textContent='조건 적용'});
   dialog.addEventListener('close',()=>{renderConditionInputs();renderFilters();renderQuickConditions()});
