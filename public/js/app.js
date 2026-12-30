@@ -671,6 +671,7 @@ function renderFeed({revealId}={}) {
 function renderSaved() {
   const saved = sortNotices(state.notices.filter((notice) => state.saved.has(notice.id)));
   els.savedGrid.innerHTML = saved.map(renderNoticeCard).join("");
+  entityView?.renderSaved(saved,els.savedGrid.querySelectorAll(".notice-card"));
   els.savedGrid.hidden=Boolean(state.sharedCompare);
   els.savedEmpty.hidden = Boolean(state.sharedCompare)||saved.length > 0;
   els.savedCountBadge.textContent = String(saved.length);
@@ -1015,7 +1016,7 @@ function openDetail(id) {
   for(const c of els.noticeGrid.querySelectorAll("[data-card-id]"))c.classList.toggle("selected-card",c.dataset.cardId===id);
   if(focusKey)[...els.detailContent.querySelectorAll(controls)].find(el=>controlKey(el)===focusKey)?.focus({preventScroll:true});
   scrollPane().scrollTop=previousTop;
-  if(state.view==='feed'&&common?.ui.root.querySelector('.hn-detail')?.open)entityView?.show(notice);
+  entityView?.show(notice);
 }
 function tradeSection(n){
  const groups=sameAreaGroups([n]);if(!groups.length||n.subtype==="오피스텔"||/오피스텔|토지임대부/.test(n.title||""))return "";

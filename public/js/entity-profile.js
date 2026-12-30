@@ -1,4 +1,4 @@
-import {getNoticePhase,formatKoreanDate,formatPrice} from './domain.js'
+import {getNoticePhase,formatKoreanDate,formatPrice,getDday} from './domain.js'
 import {priceLabel,formatPriceRange} from './notice-price.js'
 
 export function connect({mountEntityWorkspace,metric,badge,group,row,action,link},
@@ -7,7 +7,10 @@ export function connect({mountEntityWorkspace,metric,badge,group,row,action,link
   function describe(n,full){
     const phase=getNoticePhase(n),area=formatAreaRange(n)
     const price=formatPriceRange(n).replace('~','\n~ '),basis=priceLabel(n)
-    const summary={title:n.title,address:n.address,subtitle:[n.region,n.district,n.type].filter(Boolean).join(' · ')||n.address,
+    const summary={title:n.title,address:n.address,subtitle:[
+      [n.region,n.district,n.type].filter(Boolean).join(' · ')||n.address,
+      [getDday(n.applyEnd||n.applyStart||n.publishedAt),(n.applyStart||n.applyEnd)&&formatDateRange(n.applyStart,n.applyEnd),n.moveIn&&'입주 '+formatMoveIn(n.moveIn)].filter(Boolean).join(' · ')
+    ].filter(Boolean).join('\n'),
       category:n.sourceName||n.provider||'분양 공고',selected:dialog.open&&els.detailDialog.dataset.noticeId===n.id,
       favorite:state.saved.has(n.id),compared:state.compared?.includes(n.id),
       metrics:[metric('price',basis,price),metric('area','전용면적',area),metric('units','공급 세대',n.totalUnits>0?Number(n.totalUnits).toLocaleString('ko-KR')+'세대':null)],
@@ -32,7 +35,22 @@ export function connect({mountEntityWorkspace,metric,badge,group,row,action,link
       (n.applyStart||n.applyEnd)&&action('일정 저장','list',()=>downloadCalendar(n)),
       link('공고 원문','external',n.officialUrl,true)]}
   }
-  return mountEntityWorkspace({list:els.noticeGrid,port:common.scroller,dialog,primary:'.notice-open',describe,
+  const options={rowActions:[{selector:'[data-locate]'}],shortcuts:[
+    {label:'주변 실거래',selector:'[data-detail-anchor="trade"]',icon:'price'},
+    {label:'면적·가격 근거',selector:'[data-detail-anchor="evidence"]',icon:'report'},
+    {label:'반경별 시세',selector:'#tradeRadius',icon:'locate'},
+    {label:'주변 단지',selector:'#nearbyGroup',icon:'list'},
+    {label:'지도 보기',selector:'.address-map',icon:'map',click:true}
+  ],primary:'.notice-open',describe,
     change:(kind,n)=>kind==='favorite'?toggleSaved(n.id):toggleCompare(n.id),
-    close:()=>common.ui.closeDetail(),more:'주변 실거래 · 전용면적 근거 · 공고 이력'})
+    more:'주변 실거래 · 전용면적 근거 · 공고 이력'}
+  const feed=mountEntityWorkspace({...options,list:els.noticeGrid,port:common.scroller,dialog,close:()=>common.ui.closeDetail()})
+  const saved=mountEntityWorkspace({...options,list:els.savedGrid,dialog:els.detailDialog,content:els.detailDialog.querySelector('.detail-shell'),
+    close:()=>els.detailDialog.close()})
+  return {...feed,renderSaved:saved.render,refresh(){feed.refresh();saved.refresh()},
+    show(item){
+      if(dialog.open&&dialog.contains(els.detailDialog)){saved.clear();feed.show(item)}
+      else{feed.clear();saved.show(item)}
+    }}
+
 }

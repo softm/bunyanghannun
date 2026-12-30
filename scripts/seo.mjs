@@ -1,3 +1,6 @@
+import {buildEntityRoute} from './entity/route.mjs';
+import {existsSync} from 'node:fs';
+import {join} from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {createSite,groupRegions,esc,link} from './seo-library.mjs';
@@ -31,6 +34,8 @@ export async function buildSeo(out,snapshot){
     ['가격을 비교할 때 어떤 항목을 살펴보나요?','같은 전용면적이라도 주택형과 층에 따라 공급 금액이 다를 수 있습니다. 모집공고의 공급 금액표와 별도 선택 품목을 함께 확인하세요.']
   ]});
   console.log('SEO',await site.finish({summary,links:[['','분양 지도'],root,['guide/','분양 FAQ'],[source,'청약홈']],note:'정정 공고와 신청 가능 여부는 개별 공급기관에서 확인하세요.'}));
+  // Pages generates these directories after the map build. Refresh the opt-in links too.
+  if(existsSync(join(out,'index.html')))await buildEntityRoute(out,'#6846C3',base)
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   await buildSeo('dist',JSON.parse(await readFile('dist/data/notices.json','utf8')));

@@ -31,6 +31,8 @@ with tempfile.TemporaryDirectory() as tmp:
     if (ROOT/".seo-geo"/"index.mjs").is_file():
         (project/".seo-geo").mkdir()
         shutil.copy(ROOT/".seo-geo"/"index.mjs",project/".seo-geo"/"index.mjs")
+    lock=json.loads((project/"scripts/entity/map.lock.json").read_text())
+    expected_entry=f"./new/entity-{lock['version']}-{lock['outputs']['entity.mjs'][:12]}.mjs"
     build_env={k:v for k,v in os.environ.items() if k not in ("BUNYANG_PREVIEW_NAVER_MAP_CLIENT_ID","BUNYANG_PREVIEW_ORIGIN")}
     def build():
         subprocess.run(["node","scripts/build.mjs"],cwd=project,check=True,env=build_env)
@@ -62,10 +64,16 @@ with tempfile.TemporaryDirectory() as tmp:
                 expect(page.locator("html")).to_have_attribute("data-build",original)
                 # The opt-in shell must resolve the same scoped app and never replace offline home.
                 page.goto(base+"new/")
-                expect(page.locator("html")).to_have_attribute("data-entity",re.compile(r"^\./new/entity-0\.4\.67-"))
+                expect(page.locator("html")).to_have_attribute("data-entity",expected_entry)
                 expect(page.locator("#bootSplash")).to_be_hidden(timeout=15000)
                 assert page.evaluate("document.baseURI") == base
                 expect(page.locator("meta[name=robots]")).to_have_attribute("content","noindex,nofollow")
+                for doc in ['privacy.html','delete-account.html','data-status.html']:
+                    assert (target/'new'/doc).is_file()
+                    page.goto(base+'new/'+doc)
+                    expect(page.locator('meta[name=robots]')).to_have_attribute('content','noindex,nofollow')
+                    assert page.evaluate('''base=>[...document.links].every(a=>
+                        !a.href.startsWith(base)||a.href.startsWith(base+"new/")||a.pathname.includes("/data/"))''',base)
                 # Open online documents; previously these overwrote the home cache.
                 for path in ["privacy.html","delete-account.html","data-status.html"]:
                     page.goto(base+path);expect(page.locator("html")).to_have_attribute("data-build",original)
