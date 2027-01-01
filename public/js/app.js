@@ -1300,7 +1300,7 @@ function renderSourceStatus() {
   const labels = { ready: "정상", demo: "데모", partial: "일부", awaiting_credentials: "연결 필요", error: "확인 필요" };
   els.sourceStatusList.innerHTML = (state.envelope.sources || []).map((source) => {
     const tone = ["ready", "demo"].includes(source.status) ? "" : source.status === "error" ? "error" : "warning";
-    return `<article class="source-status-item"><div><strong>${escapeHtml(source.name)}</strong><span class="${tone}">${escapeHtml(labels[source.status] || source.status)}</span></div><p>${escapeHtml(source.message || (source.fetchedAt ? `${formatTimestamp(source.fetchedAt)} 확인` : "상태 확인 중"))}</p><a href="${escapeAttribute(safeOfficialUrl(source.officialUrl))}" target="_blank" rel="noopener">공식 출처 확인</a></article>`;
+    return `<article class="source-status-item"><div><strong>${escapeHtml(source.name)}</strong><span class="${tone}">${escapeHtml(labels[source.status] || source.status)}</span></div><p>${escapeHtml(source.message || (source.fetchedAt ? `${formatTimestamp(source.fetchedAt)} 확인` : "상태 확인 중"))}</p><a href="${escapeAttribute(safeOfficialUrl(source.id === "sh" ? "https://housing.seoul.go.kr/site/main/sh/publicSale/list" : source.officialUrl))}" target="_blank" rel="noopener">공식 출처 확인</a></article>`;
   }).join("") || '<p class="mini-empty">출처 상태를 불러오지 못했습니다.</p>';
 }
 
